@@ -41,6 +41,7 @@ import { isEnglishQuestion, getOptionLabel } from "./admin/learning/TestBankTab"
 import { GlobalExamsMasterToggle } from "./admin/learning/GlobalExamsMasterToggle";
 import { QuizViewsModal } from "./admin/learning/QuizViewsModal";
 import { InlineDurationEditor } from "./admin/learning/InlineDurationEditor";
+import { ReopenQuizModal, type ReopenQuizTarget } from "./admin/learning/ReopenQuizModal";
 const ExpressExamModal = lazy(() => import("./admin/learning/test-bank/ExpressExamModal"));
 
 export type Question = {
@@ -204,6 +205,7 @@ export function ExamWizard({
   const [quizListStageFilter, setQuizListStageFilter] = useState<string>("all");
   const [quizListStatusFilter, setQuizListStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [quizListSearch, setQuizListSearch] = useState<string>("");
+  const [reopenQuizTarget, setReopenQuizTarget] = useState<ReopenQuizTarget | null>(null);
 
   // Extract all distinct stages across quizzes
   const allStagesInQuizzes = useMemo(() => {
@@ -2289,6 +2291,27 @@ export function ExamWizard({
                       <Button
                         variant="outline"
                         size="sm"
+                        onClick={() =>
+                          setReopenQuizTarget({
+                            id: q.id,
+                            title: q.title,
+                            openHours: q.openHours,
+                            availableUntil: q.availableUntil,
+                            durationMinutes: q.durationMinutes,
+                            maxAttempts: q.maxAttempts,
+                          })
+                        }
+                        className="h-8 w-full text-xs font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-300"
+                        title="فتح محاولة ثانية بالساعات وإرسال إشعار تلقائي لكل من درجته أقل من 100%"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 ml-1" /> فتح محاولة ثانية بالساعات 🔁
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => {
                           editQuiz(q);
                           setCurrentStep(1);
@@ -2332,6 +2355,19 @@ export function ExamWizard({
       </div>
     </div>
   )}
+
+      {/* REOPEN ATTEMPT MODAL */}
+      <ReopenQuizModal
+        quiz={reopenQuizTarget}
+        isOpen={Boolean(reopenQuizTarget)}
+        onClose={() => setReopenQuizTarget(null)}
+        onReopened={(res) => {
+          onAvailabilityUpdated?.(res.quizId, {
+            openHours: res.openHours,
+            availableUntil: res.availableUntil,
+          });
+        }}
+      />
 
       {/* QUICK PREVIEW QUIZ MODAL */}
       {previewQuiz && (

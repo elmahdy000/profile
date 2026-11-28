@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { InlineDurationEditor } from "../InlineDurationEditor";
 import { QuizViewsModal } from "../QuizViewsModal";
+import { ReopenQuizModal, type ReopenQuizTarget } from "../ReopenQuizModal";
 
 interface CurriculumExamsViewProps {
   stage: string;
@@ -53,6 +54,7 @@ export function CurriculumExamsView({
   const [selectedQuizForReview, setSelectedQuizForReview] = useState<any | null>(null);
   const [showAnswers, setShowAnswers] = useState<boolean>(true);
   const [viewingQuizStats, setViewingQuizStats] = useState<any | null>(null);
+  const [reopenQuizTarget, setReopenQuizTarget] = useState<ReopenQuizTarget | null>(null);
 
   const loadQuizzes = async () => {
     if (!stage || !unit) return;
@@ -324,16 +326,37 @@ export function CurriculumExamsView({
                   )}
                 </div>
 
-                {/* Actions: Direct Button to Show Answers & Review */}
-                <div className="flex items-center justify-between pt-2 border-t border-border/50 gap-2">
+                {/* Actions: Direct Button to Show Answers, Reopen 2nd Attempt & Toggle */}
+                <div className="flex flex-wrap items-center justify-between pt-2 border-t border-border/50 gap-2">
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => handleOpenReview(quiz)}
-                    className="h-8 text-xs font-bold gap-1.5 bg-violet-600 hover:bg-violet-700 text-white cursor-pointer shadow-xs flex-1"
+                    className="h-8 text-xs font-bold gap-1.5 bg-violet-600 hover:bg-violet-700 text-white cursor-pointer shadow-xs flex-1 min-w-[140px]"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     <span>إظهار الإجابات والمراجعة 👁️</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setReopenQuizTarget({
+                        id: quiz.id,
+                        title: quiz.title,
+                        openHours: quiz.openHours,
+                        availableUntil: quiz.availableUntil,
+                        durationMinutes: quiz.durationMinutes,
+                        maxAttempts: quiz.maxAttempts,
+                      })
+                    }
+                    className="h-8 text-[11px] font-black rounded-xl gap-1 cursor-pointer shrink-0 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-300 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-700/60"
+                    title="فتح محاولة ثانية بالساعات وإشعار الطلاب الأقل من 100%"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>محاولة تانية 🔁</span>
                   </Button>
 
                   <Button
@@ -558,6 +581,27 @@ export function CurriculumExamsView({
           adminApi={adminApi}
         />
       )}
+
+      {/* Reopen 2nd Attempt Modal */}
+      <ReopenQuizModal
+        quiz={reopenQuizTarget}
+        isOpen={Boolean(reopenQuizTarget)}
+        onClose={() => setReopenQuizTarget(null)}
+        onReopened={(res) => {
+          setQuizzes((prev) =>
+            prev.map((q) =>
+              q.id === res.quizId
+                ? {
+                    ...q,
+                    isPublished: true,
+                    openHours: res.openHours,
+                    availableUntil: res.availableUntil,
+                  }
+                : q,
+            ),
+          );
+        }}
+      />
     </div>
   );
 }

@@ -39,6 +39,9 @@ export type ExtendedAttempt = {
   passed: boolean;
   timeSpentSeconds: number;
   extraAttemptsGranted?: number;
+  bestPercentage?: number;
+  isBestAttempt?: boolean;
+  attemptsForQuizCount?: number;
   createdAt: string;
 };
 
@@ -94,6 +97,7 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [grantingStudentId, setGrantingStudentId] = useState<number | null>(null);
   const [bulkGranting, setBulkGranting] = useState<boolean>(false);
+  const [bestOnlyMode, setBestOnlyMode] = useState<boolean>(true);
 
   // Reset to page 1 whenever filters or sort change
   useEffect(() => {
@@ -145,7 +149,7 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
     return Array.from(set);
   }, [attempts, quizzes]);
 
-  // Filtered & Sorted Attempts (fast linear pass + O(N log N) sort without constructing Date objects)
+  // Filtered & Sorted Attempts (deduplicates to highest score per student+quiz when bestOnlyMode is enabled)
   const filteredAttempts = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     const hasSearch = q.length > 0;
@@ -154,9 +158,29 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
     const wantPassed = selectedStatus === "passed";
     const wantFailed = selectedStatus === "failed";
 
+    let sourceAttempts = attempts;
+    if (bestOnlyMode) {
+      const bestMap = new Map<string, ExtendedAttempt>();
+      for (let i = 0; i < attempts.length; i++) {
+        const item = attempts[i];
+        const key = `${item.quizId}_${item.studentId}`;
+        const prev = bestMap.get(key);
+        if (!prev) {
+          bestMap.set(key, item);
+        } else {
+          const itemPct = item.percentage ?? 0;
+          const prevPct = prev.percentage ?? 0;
+          if (itemPct > prevPct || (itemPct === prevPct && item.id > prev.id)) {
+            bestMap.set(key, item);
+          }
+        }
+      }
+      sourceAttempts = Array.from(bestMap.values());
+    }
+
     const result: ExtendedAttempt[] = [];
-    for (let i = 0; i < attempts.length; i++) {
-      const item = attempts[i];
+    for (let i = 0; i < sourceAttempts.length; i++) {
+      const item = sourceAttempts[i];
       if (hasStage && item.studentGrade !== selectedStage && item.quizStage !== selectedStage) {
         continue;
       }
@@ -179,8 +203,8 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
     }
 
     if (sortBy === "latest") {
-      // Backend already orders by createdAt DESC; preserve order or compare ISO strings directly
-      return result;
+      // Preserve descending createdAt order
+      return result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
     if (sortBy === "scoreDesc") {
       return result.sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0));
@@ -192,7 +216,7 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
       return result.sort((a, b) => a.studentName.localeCompare(b.studentName, "ar"));
     }
     return result;
-  }, [attempts, selectedStage, selectedQuiz, selectedStatus, deferredSearch, sortBy]);
+  }, [attempts, bestOnlyMode, selectedStage, selectedQuiz, selectedStatus, deferredSearch, sortBy]);
 
   const handleBulkGrantFailed = async () => {
     const failedStudents = filteredAttempts.filter((a) => !a.passed);
@@ -504,7 +528,19 @@ export const StudentQuizGradesSheet: React.FC<StudentQuizGradesSheetProps> = ({
               </select>
             </label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBestOnlyMode((v) => !v)}
+              className={`h-8 px-3 rounded-lg text-xs font-black border transition-all cursor-pointer ${
+                bestOnlyMode
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700"
+              }`}
+              title="عند تفعيله يعرض أعلى درجة حققها الطالب فقط في كل امتحان"
+            >
+              {bestOnlyMode ? "🏆 أعلى درجة لكل طالب (مفعّل)" : "📋 عرض كل المحاولات"}
+            </button>
             <Button
               size="sm"
               variant="outline"

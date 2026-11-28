@@ -316,6 +316,7 @@ router.get("/admin/learning/analytics", requireAdmin, async (_req, res, next) =>
       db
         .select({
           studentId: quizAttemptsTable.studentId,
+          quizId: quizAttemptsTable.quizId,
           score: quizAttemptsTable.score,
           passed: quizAttemptsTable.passed,
           createdAt: quizAttemptsTable.createdAt,
@@ -401,6 +402,20 @@ router.get("/admin/learning/analytics", requireAdmin, async (_req, res, next) =>
         const t = row.createdAt.getTime();
         if (t > lastActivityMs) lastActivityMs = t;
       }
+      const bestByQuiz = new Map<number, { score: number; passed: boolean }>();
+      for (const row of ownAttempts) {
+        const s = Math.max(0, Math.min(100, Number(row.score) || 0));
+        const prev = bestByQuiz.get(row.quizId);
+        if (!prev) {
+          bestByQuiz.set(row.quizId, { score: s, passed: Boolean(row.passed) });
+        } else {
+          bestByQuiz.set(row.quizId, {
+            score: Math.max(prev.score, s),
+            passed: prev.passed || Boolean(row.passed),
+          });
+        }
+      }
+      const bestList = Array.from(bestByQuiz.values());
       return {
         studentId: student.id,
         name: student.name,
@@ -418,15 +433,22 @@ router.get("/admin/learning/analytics", requireAdmin, async (_req, res, next) =>
         averageProgress: ownProgress.length
           ? Math.round(ownProgress.reduce((sum, row) => sum + row.progress, 0) / ownProgress.length)
           : 0,
-        quizAttempts: ownAttempts.length,
-        averageQuizScore: ownAttempts.length
-          ? Math.round(ownAttempts.reduce((sum, row) => sum + row.score, 0) / ownAttempts.length)
+        quizAttempts: bestList.length,
+        averageQuizScore: bestList.length
+          ? Math.round(bestList.reduce((sum, row) => sum + row.score, 0) / bestList.length)
           : 0,
         lastActivity: lastActivityMs ? new Date(lastActivityMs).toISOString() : null,
         isActive: lastActivityMs >= activeCutoff,
       };
     });
     const approvedRows = studentRows.filter((row) => row.status === "approved");
+    // Deduplicate attempts by (studentId, quizId) keeping highest score / OR(passed)
+    const globalBestPairs = new Map<string, boolean>();
+    for (const row of attempts) {
+      const key = `${row.studentId}_${row.quizId}`;
+      globalBestPairs.set(key, Boolean(globalBestPairs.get(key) || row.passed));
+    }
+    const globalPassedCount = Array.from(globalBestPairs.values()).filter(Boolean).length;
     res.json({
       summary: {
         totalStudents: students.length,
@@ -437,8 +459,8 @@ router.get("/admin/learning/analytics", requireAdmin, async (_req, res, next) =>
         averageProgress: progressRows.length
           ? Math.round(progressRows.reduce((sum, row) => sum + row.progress, 0) / progressRows.length)
           : 0,
-        quizPassRate: attempts.length
-          ? Math.round((attempts.filter((row) => row.passed).length / attempts.length) * 100)
+        quizPassRate: globalBestPairs.size
+          ? Math.round((globalPassedCount / globalBestPairs.size) * 100)
           : 0,
         paidStudents: paymentStatusCounts["paid"] || 0,
         pendingReviewPayments: paymentStatusCounts["pending_review"] || 0,
@@ -469,6 +491,7 @@ router.get("/admin/learning/analytics/export", requireAdmin, async (_req, res, n
       db
         .select({
           studentId: quizAttemptsTable.studentId,
+          quizId: quizAttemptsTable.quizId,
           score: quizAttemptsTable.score,
           passed: quizAttemptsTable.passed,
           createdAt: quizAttemptsTable.createdAt,
@@ -517,6 +540,13 @@ router.get("/admin/learning/analytics/export", requireAdmin, async (_req, res, n
         const t = row.createdAt.getTime();
         if (t > lastActivityMs) lastActivityMs = t;
       }
+      const bestByQuiz = new Map<number, number>();
+      for (const row of ownAttempts) {
+        const s = Math.max(0, Math.min(100, Number(row.score) || 0));
+        const prev = bestByQuiz.get(row.quizId) ?? -1;
+        if (s > prev) bestByQuiz.set(row.quizId, s);
+      }
+      const bestScores = Array.from(bestByQuiz.values());
       return {
         name: student.name,
         phone: student.phone,
@@ -527,9 +557,9 @@ router.get("/admin/learning/analytics/export", requireAdmin, async (_req, res, n
         averageProgress: ownProgress.length
           ? Math.round(ownProgress.reduce((sum, row) => sum + row.progress, 0) / ownProgress.length)
           : 0,
-        quizAttempts: ownAttempts.length,
-        averageQuizScore: ownAttempts.length
-          ? Math.round(ownAttempts.reduce((sum, row) => sum + row.score, 0) / ownAttempts.length)
+        quizAttempts: bestScores.length,
+        averageQuizScore: bestScores.length
+          ? Math.round(bestScores.reduce((sum, s) => sum + s, 0) / bestScores.length)
           : 0,
         lastActivity: lastActivityMs ? new Date(lastActivityMs).toISOString() : "",
         isActive: lastActivityMs >= activeCutoff,
@@ -1529,7 +1559,10 @@ router.post(
 
       // Wrap check + insert in transaction to prevent race condition
       const result = await db.transaction(async (tx) => {
-        const prevAttempts = await tx.select({ id: quizAttemptsTable.id }).from(quizAttemptsTable).where(and(eq(quizAttemptsTable.quizId, quiz.id), eq(quizAttemptsTable.studentId, student.id)));
+        const prevAttempts = await tx
+          .select({ id: quizAttemptsTable.id, score: quizAttemptsTable.score, passed: quizAttemptsTable.passed })
+          .from(quizAttemptsTable)
+          .where(and(eq(quizAttemptsTable.quizId, quiz.id), eq(quizAttemptsTable.studentId, student.id)));
         if (!unlimitedAttempts && prevAttempts.length >= (effectiveMaxAttempts ?? 0)) {
           return null; // exceeded
         }
@@ -1545,7 +1578,10 @@ router.post(
             details,
           })
           .returning();
-        return { attempt, attemptsUsed: prevAttempts.length + 1 };
+        const prevBestScore = prevAttempts.reduce((mx, a) => Math.max(mx, Number(a.score) || 0), 0);
+        const bestScore = prevAttempts.length > 0 ? Math.max(prevBestScore, score) : score;
+        const improved = prevAttempts.length > 0 && score > prevBestScore;
+        return { attempt, attemptsUsed: prevAttempts.length + 1, bestScore, prevBestScore, improved, hadPrev: prevAttempts.length > 0 };
       });
 
       if (!result) {
@@ -1575,11 +1611,16 @@ router.post(
       // Automatically create a notification for student and parent tracking
       try {
         const passText = passed ? "اجتاز الاختبار بنجاح ✓" : "لم يجتز الاختبار هذه المرة ✕";
+        const bestSuffix = result.hadPrev
+          ? (result.improved
+              ? ` 🎉 تحسنت نتيجتك وأعلى درجة معتمدة الآن: ${result.bestScore}%!`
+              : ` (تُحسب أعلى درجة مسجلة لك: ${result.bestScore}%)`)
+          : "";
         await db.insert(studentNotificationsTable).values({
           studentId: student.id,
           title: `🎯 نتيجة اختبار: ${quiz.title}`,
-          message: `أنهى الطالب ${student.name} اختبار "${quiz.title}" وحصل على درجة ${correct} من ${effectiveTotal} (${score}%) - ${passText}.`,
-          type: passed ? "success" : "warning",
+          message: `أنهى الطالب ${student.name} اختبار "${quiz.title}" وحصل على درجة ${correct} من ${effectiveTotal} (${score}%) - ${passText}.${bestSuffix}`,
+          type: passed || result.improved ? "success" : "warning",
         });
       } catch (notifErr) {
         console.error("Failed to insert quiz completion notification:", notifErr);
@@ -1616,6 +1657,8 @@ router.post(
       res.json({
         attemptId: result.attempt.id,
         score,
+        bestScore: result.bestScore,
+        improved: result.improved,
         passed,
         correct,
         total: effectiveTotal,
@@ -1960,7 +2003,8 @@ router.get(
 
       const extraGrantsMap = new Map(extraGrants.map((g) => [`${g.quizId}_${g.studentId}`, g.extraAttempts]));
 
-      const formattedAttempts = attempts.map((a) => {
+      const bestPctMap = new Map<string, { bestPct: number; bestAttemptId: number; count: number; anyPassed: boolean }>();
+      const rawFormatted = attempts.map((a) => {
         const qLen = Number(a.questionsCount) || 0;
         const totalQuestions =
           a.questionsToShow && a.questionsToShow > 0 && a.questionsToShow < qLen
@@ -1984,6 +2028,20 @@ router.get(
             : Math.round(Number(a.score) || 0);
         const percentage = Math.min(100, Math.max(0, computedPct));
 
+        const pairKey = `${a.quizId}_${a.studentId}`;
+        const prevBest = bestPctMap.get(pairKey);
+        if (!prevBest) {
+          bestPctMap.set(pairKey, { bestPct: percentage, bestAttemptId: a.id, count: 1, anyPassed: Boolean(a.passed) });
+        } else {
+          const isStrictlyBetter = percentage > prevBest.bestPct || (percentage === prevBest.bestPct && a.id > prevBest.bestAttemptId);
+          bestPctMap.set(pairKey, {
+            bestPct: isStrictlyBetter ? percentage : prevBest.bestPct,
+            bestAttemptId: isStrictlyBetter ? a.id : prevBest.bestAttemptId,
+            count: prevBest.count + 1,
+            anyPassed: prevBest.anyPassed || Boolean(a.passed),
+          });
+        }
+
         return {
           id: a.id,
           quizId: a.quizId,
@@ -2005,8 +2063,19 @@ router.get(
           percentage,          // Strictly 0-100%
           passed: a.passed,
           timeSpentSeconds: a.timeSpentSeconds || 0,
-          extraAttemptsGranted: extraGrantsMap.get(`${a.quizId}_${a.studentId}`) || 0,
+          extraAttemptsGranted: extraGrantsMap.get(pairKey) || 0,
           createdAt: a.createdAt,
+        };
+      });
+
+      const formattedAttempts = rawFormatted.map((row) => {
+        const pairInfo = bestPctMap.get(`${row.quizId}_${row.studentId}`);
+        return {
+          ...row,
+          bestPercentage: pairInfo?.bestPct ?? row.percentage,
+          isBestAttempt: pairInfo ? pairInfo.bestAttemptId === row.id : true,
+          attemptsForQuizCount: pairInfo?.count ?? 1,
+          everPassed: pairInfo?.anyPassed ?? row.passed,
         };
       });
 
@@ -2092,5 +2161,243 @@ router.post("/admin/learning/quizzes/:quizId/extra-attempts", requireAdmin, asyn
   }
 });
 
+// ── Admin: Preview & Reopen a 2nd Attempt for an Exam (with openHours + auto-notify < 100%) ──
+
+async function computeReopenAudience(quiz: typeof quizzesTable.$inferSelect) {
+  const [attemptAgg, approvedStudents] = await Promise.all([
+    db
+      .select({
+        studentId: quizAttemptsTable.studentId,
+        bestScore: sql<number>`MAX(${quizAttemptsTable.score})::int`,
+      })
+      .from(quizAttemptsTable)
+      .where(eq(quizAttemptsTable.quizId, quiz.id))
+      .groupBy(quizAttemptsTable.studentId),
+    db.select().from(studentsTable).where(eq(studentsTable.status, "approved")),
+  ]);
+
+  const approvedMap = new Map(approvedStudents.map((s) => [s.id, s]));
+  const bestByStudent = new Map<number, number>();
+  for (const row of attemptAgg) {
+    bestByStudent.set(Number(row.studentId), Number(row.bestScore) || 0);
+  }
+
+  const attemptersBelow100Ids: number[] = [];
+  const perfectScore100Ids: number[] = [];
+  for (const [sId, bestScore] of bestByStudent.entries()) {
+    if (!approvedMap.has(sId)) continue;
+    if (bestScore >= 100) {
+      perfectScore100Ids.push(sId);
+    } else {
+      attemptersBelow100Ids.push(sId);
+    }
+  }
+
+  const unattemptedEligibleIds: number[] = [];
+  for (const s of approvedStudents) {
+    if (bestByStudent.has(s.id)) continue;
+    if (s.paymentStatus !== "paid") continue;
+    if (!canStudentAccessContent(s, quiz.category, quiz.stage, quiz.stages, quiz.courseId)) continue;
+    unattemptedEligibleIds.push(s.id);
+  }
+
+  return {
+    attemptersBelow100Ids,
+    perfectScore100Ids,
+    unattemptedEligibleIds,
+  };
+}
+
+router.get("/admin/learning/quizzes/:quizId/reopen-preview", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureQuizAvailabilityColumns();
+    const quizId = Number(req.params.quizId);
+    const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.id, quizId)).limit(1);
+    if (!quiz) {
+      res.status(404).json({ error: "الاختبار غير موجود" });
+      return;
+    }
+
+    const audience = await computeReopenAudience(quiz);
+    res.json({
+      quizId: quiz.id,
+      title: quiz.title,
+      currentOpenHours: quiz.openHours ?? null,
+      currentAvailableUntil: quiz.availableUntil ?? null,
+      durationMinutes: quiz.durationMinutes ?? null,
+      maxAttempts: quiz.maxAttempts ?? null,
+      attemptersBelow100Count: audience.attemptersBelow100Ids.length,
+      perfectScore100Count: audience.perfectScore100Ids.length,
+      unattemptedEligibleCount: audience.unattemptedEligibleIds.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/admin/learning/quizzes/:quizId/reopen-attempt", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureQuizAvailabilityColumns();
+    const quizId = Number(req.params.quizId);
+    const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.id, quizId)).limit(1);
+    if (!quiz) {
+      res.status(404).json({ error: "الاختبار غير موجود" });
+      return;
+    }
+
+    const rawHours = req.body?.openHours;
+    let parsedOpenHours: number | null = null;
+    if (rawHours === null || rawHours === "" || Number(rawHours) <= 0) {
+      parsedOpenHours = null;
+    } else {
+      const h = Math.round(Number(rawHours));
+      if (!Number.isFinite(h) || h < 1 || h > 720) {
+        res.status(400).json({ error: "مدة الساعات يجب أن تكون بين 1 و 720 ساعة (أو فارغة للإتاحة الدائمة)" });
+        return;
+      }
+      parsedOpenHours = h;
+    }
+
+    const extraAttemptsCount = Math.max(1, Math.min(10, Math.round(Number(req.body?.extraAttempts ?? 1) || 1)));
+    const notifyBelow100 = req.body?.notifyBelow100 !== false;
+    const includeUnattempted = req.body?.includeUnattempted !== false;
+    const customMessage = typeof req.body?.customMessage === "string" ? req.body.customMessage.trim() : "";
+
+    const now = new Date();
+    const availableUntil = parsedOpenHours !== null
+      ? new Date(now.getTime() + parsedOpenHours * 60 * 60 * 1000)
+      : null;
+
+    const updateSet: Record<string, unknown> = {
+      isPublished: true,
+      openHours: parsedOpenHours,
+      availableUntil,
+      updatedAt: now,
+    };
+    if (req.body?.durationMinutes !== undefined) {
+      updateSet.durationMinutes = parseOptionalDurationMinutes(req.body.durationMinutes);
+    }
+
+    const [updatedQuiz] = await db
+      .update(quizzesTable)
+      .set(updateSet as any)
+      .where(eq(quizzesTable.id, quizId))
+      .returning();
+
+    const audience = await computeReopenAudience(updatedQuiz);
+    const adminName = (res.locals as any)?.admin?.username || "المعلم";
+    const reasonText = parsedOpenHours !== null
+      ? `فتح محاولة جديدة لمدة ${parsedOpenHours} ساعة لمن درجته أقل من 100%`
+      : "فتح محاولة جديدة بدون وقت إغلاق لمن درجته أقل من 100%";
+
+    // Grant extra attempt ONLY to students who attempted and scored < 100%
+    // (Skip 100% scorers; unattempted students already have their full base maxAttempts now that window is open)
+    if (audience.attemptersBelow100Ids.length > 0 && (updatedQuiz.maxAttempts ?? 0) !== 0) {
+      const existingGrants = await db
+        .select()
+        .from(quizExtraAttemptsTable)
+        .where(
+          and(
+            eq(quizExtraAttemptsTable.quizId, quizId),
+            inArray(quizExtraAttemptsTable.studentId, audience.attemptersBelow100Ids),
+          ),
+        );
+      const existingMap = new Map(existingGrants.map((g) => [g.studentId, g]));
+
+      const toInsert: Array<{
+        quizId: number;
+        studentId: number;
+        extraAttempts: number;
+        reason: string;
+        grantedBy: string;
+      }> = [];
+
+      for (const sId of audience.attemptersBelow100Ids) {
+        const existing = existingMap.get(sId);
+        if (existing) {
+          await db
+            .update(quizExtraAttemptsTable)
+            .set({
+              extraAttempts: existing.extraAttempts + extraAttemptsCount,
+              reason: reasonText,
+              grantedBy: adminName,
+              updatedAt: now,
+            })
+            .where(eq(quizExtraAttemptsTable.id, existing.id));
+        } else {
+          toInsert.push({
+            quizId,
+            studentId: sId,
+            extraAttempts: extraAttemptsCount,
+            reason: reasonText,
+            grantedBy: adminName,
+          });
+        }
+      }
+
+      if (toInsert.length > 0) {
+        await db.insert(quizExtraAttemptsTable).values(toInsert);
+      }
+    }
+
+    // Send in-app + Web Push notification to all < 100% students (never to 100% scorers)
+    const recipientIds = Array.from(
+      new Set([
+        ...audience.attemptersBelow100Ids,
+        ...(includeUnattempted ? audience.unattemptedEligibleIds : []),
+      ]),
+    );
+
+    if (notifyBelow100 && recipientIds.length > 0) {
+      const durationTextAr = parsedOpenHours !== null ? `لمدة ${parsedOpenHours} ساعة` : "بشكل مفتوح الآن";
+      const notifTitle = `🔁 فتح محاولة جديدة: ${updatedQuiz.title}`;
+      const notifMessage =
+        customMessage ||
+        `تم فتح محاولة إضافية لاختبار "${updatedQuiz.title}" ${durationTextAr} لكل من درجته أقل من 100%. فرصتك لتحسين درجتك — تُحسب أعلى درجة تلقائياً!`;
+
+      // Batch insert notifications in chunks of 500
+      for (let i = 0; i < recipientIds.length; i += 500) {
+        const chunk = recipientIds.slice(i, i + 500);
+        await db.insert(studentNotificationsTable).values(
+          chunk.map((sId) => ({
+            studentId: sId,
+            type: "quiz",
+            title: notifTitle,
+            message: notifMessage,
+          })),
+        );
+      }
+
+      void sendPushToStudents(recipientIds, {
+        title: notifTitle,
+        body: notifMessage,
+        url: "/platform",
+        tag: `quiz-reopen-${quizId}-${Date.now()}`,
+      });
+    }
+
+    await logAudit(
+      req,
+      "REOPEN_QUIZ_ATTEMPT",
+      "quizzes",
+      String(quizId),
+      `فتح محاولة جديدة لـ "${updatedQuiz.title}" (${parsedOpenHours ? `${parsedOpenHours} ساعة` : "مفتوح"}) — مُنح ${audience.attemptersBelow100Ids.length} طالب وأُشعر ${notifyBelow100 ? recipientIds.length : 0} طالب (أقل من 100%)`,
+    );
+
+    res.json({
+      success: true,
+      quiz: updatedQuiz,
+      openHours: updatedQuiz.openHours ?? null,
+      availableUntil: updatedQuiz.availableUntil ?? null,
+      grantedCount: audience.attemptersBelow100Ids.length,
+      attemptersBelow100Count: audience.attemptersBelow100Ids.length,
+      unattemptedNotifiedCount: includeUnattempted ? audience.unattemptedEligibleIds.length : 0,
+      notifiedCount: notifyBelow100 ? recipientIds.length : 0,
+      skipped100Count: audience.perfectScore100Ids.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

@@ -791,16 +791,42 @@ export function StudentPlatform() {
     };
   }, [activeQuiz?.id, activeQuiz?.durationMinutes, quizResult]);
 
-  // Prevent accidental page refresh / navigation during active exam
+  // Prevent accidental page refresh / navigation during active exam AND flush draft to server immediately
   useEffect(() => {
     if (!activeQuiz || quizResult) return;
+    const flushNow = () => {
+      if (isQuizHomework(activeQuiz)) return;
+      const payload = buildDraftPayload(
+        activeQuiz,
+        quizAnswers,
+        essayTextAnswers,
+        flaggedQuestions,
+        lastQuestionIndexRef.current,
+      );
+      try {
+        localStorage.setItem(getQuizDraftKeyV2(activeQuiz.id), JSON.stringify(payload));
+      } catch {}
+      syncServerDraftNow(activeQuiz.id, payload, true);
+    };
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      flushNow();
       e.preventDefault();
       e.returnValue = "";
     };
+    const handleVisibilityOrHide = () => {
+      if (document.visibilityState === "hidden") {
+        flushNow();
+      }
+    };
     window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [activeQuiz, quizResult]);
+    window.addEventListener("pagehide", flushNow);
+    document.addEventListener("visibilitychange", handleVisibilityOrHide);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", flushNow);
+      document.removeEventListener("visibilitychange", handleVisibilityOrHide);
+    };
+  }, [activeQuiz, quizResult, quizAnswers, essayTextAnswers, flaggedQuestions]);
 
   // Exam & Homework Countdown Timer Effect
   useEffect(() => {
@@ -1099,7 +1125,39 @@ export function StudentPlatform() {
         });
       }
       initialElapsed = Math.max(0, Math.floor(Number(chosenDraft.elapsedSeconds) || 0));
-      initialLastIdx = Math.max(0, Math.min(mappedQuestions.length - 1, Number(chosenDraft.lastQuestionIndex) || 0));
+      const savedLastIdx = Math.max(0, Math.min(mappedQuestions.length - 1, Number(chosenDraft.lastQuestionIndex) || 0));
+
+      const isQuestionAnswered = (qItem: any, dIdx: number) => {
+        const origIdx = qItem?._originalIndex !== undefined ? qItem._originalIndex : dIdx;
+        const isEssayQ = qItem?.questionType === "essay" || !qItem?.options || qItem.options.length === 0;
+        if (isEssayQ) return Boolean((initialEssayAnswers[origIdx] ?? "").trim());
+        return (initialAnswers![dIdx] ?? -1) >= 0;
+      };
+
+      let highestAnsweredIdx = -1;
+      let firstUnansweredAnywhere = -1;
+      for (let dIdx = 0; dIdx < mappedQuestions.length; dIdx++) {
+        if (isQuestionAnswered(mappedQuestions[dIdx], dIdx)) {
+          highestAnsweredIdx = dIdx;
+        } else if (firstUnansweredAnywhere === -1) {
+          firstUnansweredAnywhere = dIdx;
+        }
+      }
+
+      if (highestAnsweredIdx >= 0 && isQuestionAnswered(mappedQuestions[savedLastIdx], savedLastIdx)) {
+        const nextAfterSolved = mappedQuestions.findIndex(
+          (qItem: any, dIdx: number) => dIdx > highestAnsweredIdx && !isQuestionAnswered(qItem, dIdx),
+        );
+        initialLastIdx =
+          nextAfterSolved !== -1
+            ? nextAfterSolved
+            : firstUnansweredAnywhere !== -1
+              ? firstUnansweredAnywhere
+              : savedLastIdx;
+      } else {
+        initialLastIdx = savedLastIdx;
+      }
+
       if (typeof chosenDraft.clientSubmissionId === "string" && chosenDraft.clientSubmissionId) {
         restoredSubmissionId = chosenDraft.clientSubmissionId;
       }
@@ -1124,6 +1182,7 @@ export function StudentPlatform() {
       restoredSubmissionId ||
       `sub_${student?.id || 0}_${quiz.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+    quizSubmitInFlightRef.current = false;
     lastQuestionIndexRef.current = initialLastIdx;
     const preparedQuiz = { ...quiz, questions: mappedQuestions };
     // Persist question order & initial draft state locally + sync to server
@@ -1138,11 +1197,14 @@ export function StudentPlatform() {
     }).length;
 
     if (wasResumed && (resumedAnsweredCount > 0 || initialLastIdx > 0)) {
-      const resumeMsg = `تم استكمال الاختبار من مكان ما وقفت (السؤال #${initialLastIdx + 1} · ${resumedAnsweredCount} من ${mappedQuestions.length} إجابة محفوظة)`;
+      const resumeMsg =
+        resumedAnsweredCount > 0 && resumedAnsweredCount < mappedQuestions.length
+          ? `تم استكمال الاختبار من بعد الجزء المحلول (تم حفظ ${resumedAnsweredCount} من ${mappedQuestions.length} إجابة — بدءاً من السؤال #${initialLastIdx + 1})`
+          : `تم استكمال الاختبار من مكان ما وقفت (السؤال #${initialLastIdx + 1} · ${resumedAnsweredCount} من ${mappedQuestions.length} إجابة محفوظة)`;
       setResumedNotice(resumeMsg);
       setTimeout(() => {
         document.getElementById(`quiz-q-${initialLastIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 160);
+      }, 240);
     } else {
       setResumedNotice("");
     }
@@ -1318,6 +1380,8 @@ export function StudentPlatform() {
 
       type SubmitQuizResponse = {
         score: number;
+        bestScore?: number;
+        improved?: boolean;
         passed: boolean;
         correct: number;
         total: number;
@@ -1368,9 +1432,15 @@ export function StudentPlatform() {
 
       // Play completion chime & trigger instant notification toast
       try { playNotificationSound(); } catch (e) {}
+      const bestNotice =
+        typeof res.bestScore === "number" && res.bestScore > res.score
+          ? ` (تظل أعلى درجة محسوبة لك: ${res.bestScore}% 🏆)`
+          : res.improved
+            ? " 🎉 تحسنت درجتك وتم اعتمادها كأعلى درجة!"
+            : "";
       toast({
         title: res.passed ? "مبروك يا بطل! نجحت في الاختبار 🎓" : "تم تسليم الاختبار وحفظ درجتك 📝",
-        description: `${res.score}% (${res.correct}/${res.total}) — ${freshMotivation}`,
+        description: `${res.score}% (${res.correct}/${res.total})${bestNotice} — ${freshMotivation}`,
       });
 
       // Auto-scroll to top to reveal result card immediately
@@ -1384,9 +1454,11 @@ export function StudentPlatform() {
                 ...quiz,
                 draft: null,
                 bestScore:
-                  typeof quiz.bestScore === "number"
-                    ? Math.max(quiz.bestScore, res.score)
-                    : res.score,
+                  typeof res.bestScore === "number"
+                    ? res.bestScore
+                    : typeof quiz.bestScore === "number"
+                      ? Math.max(quiz.bestScore, res.score)
+                      : res.score,
                 attemptsUsed: res.attemptsUsed,
                 locked: res.attemptsRemaining === 0,
                 lockedReason: res.attemptsRemaining === 0 ? "استخدمت كل المحاولات المتاحة" : quiz.lockedReason,
@@ -1421,6 +1493,7 @@ export function StudentPlatform() {
         toast({ variant: "destructive", title: "لم يتم إرسال النتيجة بعد (إجاباتك محفوظة)", description: friendlyErr });
       }
     } finally {
+      quizSubmitInFlightRef.current = false;
       setQuizSubmitting(false);
     }
   };
@@ -2778,16 +2851,21 @@ export function StudentPlatform() {
                       onClick={() => {
                         if (!quizResult && !isHomework) {
                           let resumeIdx = lastQuestionIndexRef.current;
-                          const container = quizScrollContainerRef.current;
-                          if (container) {
-                            const containerTop = container.getBoundingClientRect().top;
-                            for (let idx = 0; idx < activeQuiz.questions.length; idx++) {
-                              const el = document.getElementById(`quiz-q-${idx}`);
-                              if (el && el.getBoundingClientRect().bottom >= containerTop + 80) {
-                                resumeIdx = Math.max(resumeIdx, idx);
-                                break;
-                              }
-                            }
+                          const isQDone = (qItem: any, idx: number) => {
+                            const orig = qItem?._originalIndex !== undefined ? qItem._originalIndex : idx;
+                            const isEssayQ = qItem?.questionType === "essay" || !qItem?.options || qItem.options.length === 0;
+                            if (isEssayQ) return Boolean((essayTextAnswers[orig] ?? "").trim());
+                            return (quizAnswers[idx] ?? -1) >= 0;
+                          };
+                          let highestDone = -1;
+                          for (let idx = 0; idx < activeQuiz.questions.length; idx++) {
+                            if (isQDone(activeQuiz.questions[idx], idx)) highestDone = idx;
+                          }
+                          if (highestDone >= 0 && highestDone < activeQuiz.questions.length - 1) {
+                            const nextUnsolved = activeQuiz.questions.findIndex(
+                              (qItem: any, idx: number) => idx > highestDone && !isQDone(qItem, idx),
+                            );
+                            if (nextUnsolved !== -1) resumeIdx = nextUnsolved;
                           }
                           persistQuizDraft(
                             activeQuiz,
@@ -2799,7 +2877,7 @@ export function StudentPlatform() {
                           );
                           toast({
                             title: "تم حفظ تقدمك بنجاح 💾",
-                            description: `حفظنا ${answeredQ} من ${totalQ} إجابة — عند العودة ستكمل من السؤال #${resumeIdx + 1}.`,
+                            description: `حفظنا ${answeredQ} من ${totalQ} إجابة — عند العودة ستكمل من بعد الجزء المحلول (السؤال #${resumeIdx + 1}).`,
                           });
                         }
                         setResumedNotice("");

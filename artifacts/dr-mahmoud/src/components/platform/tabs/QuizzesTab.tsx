@@ -269,10 +269,18 @@ export function ExamCard({
   let showPulsingDot = true;
 
   if (isCompleted) {
-    showPulsingDot = false;
-    statusBadgeText = isLocked ? "محفوظ للمراجعة ✓" : "تم الاختبار بنجاح ✓";
-    statusBadgeClass = "bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60";
-    cardBorderBg = "border border-emerald-300/70 dark:border-emerald-700/60 bg-card dark:bg-[#0A101D] hover:border-emerald-500";
+    showPulsingDot = !isLocked && (attemptsLeft === null || attemptsLeft > 0);
+    statusBadgeText = hasSavedDraft
+      ? "جاري استكمال محاولة جديدة ⏸️"
+      : isLocked
+        ? "محفوظ للمراجعة ✓"
+        : "متاح محاولة تانية للتحسين ⚡";
+    statusBadgeClass = hasSavedDraft
+      ? "bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60"
+      : "bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60";
+    cardBorderBg = hasSavedDraft
+      ? "border border-indigo-300/80 dark:border-indigo-700/60 bg-card dark:bg-[#0A101D] hover:border-indigo-500"
+      : "border border-emerald-300/70 dark:border-emerald-700/60 bg-card dark:bg-[#0A101D] hover:border-emerald-500";
   } else if (isLocked) {
     statusBadgeText = "مغلق 🔒";
     statusBadgeClass = "bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60";
@@ -447,7 +455,7 @@ export function ExamCard({
       {/* 6. Clean Action Button */}
       <div className="pt-2.5 mt-2">
         {isCompleted ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <Button
               type="button"
               onClick={() => (onReviewQuiz ? onReviewQuiz(quiz) : onStartQuiz(quiz))}
@@ -459,13 +467,16 @@ export function ExamCard({
             {!isLocked && (attemptsLeft === null || attemptsLeft > 0) ? (
               <Button
                 type="button"
-                variant="outline"
                 onClick={() => onStartQuiz(quiz)}
-                className="h-9 px-3 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer shrink-0"
-                title={hasSavedDraft ? "استكمال المحاولة الجارية" : "إعادة المحاولة"}
+                className={`h-9 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-2xs ${
+                  hasSavedDraft
+                    ? "bg-indigo-600 hover:bg-indigo-700 text-white"
+                    : "bg-blue-600 hover:bg-blue-700 text-white"
+                }`}
+                title={hasSavedDraft ? "استكمال المحاولة من مكان ما وقفت" : "بدء محاولة جديدة — تُحسب أعلى درجة تلقائياً"}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{hasSavedDraft ? "استكمال" : "إعادة"}</span>
+                <span>{hasSavedDraft ? "استكمال المحاولة ▶️" : "بدء محاولة تانية 🎯"}</span>
               </Button>
             ) : null}
           </div>
