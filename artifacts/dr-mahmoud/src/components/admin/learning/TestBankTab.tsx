@@ -852,7 +852,7 @@ export function TestBankTab({
               <GraduationCap className="h-4 w-4 text-primary" />
               <span>اختر المرحلة الدراسية:</span>
             </label>
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="flex flex-wrap gap-2">
               {availableStages.map((st) => {
                 const count = treeData.find((s) => s.stage === st)?.totalQuestions || 0;
                 return (
@@ -1667,6 +1667,7 @@ export function TestBankTab({
             uploadPreset={uploadPreset}
             loadTree={loadTree}
             onQuizCreated={(quiz) => setGeneratedQuizSuccess(quiz)}
+            onNavigateToQuizzes={onNavigateToQuizzes}
             onOpenGeneratorForLesson={(target) => {
               setGenStage(target.stage);
               setGenUnit(target.unit);
@@ -1796,6 +1797,7 @@ export function TestBankTab({
               treeData={treeData}
               initialStage={selectedStage}
               onExamCreated={(quiz) => {
+                window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz } }));
                 setGeneratedQuizSuccess(quiz);
                 loadTree();
               }}

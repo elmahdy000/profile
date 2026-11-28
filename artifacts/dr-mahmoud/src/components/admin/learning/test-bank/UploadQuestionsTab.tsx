@@ -25,6 +25,7 @@ interface UploadQuestionsTabProps {
   uploadPreset?: UploadPreset | null;
   loadTree: () => void;
   onQuizCreated?: (quiz: any) => void;
+  onNavigateToQuizzes?: () => void;
   onOpenGeneratorForLesson: (target: {
     stage: string;
     unit: string;
@@ -43,6 +44,7 @@ export function UploadQuestionsTab({
   uploadPreset,
   loadTree,
   onQuizCreated,
+  onNavigateToQuizzes,
   onOpenGeneratorForLesson,
 }: UploadQuestionsTabProps) {
   const { toast } = useToast();
@@ -543,14 +545,29 @@ export function UploadQuestionsTab({
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>تم حفظ {recentSavedLesson.count} سؤال بنجاح في بنك ({recentSavedLesson.lesson})!</span>
+                  <span>
+                    {recentSavedLesson.quiz
+                      ? `تم إنشاء ونشر الاختبار "${recentSavedLesson.quiz.title}" (${recentSavedLesson.quiz.questions?.length || recentSavedLesson.count} سؤال)!`
+                      : `تم حفظ ${recentSavedLesson.count} سؤال بنجاح في بنك (${recentSavedLesson.lesson})!`}
+                  </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  الأسئلة جاهزة الآن. هل ترغب في توليد امتحان للطلاب من بنك هذا الدرس الآن؟
+                  {recentSavedLesson.quiz
+                    ? "تم إضافة الاختبار فوراً لقائمة الاختبارات وإشعار الطلاب المستحقين."
+                    : "الأسئلة جاهزة الآن. هل ترغب في توليد امتحان للطلاب من بنك هذا الدرس الآن؟"}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {recentSavedLesson.quiz && onNavigateToQuizzes ? (
+                  <Button
+                    type="button"
+                    onClick={onNavigateToQuizzes}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black h-10 px-5 shadow-md cursor-pointer"
+                  >
+                    الانتقال لقائمة الاختبارات 📋
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   onClick={() => {
@@ -561,7 +578,12 @@ export function UploadQuestionsTab({
                       lessonId: recentSavedLesson.lessonId,
                     });
                   }}
-                  className="bg-violet-600 hover:bg-violet-700 text-white text-xs font-black h-10 px-5 shadow-md cursor-pointer"
+                  variant={recentSavedLesson.quiz ? "outline" : "default"}
+                  className={
+                    recentSavedLesson.quiz
+                      ? "h-10 text-xs font-black cursor-pointer"
+                      : "bg-violet-600 hover:bg-violet-700 text-white text-xs font-black h-10 px-5 shadow-md cursor-pointer"
+                  }
                 >
                   <Sparkles className="h-4 w-4 ml-1.5" />
                   توليد امتحان لهذا الدرس فوراً 🚀
@@ -621,9 +643,9 @@ export function UploadQuestionsTab({
                           : "bg-background border-border text-foreground hover:bg-muted"
                       }`}
                     >
-                      <div className="flex items-center gap-2 truncate">
+                      <div className="flex items-center gap-2 min-w-0">
                         <GraduationCap className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{st}</span>
+                        <span className="whitespace-normal leading-snug text-right">{st}</span>
                       </div>
                       <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
                         {count} س

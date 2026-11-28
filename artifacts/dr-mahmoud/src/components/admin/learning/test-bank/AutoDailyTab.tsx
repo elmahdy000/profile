@@ -181,6 +181,9 @@ export function AutoDailyTab({
         method: "POST",
       });
       setTriggerResult(res);
+      if (res?.quiz) {
+        window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz: res.quiz } }));
+      }
       toast({
         title: `تم توليد اختبار تجريبي لـ (${schedule.title}) بنجاح! 🚀`,
         description: `تم إرسال نموذج الاختبار للمراجعة على البوت.`,
@@ -396,16 +399,16 @@ export function AutoDailyTab({
 
                   {/* Scope Details Badges */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="bg-muted/40 p-2.5 rounded-xl border border-border/60 flex items-center justify-between">
-                      <span className="text-muted-foreground font-bold">المرحلة الدراسية:</span>
-                      <strong className="text-foreground font-extrabold truncate max-w-[150px]">
+                    <div className="bg-muted/40 p-2.5 rounded-xl border border-border/60 flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-bold shrink-0">المرحلة الدراسية:</span>
+                      <strong className="text-foreground font-extrabold text-left leading-snug">
                         {schedule.stage === "all" ? "كل المراحل" : schedule.stage}
                       </strong>
                     </div>
 
-                    <div className="bg-muted/40 p-2.5 rounded-xl border border-border/60 flex items-center justify-between">
-                      <span className="text-muted-foreground font-bold">الوحدة / الدرس:</span>
-                      <strong className="text-foreground font-extrabold truncate max-w-[150px]">
+                    <div className="bg-muted/40 p-2.5 rounded-xl border border-border/60 flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-bold shrink-0">الوحدة / الدرس:</span>
+                      <strong className="text-foreground font-extrabold text-left leading-snug">
                         {schedule.unit === "all" || !schedule.unit ? "شامل المنهج" : schedule.unit}
                         {schedule.lesson && schedule.lesson !== "all" ? ` · ${schedule.lesson}` : ""}
                       </strong>

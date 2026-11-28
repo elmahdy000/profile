@@ -1669,7 +1669,9 @@ router.post(["/admin/learning/test-bank/upload", "/admin/learning/test-bank/batc
         }
 
         const isLessonScope = Boolean(resolvedVideoId);
-        const quizQuestionsFormatted = toInsert.map((q) => {
+        // Use ALL uploaded valid questions for the quiz (even if duplicates were skipped from inserting into the bank)
+        const sourceForQuiz = enrichedQuestions.length > 0 ? enrichedQuestions : toInsert;
+        const quizQuestionsFormatted = sourceForQuiz.map((q) => {
           const isEssay = q.questionType === "essay" || !q.options || q.options.length === 0;
           const opts = Array.isArray(q.options) ? q.options.map((o: unknown) => String(o).trim()) : [];
           const cIdx = isEssay ? -1 : Math.max(0, Math.min(opts.length - 1, Number(q.correctIndex) || 0));
@@ -1727,6 +1729,36 @@ router.post(["/admin/learning/test-bank/upload", "/admin/learning/test-bank/batc
             .set({ videoId: null })
             .where(and(eq(quizzesTable.videoId, resolvedVideoId), ne(quizzesTable.id, newQuiz.id)));
           await db.update(videosTable).set({ quizId: newQuiz.id }).where(eq(videosTable.id, resolvedVideoId));
+        }
+
+        if (newQuiz?.isPublished) {
+          try {
+            const approvedStudents = await db.select().from(studentsTable).where(eq(studentsTable.status, "approved"));
+            const recipients = approvedStudents.filter((student) =>
+              canStudentAccessContent(student, newQuiz.category, newQuiz.stage, newQuiz.stages, newQuiz.courseId),
+            );
+            if (recipients.length > 0) {
+              await db.insert(studentNotificationsTable).values(
+                recipients.map((student) => ({
+                  studentId: student.id,
+                  type: "quiz",
+                  title: "اختبار جديد متاح لك 📝",
+                  message: `${newQuiz.title} جاهز الآن داخل منصة الاختبارات.`,
+                })),
+              );
+              void sendPushToStudents(
+                recipients.map((s) => s.id),
+                {
+                  title: "اختبار جديد متاح لك 📝",
+                  body: `${newQuiz.title} جاهز الآن داخل منصة الاختبارات.`,
+                  url: "/platform/quizzes",
+                  tag: `quiz-${newQuiz.id}`,
+                },
+              ).catch(() => {});
+            }
+          } catch (notifErr) {
+            console.error("[BATCH_IMPORT_QUIZ_NOTIFICATION_ERROR]", notifErr);
+          }
         }
 
         createdQuiz = newQuiz;
