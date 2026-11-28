@@ -568,6 +568,7 @@ export function TestBankTab({
       });
 
       setGeneratedQuizSuccess(created);
+      window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz: created } }));
       if (genPublishMode === "publish") {
         toast({ title: `تم توليد ونشر الاختبار (${created.title}) للطلاب بنجاح! 🚀` });
       } else {
@@ -593,6 +594,7 @@ export function TestBankTab({
           ? `تم نشر الاختبار للطلاب بنجاح! 🚀`
           : `تم حفظ الاختبار كمسودة وإخفاؤه عن الطلاب 🔒`,
       });
+      window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz: updated } }));
       if (generatedQuizSuccess && generatedQuizSuccess.id === quizId) {
         setGeneratedQuizSuccess({ ...generatedQuizSuccess, isPublished: publish });
       }
@@ -1947,6 +1949,7 @@ export function TestBankTab({
           loadTree();
           setLessonWorkspaceTab("quizzes");
           if (createdQuiz && createdQuiz.id) {
+            window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz: createdQuiz } }));
             setGeneratedQuizSuccess(createdQuiz);
             setReviewingQuiz(createdQuiz);
           }

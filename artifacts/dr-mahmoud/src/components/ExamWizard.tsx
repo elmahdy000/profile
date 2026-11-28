@@ -120,6 +120,8 @@ type ExamWizardProps = {
     quizId: number,
     patch: { durationMinutes?: number | null; openHours?: number | null; availableUntil?: string | null },
   ) => void;
+  onRefreshQuizzes?: () => Promise<void> | void;
+  onQuizCreated?: (quiz: any) => void;
   onNavigateToTestBank?: (targetTab?: "explorer" | "upload" | "generate" | "auto_daily") => void;
   onNavigateToMemoStudio?: () => void;
 };
@@ -139,6 +141,8 @@ export function ExamWizard({
   deleteQuiz,
   onDurationUpdated,
   onAvailabilityUpdated,
+  onRefreshQuizzes,
+  onQuizCreated,
   onNavigateToTestBank,
   onNavigateToMemoStudio,
 }: ExamWizardProps) {
@@ -201,11 +205,19 @@ export function ExamWizard({
     }
   }, []);
 
-  // Filter states for Quizzes list section
+  // Filter, sort & pagination states for Quizzes list section
   const [quizListStageFilter, setQuizListStageFilter] = useState<string>("all");
   const [quizListStatusFilter, setQuizListStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [quizListSearch, setQuizListSearch] = useState<string>("");
+  const [quizListSort, setQuizListSort] = useState<"newest" | "tested" | "title">("newest");
+  const [quizListPage, setQuizListPage] = useState<number>(1);
+  const [quizListPageSize, setQuizListPageSize] = useState<number>(24);
+  const [isRefreshingList, setIsRefreshingList] = useState<boolean>(false);
   const [reopenQuizTarget, setReopenQuizTarget] = useState<ReopenQuizTarget | null>(null);
+
+  useEffect(() => {
+    setQuizListPage(1);
+  }, [quizListStageFilter, quizListStatusFilter, quizListSearch, quizListSort, quizListPageSize]);
 
   // Extract all distinct stages across quizzes
   const allStagesInQuizzes = useMemo(() => {
@@ -235,41 +247,70 @@ export function ExamWizard({
     };
   }, [quizzes]);
 
-  // Filtered quizzes list
-  const filteredQuizzes = useMemo(() => {
+  // Filter by stage + search first so status pill counts match the active stage/search
+  const stageScopedQuizzes = useMemo(() => {
     return quizzes.filter((q) => {
-      // 1. Stage filter
       if (quizListStageFilter !== "all") {
         if (quizListStageFilter === "no_stage") {
           const hasAny = (Array.isArray(q.stages) && q.stages.length > 0) || Boolean(q.stage && q.stage.trim());
           if (hasAny) return false;
         } else {
-          const qStages: string[] = Array.isArray(q.stages) && q.stages.length > 0
-            ? q.stages
-            : q.stage ? [q.stage] : [];
+          const qStages: string[] =
+            Array.isArray(q.stages) && q.stages.length > 0
+              ? q.stages
+              : q.stage
+                ? [q.stage]
+                : [];
           if (!qStages.some((s) => s === quizListStageFilter || s.includes(quizListStageFilter))) {
             return false;
           }
         }
       }
 
-      // 2. Status filter
-      if (quizListStatusFilter === "published" && !q.isPublished) return false;
-      if (quizListStatusFilter === "draft" && q.isPublished) return false;
-
-      // 3. Search query
       if (quizListSearch.trim()) {
         const query = quizListSearch.toLowerCase().trim();
         const matchesTitle = q.title?.toLowerCase().includes(query);
         const matchesDesc = q.description?.toLowerCase().includes(query);
         const matchesCat = q.category?.toLowerCase().includes(query);
-        const matchesStage = q.stage?.toLowerCase().includes(query) || (Array.isArray(q.stages) && q.stages.some((s) => s.toLowerCase().includes(query)));
+        const matchesStage =
+          q.stage?.toLowerCase().includes(query) ||
+          (Array.isArray(q.stages) && q.stages.some((s) => s.toLowerCase().includes(query)));
         if (!matchesTitle && !matchesDesc && !matchesCat && !matchesStage) return false;
       }
 
       return true;
     });
-  }, [quizzes, quizListStageFilter, quizListStatusFilter, quizListSearch]);
+  }, [quizzes, quizListStageFilter, quizListSearch]);
+
+  // Apply status filter & sorting
+  const filteredQuizzes = useMemo(() => {
+    const list = stageScopedQuizzes.filter((q) => {
+      if (quizListStatusFilter === "published" && !q.isPublished) return false;
+      if (quizListStatusFilter === "draft" && q.isPublished) return false;
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (quizListSort === "tested") {
+        const diff = (b.uniqueStudentsCount || 0) - (a.uniqueStudentsCount || 0);
+        return diff !== 0 ? diff : b.id - a.id;
+      }
+      if (quizListSort === "title") {
+        return (a.title || "").localeCompare(b.title || "", "ar");
+      }
+      // newest first (by id DESC / createdAt DESC)
+      return (b.id || 0) - (a.id || 0);
+    });
+  }, [stageScopedQuizzes, quizListStatusFilter, quizListSort]);
+
+  const totalQuizPages =
+    quizListPageSize > 0 ? Math.max(1, Math.ceil(filteredQuizzes.length / quizListPageSize)) : 1;
+  const safeQuizPage = Math.min(quizListPage, totalQuizPages);
+  const paginatedQuizzes = useMemo(() => {
+    if (quizListPageSize <= 0) return filteredQuizzes;
+    const start = (safeQuizPage - 1) * quizListPageSize;
+    return filteredQuizzes.slice(start, start + quizListPageSize);
+  }, [filteredQuizzes, quizListPageSize, safeQuizPage]);
 
   // Drill-down Quiz Results Modal state
   const [resultsModalQuiz, setResultsModalQuiz] = useState<QuizItem | null>(null);
@@ -1784,7 +1825,13 @@ export function ExamWizard({
                 onClick={async (e) => {
                   setQuizForm((prev: QuizFormState) => ({ ...prev, isPublished: false }));
                   const ok = await createQuiz(e as any, false);
-                  if (ok !== false) setActiveViewTab("list");
+                  if (ok !== false) {
+                    setQuizListStageFilter("all");
+                    setQuizListStatusFilter("all");
+                    setQuizListSearch("");
+                    setQuizListPage(1);
+                    setActiveViewTab("list");
+                  }
                 }}
                 className="font-bold text-xs rounded-xl cursor-pointer"
               >
@@ -1805,7 +1852,13 @@ export function ExamWizard({
                   onClick={async (e) => {
                     setQuizForm((prev: QuizFormState) => ({ ...prev, isPublished: true }));
                     const ok = await createQuiz(e as any, true);
-                    if (ok !== false) setActiveViewTab("list");
+                    if (ok !== false) {
+                      setQuizListStageFilter("all");
+                      setQuizListStatusFilter("all");
+                      setQuizListSearch("");
+                      setQuizListPage(1);
+                      setActiveViewTab("list");
+                    }
                   }}
                   className="font-black text-xs sm:text-sm px-6 sm:px-8 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer gap-1.5"
                 >
@@ -1828,49 +1881,80 @@ export function ExamWizard({
           </div>
 
           {/* QUIZZES LIST SIDE PANEL / SECTION */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
         {/* Section Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-100 text-violet-700 shadow-xs">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-violet-700 shadow-xs">
               <FileText className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base sm:text-lg font-black text-slate-900">
                   الاختبارات المنشورة والمسودات
                 </h3>
-                <span className="text-xs font-black bg-violet-100 text-violet-800 px-2.5 py-0.5 rounded-full border border-violet-200">
+                <span className="text-xs font-black bg-violet-100 text-violet-800 px-2.5 py-0.5 rounded-full border border-violet-200 tabular-nums">
                   {quizzes.length}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                تصفية الاختبارات بالمرحلة الدراسية، متابعة إحصائيات المختبرين، والتحكم بالنشر والتعديل.
+                تصفية واضحة بالمرحلة والمسار، متابعة إحصائيات المختبرين، والتحكم الفوري في النشر والفتح بالساعات.
               </p>
             </div>
           </div>
 
-          {/* Search Box & Reset Button */}
-          <div className="flex items-center gap-2">
-            <div className="relative w-full sm:w-72">
+          {/* Search, Sort & Refresh Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[210px] sm:w-64 sm:flex-none">
               <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
                 placeholder="بحث باسم الاختبار أو الكورس..."
                 value={quizListSearch}
                 onChange={(e) => setQuizListSearch(e.target.value)}
-                className="w-full pl-8 pr-9 py-2 text-xs rounded-xl border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 transition-all"
+                className="w-full h-9 pl-8 pr-9 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 transition-all"
               />
               {quizListSearch && (
                 <button
                   type="button"
                   onClick={() => setQuizListSearch("")}
-                  className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5 rounded-full"
+                  className="absolute left-2.5 top-2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
+
+            <select
+              value={quizListSort}
+              onChange={(e) => setQuizListSort(e.target.value as any)}
+              className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/60 text-xs font-bold text-slate-700 focus:outline-hidden focus:border-violet-500 cursor-pointer"
+              title="ترتيب عرض الاختبارات"
+            >
+              <option value="newest">الأحدث أولاً</option>
+              <option value="tested">الأكثر طلاباً</option>
+              <option value="title">أبجدياً</option>
+            </select>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isRefreshingList}
+              onClick={async () => {
+                setIsRefreshingList(true);
+                try {
+                  await onRefreshQuizzes?.();
+                } finally {
+                  setIsRefreshingList(false);
+                }
+              }}
+              className="h-9 px-3 rounded-xl text-xs font-bold border-slate-200 hover:bg-slate-100 text-slate-700 gap-1.5 cursor-pointer"
+              title="تحديث قائمة الاختبارات الآن"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingList ? "animate-spin text-violet-600" : ""}`} />
+              <span>تحديث</span>
+            </Button>
 
             {(quizListStageFilter !== "all" || quizListStatusFilter !== "all" || quizListSearch) && (
               <Button
@@ -1881,33 +1965,40 @@ export function ExamWizard({
                   setQuizListStatusFilter("all");
                   setQuizListSearch("");
                 }}
-                className="h-9 text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                className="h-9 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
                 title="إعادة ضبط الفلاتر"
               >
-                <RotateCcw className="h-3.5 w-3.5 ml-1" /> مسح
+                <RotateCcw className="h-3.5 w-3.5 ml-1" /> مسح الفلاتر
               </Button>
             )}
           </div>
         </div>
 
-        {/* Filter Controls: Stage Filter + Status Filter */}
-        <div className="space-y-3 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80">
+        {/* Filter Controls: Full Stage Pills (wrapped cleanly without cutting عام/لغات) + Stage-Aware Status Counts */}
+        <div className="space-y-3 bg-slate-50/85 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80">
           {/* Stage Filter Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-thin">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-black text-slate-700 shrink-0 flex items-center gap-1.5 ml-1">
-              <GraduationCap className="h-4 w-4 text-violet-600" /> فلترة بالمرحلة:
+              <GraduationCap className="h-4 w-4 text-violet-600" /> المرحلة الدراسية:
             </span>
 
             <button
               type="button"
               onClick={() => setQuizListStageFilter("all")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 quizListStageFilter === "all"
-                  ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/30"
+                  ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/25"
                   : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
               }`}
             >
-              جميع المراحل ({quizzes.length})
+              <span>جميع المراحل</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold tabular-nums ${
+                  quizListStageFilter === "all" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {quizzes.length}
+              </span>
             </button>
 
             {allStagesInQuizzes.stages.map(({ stage, count }) => (
@@ -1915,15 +2006,15 @@ export function ExamWizard({
                 key={stage}
                 type="button"
                 onClick={() => setQuizListStageFilter(stage)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 text-right ${
                   quizListStageFilter === stage
-                    ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/30"
+                    ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/25"
                     : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
                 }`}
               >
-                <span className="truncate max-w-[200px]">{stage}</span>
+                <span className="leading-snug">{stage}</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold tabular-nums shrink-0 ${
                     quizListStageFilter === stage
                       ? "bg-white/20 text-white"
                       : "bg-slate-100 text-slate-600"
@@ -1938,14 +2029,14 @@ export function ExamWizard({
               <button
                 type="button"
                 onClick={() => setQuizListStageFilter("no_stage")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                   quizListStageFilter === "no_stage"
-                    ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/30"
+                    ? "bg-violet-600 text-white shadow-sm ring-2 ring-violet-600/25"
                     : "bg-white text-slate-500 border border-slate-200 hover:bg-slate-100"
                 }`}
               >
                 <span>بدون مرحلة محددة</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold tabular-nums">
                   {allStagesInQuizzes.noStageCount}
                 </span>
               </button>
@@ -1953,49 +2044,70 @@ export function ExamWizard({
           </div>
 
           {/* Status & Results Summary Bar */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-2 border-t border-slate-200/70 text-xs">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pt-2.5 border-t border-slate-200/70 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-slate-500 font-bold ml-1">حالة النشر:</span>
               <button
                 type="button"
                 onClick={() => setQuizListStatusFilter("all")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   quizListStatusFilter === "all"
                     ? "bg-slate-800 text-white"
-                    : "text-slate-600 hover:bg-slate-200/70"
+                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                الكل ({quizzes.length})
+                الكل ({stageScopedQuizzes.length})
               </button>
               <button
                 type="button"
                 onClick={() => setQuizListStatusFilter("published")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
                   quizListStatusFilter === "published"
                     ? "bg-emerald-700 text-white"
-                    : "text-slate-600 hover:bg-slate-200/70"
+                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                 }`}
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                المنشورة ({quizzes.filter((q) => q.isPublished).length})
+                المنشورة ({stageScopedQuizzes.filter((q) => q.isPublished).length})
               </button>
               <button
                 type="button"
                 onClick={() => setQuizListStatusFilter("draft")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
                   quizListStatusFilter === "draft"
                     ? "bg-amber-700 text-white"
-                    : "text-slate-600 hover:bg-slate-200/70"
+                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                 }`}
               >
                 <span className="h-2 w-2 rounded-full bg-amber-400" />
-                المسودات ({quizzes.filter((q) => !q.isPublished).length})
+                المسودات ({stageScopedQuizzes.filter((q) => !q.isPublished).length})
               </button>
             </div>
 
-            <div className="text-slate-500 text-[11px] font-semibold">
-              عرض <strong className="text-violet-700 font-extrabold">{filteredQuizzes.length}</strong> من أصل{" "}
-              <strong className="text-slate-800 font-extrabold">{quizzes.length}</strong> اختبار
+            <div className="flex items-center gap-3 text-slate-500 text-[11px] font-semibold">
+              <span>
+                عرض{" "}
+                <strong className="text-violet-700 font-extrabold tabular-nums">
+                  {filteredQuizzes.length === 0
+                    ? 0
+                    : quizListPageSize > 0
+                      ? `${(safeQuizPage - 1) * quizListPageSize + 1}–${Math.min(safeQuizPage * quizListPageSize, filteredQuizzes.length)}`
+                      : filteredQuizzes.length}
+                </strong>{" "}
+                من أصل{" "}
+                <strong className="text-slate-800 font-extrabold tabular-nums">{filteredQuizzes.length}</strong> اختبار
+              </span>
+
+              <select
+                value={quizListPageSize}
+                onChange={(e) => setQuizListPageSize(Number(e.target.value))}
+                className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 cursor-pointer"
+                title="عدد الاختبارات في الصفحة"
+              >
+                <option value={24}>24 / صفحة</option>
+                <option value={48}>48 / صفحة</option>
+                <option value={0}>عرض الكل</option>
+              </select>
             </div>
           </div>
         </div>
@@ -2020,14 +2132,15 @@ export function ExamWizard({
                 setQuizListStatusFilter("all");
                 setQuizListSearch("");
               }}
-              className="mt-2 text-xs font-bold text-violet-700 hover:bg-violet-50"
+              className="mt-2 text-xs font-bold text-violet-700 hover:bg-violet-50 cursor-pointer"
             >
               عرض جميع الاختبارات ({quizzes.length})
             </Button>
           </div>
         ) : (
+          <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredQuizzes.map((q) => {
+            {paginatedQuizzes.map((q) => {
               const quizStages = Array.isArray(q.stages) && q.stages.length > 0
                 ? q.stages.filter(Boolean)
                 : q.stage && q.stage.trim() ? [q.stage.trim()] : [];
@@ -2351,6 +2464,44 @@ export function ExamWizard({
               );
             })}
           </div>
+
+          {totalQuizPages > 1 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 text-xs">
+              <span className="font-semibold text-slate-500">
+                صفحة <strong className="text-slate-900 font-black tabular-nums">{safeQuizPage}</strong> من{" "}
+                <strong className="text-slate-900 font-black tabular-nums">{totalQuizPages}</strong>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={safeQuizPage <= 1}
+                  onClick={() => {
+                    setQuizListPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="h-8 px-3 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" /> السابق
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={safeQuizPage >= totalQuizPages}
+                  onClick={() => {
+                    setQuizListPage((p) => Math.min(totalQuizPages, p + 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="h-8 px-3 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                >
+                  التالي <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>
@@ -2855,6 +3006,14 @@ export function ExamWizard({
             isOpen={expressModalOpen}
             onClose={() => setExpressModalOpen(false)}
             adminApi={adminApi}
+            onCreated={(created) => {
+              onQuizCreated?.(created);
+              setQuizListStageFilter("all");
+              setQuizListStatusFilter("all");
+              setQuizListSearch("");
+              setQuizListPage(1);
+              setActiveViewTab("list");
+            }}
           />
         </Suspense>
       )}

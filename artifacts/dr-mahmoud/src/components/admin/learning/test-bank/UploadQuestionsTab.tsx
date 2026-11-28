@@ -308,6 +308,7 @@ export function UploadQuestionsTab({
           title: `تم إنشاء ونشر الاختبار "${res.quiz.title}" وحفظ الأسئلة في البنك بنجاح! 🚀`,
           description: `تم حفظ ${res.count} سؤالاً جديداً ${res.skippedDuplicates > 0 ? `(تم تخطي ${res.skippedDuplicates} مكرر)` : ""}${enrichMsg}`,
         });
+        window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz: res.quiz } }));
         onQuizCreated?.(res.quiz);
       } else {
         toast({

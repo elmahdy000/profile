@@ -481,6 +481,7 @@ export function ExpressExamModal({
         title: isPublished ? "تم إنشاء ونشر الامتحان بنجاح 🚀" : "تم حفظ الامتحان كمسودة بنجاح 📝",
         description: `"${quiz.title}" — ${quiz.questions?.length || res.actualCount || questionsCount} سؤال`,
       });
+      window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz } }));
       onCreated?.(quiz);
     } catch (err: any) {
       toast({ variant: "destructive", title: "تعذر إنشاء الامتحان", description: err.message || "حاول مرة أخرى" });
@@ -539,6 +540,7 @@ export function ExpressExamModal({
         title: isPublished ? "تم نشر الامتحان للطلاب بنجاح 🚀" : "تم حفظ الامتحان كمسودة 📝",
         description: `"${quiz.title}" — ${previewQuestions.length} سؤال`,
       });
+      window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated", { detail: { quiz } }));
       onCreated?.(quiz);
     } catch (err: any) {
       toast({ variant: "destructive", description: err.message || "تعذر نشر الامتحان" });

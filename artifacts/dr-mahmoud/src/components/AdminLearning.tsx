@@ -691,6 +691,24 @@ export function AdminLearning({
     }
   };
 
+  const refreshQuizzesOnly = async (optimisticQuiz?: Quiz) => {
+    if (optimisticQuiz && optimisticQuiz.id && !isHomeworkItem(optimisticQuiz)) {
+      setQuizzes((prev) => {
+        const exists = prev.some((q) => q.id === optimisticQuiz.id);
+        if (exists) {
+          return prev.map((q) => (q.id === optimisticQuiz.id ? { ...q, ...optimisticQuiz } : q));
+        }
+        return [optimisticQuiz, ...prev];
+      });
+    }
+    try {
+      const fresh = await adminApi<Quiz[]>("/api/admin/learning/quizzes");
+      setQuizzes(fresh);
+    } catch {
+      // Keep optimistic state cleanly if silent background sync fails
+    }
+  };
+
   const load = async (silent = false) => {
     if (!silent) setIsRefreshingData(true);
     try {
@@ -780,6 +798,21 @@ export function AdminLearning({
       toast({ variant: "destructive", title: "تعذر تحديث الطلب", description: (error as Error).message });
     }
   };
+
+  useEffect(() => {
+    const handleQuizzesUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      void refreshQuizzesOnly(detail?.quiz);
+    };
+    window.addEventListener("dr-mahmoud:quizzes-updated", handleQuizzesUpdated);
+    return () => window.removeEventListener("dr-mahmoud:quizzes-updated", handleQuizzesUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (tab === "quizzes" || tab === "homework") {
+      void refreshQuizzesOnly();
+    }
+  }, [tab]);
 
   useEffect(() => {
     // First load: silent (no toast) — user just opened the admin panel
@@ -2563,6 +2596,10 @@ export function AdminLearning({
               editQuiz={editQuiz}
               toggleQuiz={toggleQuiz}
               deleteQuiz={deleteQuiz}
+              onRefreshQuizzes={() => refreshQuizzesOnly()}
+              onQuizCreated={(created) => {
+                void refreshQuizzesOnly(created);
+              }}
               onDurationUpdated={(quizId, durationMinutes) => {
                 setQuizzes((prev) =>
                   prev.map((item) => (item.id === quizId ? { ...item, durationMinutes } : item))

@@ -600,6 +600,7 @@ export function CurriculumExamsView({
                 : q,
             ),
           );
+          window.dispatchEvent(new CustomEvent("dr-mahmoud:quizzes-updated"));
         }}
       />
     </div>
