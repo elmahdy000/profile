@@ -1433,9 +1433,12 @@ router.post(
             ? latestDetails.reduce((cnt, d) => cnt + (d?.isCorrect ? 1 : 0), 0)
             : Math.round(((latest.score ?? 0) / 100) * effectiveTotal);
           const showExplanations = quiz.showExplanations !== false;
+          const bestScore = previousAttempts.reduce((mx, a) => Math.max(mx, Number(a.score) || 0), 0);
           res.json({
             attemptId: latest.id,
             score: latest.score,
+            bestScore,
+            improved: false,
             passed: latest.passed,
             correct: savedCorrect,
             total: effectiveTotal,

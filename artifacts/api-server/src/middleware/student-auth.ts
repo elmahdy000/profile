@@ -264,9 +264,9 @@ export function canStudentAccessContent(
   const studentStage =
     student.grade === "أخرى" ? student.otherGradeDetail : student.grade;
   const contentStages = stages?.length ? stages : stage ? [stage] : [];
-  
+
   const normCategory = normalizeCategory(category);
-  
+
   // 1. Strict School Type Check (عربي vs لغات)
   // Arabic students must NEVER access content exclusively targeted to Languages.
   // Languages students must NEVER access content exclusively targeted to Arabic.
@@ -295,16 +295,16 @@ export function canStudentAccessContent(
       ((contentStages.length > 0 &&
         hasLanguagesInStages &&
         !hasArabicInStages) ||
-      (!contentStages.length && Boolean(stage && (stage.includes("لغات") || stage.toLowerCase().includes("languages")) && !stage.includes("عربي") && !stage.includes("عربى"))) ||
-      ((normCategory.includes("لغات") || normCategory.includes("languages")) && !normCategory.includes("عربي") && !normCategory.includes("عربى")));
+        (!contentStages.length && Boolean(stage && (stage.includes("لغات") || stage.toLowerCase().includes("languages")) && !stage.includes("عربي") && !stage.includes("عربى"))) ||
+        ((normCategory.includes("لغات") || normCategory.includes("languages")) && !normCategory.includes("عربي") && !normCategory.includes("عربى")));
 
     const isStrictArabicContent =
       !isBilingualStages &&
       ((contentStages.length > 0 &&
         hasArabicInStages &&
         !hasLanguagesInStages) ||
-      (!contentStages.length && Boolean(stage && (stage.includes("عربي") || stage.includes("عربى")) && !stage.includes("لغات") && !stage.toLowerCase().includes("languages"))) ||
-      ((normCategory.includes("عربي") || normCategory.includes("عربى") || normCategory.includes("arabic")) && !normCategory.includes("لغات") && !normCategory.includes("languages")));
+        (!contentStages.length && Boolean(stage && (stage.includes("عربي") || stage.includes("عربى")) && !stage.includes("لغات") && !stage.toLowerCase().includes("languages"))) ||
+        ((normCategory.includes("عربي") || normCategory.includes("عربى") || normCategory.includes("arabic")) && !normCategory.includes("لغات") && !normCategory.includes("languages")));
 
     if (studentSchoolType === "arabic" && isStrictLanguagesContent) {
       return false;

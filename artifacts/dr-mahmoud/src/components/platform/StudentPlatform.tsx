@@ -918,6 +918,7 @@ export function StudentPlatform() {
       essayByOriginalIndex,
       flaggedByOriginalIndex,
       lastQuestionIndex,
+      attemptCountAtSave: quizObj.attemptsUsed || 0,
       clientSubmissionId: quizSubmissionIdRef.current,
       elapsedSeconds: quizElapsedSecondsRef.current,
       savedAt: Date.now(),
@@ -1083,8 +1084,17 @@ export function StudentPlatform() {
     try {
       const savedRaw = localStorage.getItem(getQuizDraftKeyV2(quiz.id));
       const localDraft = savedRaw ? JSON.parse(savedRaw) : null;
+      const matchesCurrentAttempt =
+        localDraft?.attemptCountAtSave === undefined ||
+        Number(localDraft.attemptCountAtSave) === Number(quiz.attemptsUsed || 0);
+      if (localDraft && !matchesCurrentAttempt) {
+        try {
+          localStorage.removeItem(getQuizDraftKeyV2(quiz.id));
+        } catch {}
+      }
       const localValid =
         localDraft?.version === 2 &&
+        matchesCurrentAttempt &&
         Date.now() - (localDraft?.savedAt || 0) < 7 * 24 * 60 * 60 * 1000 &&
         isDraftOrderValid(localDraft);
       const serverDraft = quiz.draft && isDraftOrderValid(quiz.draft) ? quiz.draft : null;
@@ -1203,8 +1213,10 @@ export function StudentPlatform() {
           : `تم استكمال الاختبار من مكان ما وقفت (السؤال #${initialLastIdx + 1} · ${resumedAnsweredCount} من ${mappedQuestions.length} إجابة محفوظة)`;
       setResumedNotice(resumeMsg);
       setTimeout(() => {
-        document.getElementById(`quiz-q-${initialLastIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 240);
+        requestAnimationFrame(() => {
+          document.getElementById(`quiz-q-${initialLastIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }, 280);
     } else {
       setResumedNotice("");
     }
