@@ -462,6 +462,8 @@ export function SelfAssessmentTab({
     if (next && historyData.length === 0) void loadHistory();
   };
 
+  const handleSubmitTestRef = useRef<((isAuto?: boolean) => Promise<void>) | null>(null);
+
   // Timer Effect during Test Taking
   useEffect(() => {
     if (step !== "taking") return;
@@ -471,7 +473,7 @@ export function SelfAssessmentTab({
         setTimeRemainingSeconds((prev) => {
           if (prev <= 1) {
             clearInterval(timer);
-            void handleSubmitTest(true);
+            setTimeout(() => void handleSubmitTestRef.current?.(true), 0);
             return 0;
           }
           return prev - 1;
@@ -681,6 +683,7 @@ export function SelfAssessmentTab({
       setSubmitting(false);
     }
   };
+  handleSubmitTestRef.current = handleSubmitTest;
 
   const handleGradeEssay = async (questionIndex: number, isCorrect: boolean) => {
     if (!sessionId) return;

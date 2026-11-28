@@ -523,6 +523,10 @@ router.patch("/admin/students/:id", requireAdmin, async (req, res, next) => {
       .from(studentsTable)
       .where(eq(studentsTable.id, id))
       .limit(1);
+    if (!current) {
+      res.status(404).json({ error: "الطالب غير موجود" });
+      return;
+    }
     const role = getAdminRole(req);
 
     // Superadmin can always approve. Subadmin can also approve/suspend freely —
@@ -744,9 +748,10 @@ router.patch("/admin/students/:id", requireAdmin, async (req, res, next) => {
     if (req.body.resetDevice === true) {
       await db
         .update(studentsTable)
-        .set({ deviceId: null })
+        .set({ deviceId: null, boundDevices: [], updatedAt: new Date() })
         .where(eq(studentsTable.id, id));
       student.deviceId = null;
+      student.boundDevices = [];
       changes.push(`إعادة تعيين الجهاز الفعلي المقترن`);
     }
 
@@ -1078,7 +1083,15 @@ router.get("/baccalaureate/honor-wall/stream", async (req, res, next) => {
     };
 
     await sendUpdate();
-    const interval = setInterval(sendUpdate, 4000);
+    const interval = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        clearInterval(interval);
+        return;
+      }
+      sendUpdate().catch(() => {
+        clearInterval(interval);
+      });
+    }, 10_000);
     req.on("close", () => clearInterval(interval));
   } catch (error) {
     next(error);
@@ -1264,9 +1277,13 @@ router.post("/push/subscribe", async (req, res, next) => {
       res.status(400).json({ error: "بيانات الاشتراك غير مكتملة" });
       return;
     }
+    if (!student && !isAdminRequest(req)) {
+      res.status(401).json({ error: "يجب تسجيل الدخول لتفعيل الإشعارات" });
+      return;
+    }
     const userAgent = req.headers["user-agent"] || "";
     await savePushSubscription({
-      studentId: student ? student.id : (explicitStudentId || null),
+      studentId: student ? student.id : (Number.isInteger(Number(explicitStudentId)) ? Number(explicitStudentId) : null),
       endpoint: subscription.endpoint,
       p256dh: subscription.keys.p256dh,
       auth: subscription.keys.auth,
@@ -1280,6 +1297,11 @@ router.post("/push/subscribe", async (req, res, next) => {
 
 router.post("/push/unsubscribe", async (req, res, next) => {
   try {
+    const student = await getApprovedStudent(req);
+    if (!student && !isAdminRequest(req)) {
+      res.status(401).json({ error: "يجب تسجيل الدخول لإلغاء اشتراك الإشعارات" });
+      return;
+    }
     const { endpoint } = req.body;
     if (endpoint) {
       await removePushSubscription(endpoint);

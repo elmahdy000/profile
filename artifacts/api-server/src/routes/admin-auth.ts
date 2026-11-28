@@ -95,7 +95,7 @@ router.post("/admin/change-passwords", requireSuperAdmin, async (req, res, next)
     if (superAdminPassword) {
       const newPass = hashAdminPassword(String(superAdminPassword).trim());
       if (envContent.includes("ADMIN_PASSWORD=")) {
-        envContent = envContent.replace(/^ADMIN_PASSWORD=.*$/m, `ADMIN_PASSWORD=${newPass}`);
+        envContent = envContent.replace(/^ADMIN_PASSWORD=.*$/m, () => `ADMIN_PASSWORD=${newPass}`);
       } else {
         envContent += `\nADMIN_PASSWORD=${newPass}`;
       }
@@ -114,7 +114,7 @@ router.post("/admin/change-passwords", requireSuperAdmin, async (req, res, next)
       const rawSubPass = String(subAdminPassword).trim();
       const newSubPass = rawSubPass ? hashAdminPassword(rawSubPass) : "";
       if (envContent.includes("SUBADMIN_PASSWORD=")) {
-        envContent = envContent.replace(/^SUBADMIN_PASSWORD=.*$/m, `SUBADMIN_PASSWORD=${newSubPass}`);
+        envContent = envContent.replace(/^SUBADMIN_PASSWORD=.*$/m, () => `SUBADMIN_PASSWORD=${newSubPass}`);
       } else {
         envContent += `\nSUBADMIN_PASSWORD=${newSubPass}`;
       }

@@ -811,15 +811,20 @@ export function StudentPlatform() {
       setQuizTimeRemaining((prev) => {
         if (prev === null) return null;
         if (prev <= 1) {
+          clearInterval(timer);
           if (isHw) {
-            toast({
-              title: "⏰ خلص وقت الواجب!",
-              description: "لو لسه بتكمل في الكشكول خلّص آخر سؤال وراجع إجاباتك كويس.",
-            });
+            setTimeout(() => {
+              toast({
+                title: "⏰ خلص وقت الواجب!",
+                description: "لو لسه بتكمل في الكشكول خلّص آخر سؤال وراجع إجاباتك كويس.",
+              });
+            }, 0);
             return 0;
           }
-          toast({ title: "انتهى وقت الاختبار", description: "جاري تسليم إجاباتك تلقائياً..." });
-          void submitQuizRef.current(true);
+          setTimeout(() => {
+            toast({ title: "انتهى وقت الاختبار", description: "جاري تسليم إجاباتك تلقائياً..." });
+            void submitQuizRef.current(true);
+          }, 0);
           return 0;
         }
         return prev - 1;
@@ -908,10 +913,18 @@ export function StudentPlatform() {
       elapsedSeconds: payload.elapsedSeconds,
       clientSubmissionId: payload.clientSubmissionId,
     });
+    const deviceId = localStorage.getItem("dr_mahmoud_device_id") || "";
+    const token = localStorage.getItem("dr_mahmoud_student_token") || "";
+    const studentCode = localStorage.getItem("dr_mahmoud_student_code") || "";
     fetch(`/api/learning/quizzes/${quizId}/draft`, {
       method: "PUT",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(deviceId ? { "X-Device-Id": deviceId } : {}),
+        ...(token ? { Authorization: `Bearer ${token}`, "X-Student-Token": token } : {}),
+        ...(studentCode ? { "X-Student-Code": studentCode } : {}),
+      },
       body,
       keepalive,
     }).catch(() => {});
@@ -1152,7 +1165,7 @@ export function StudentPlatform() {
     setQuizElapsedSeconds(initialElapsed);
     const effectiveDuration = getEffectiveQuizDurationMinutes(preparedQuiz);
     setQuizTimeRemaining(
-      effectiveDuration ? Math.max(20, effectiveDuration * 60 - initialElapsed) : null,
+      effectiveDuration ? Math.max(1, effectiveDuration * 60 - initialElapsed) : null,
     );
     lastMilestoneRef.current = 0;
     setResultMotivation("");
@@ -1731,7 +1744,13 @@ export function StudentPlatform() {
       />
     );
   const logout = async () => {
-    await api("/api/student/logout", { method: "POST" });
+    try {
+      await api("/api/student/logout", { method: "POST" });
+    } catch {
+      // Clear local credentials even if server logout fails
+    }
+    localStorage.removeItem("dr_mahmoud_student_token");
+    localStorage.removeItem("dr_mahmoud_student_code");
     localStorage.removeItem("dr_mahmoud_watch_progress");
     localStorage.removeItem("dr_mahmoud_watch_positions");
     localStorage.removeItem("dr_mahmoud_bookmarks");

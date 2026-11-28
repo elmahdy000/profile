@@ -1805,7 +1805,10 @@ export function AdminLearning({
               recoveryRequests={recoveryRequests}
               resolveRecoveryRequest={async (id) => {
                 try {
-                  await adminApi(`/api/admin/recovery-requests/${id}/resolve`, { method: "POST" });
+                  await adminApi(`/api/admin/recovery-requests/${id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ status: "resolved" }),
+                  });
                   toast({ title: "تم تحديث حالة طلب استرجاع الكود" });
                   void load(true);
                 } catch (e) {

@@ -95,13 +95,18 @@ router.post("/parent/register", parentRegisterLimit, async (req, res, next) => {
       return;
     }
 
+    if (parentPhone.length < 10) {
+      res.status(400).json({ error: "يرجى إدخال رقم هاتف ولي الأمر بشكل صحيح" });
+      return;
+    }
+
     const [existingParent] = await db
       .select()
       .from(parentsTable)
       .where(
         and(
           eq(parentsTable.studentId, student.id),
-          sql`REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') LIKE ${`%${parentPhone.slice(-8)}%`}`
+          sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${parentPhone}, 10)`
         )
       )
       .limit(1);
@@ -179,13 +184,18 @@ router.post("/parent/recover-code", parentLoginLimit, async (req, res, next) => 
       return;
     }
 
+    if (parentPhone.length < 10) {
+      res.status(400).json({ error: "يرجى إدخال رقم هاتف ولي الأمر بشكل صحيح" });
+      return;
+    }
+
     const [parent] = await db
       .select()
       .from(parentsTable)
       .where(
         and(
           eq(parentsTable.studentId, student.id),
-          sql`REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') LIKE ${`%${parentPhone.slice(-8)}%`}`
+          sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${parentPhone}, 10)`
         )
       )
       .limit(1);
@@ -229,8 +239,12 @@ router.post("/parent/login", parentLoginLimit, async (req, res, next) => {
     // ─── 1. First Priority: Check if input code matches a parentCode in parentsTable ───
     const parentConditions = [sql`UPPER(${parentsTable.parentCode}) = ${normalizedCode}`];
     if (cleanParentPhone) {
+      if (cleanParentPhone.length < 10) {
+        res.status(400).json({ error: "يرجى إدخال رقم هاتف ولي الأمر كاملاً بشكل صحيح" });
+        return;
+      }
       parentConditions.push(
-        sql`REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') LIKE ${`%${cleanParentPhone.slice(-8)}%`}`
+        sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${cleanParentPhone}, 10)`
       );
     }
 
@@ -245,9 +259,9 @@ router.post("/parent/login", parentLoginLimit, async (req, res, next) => {
     } else {
       // ─── 2. Second Priority: Check if input code matches a student accessCode / phone ───
       // Feature: Parent can log in with student code + parent phone
-      if (!cleanParentPhone) {
+      if (!cleanParentPhone || cleanParentPhone.length < 10) {
         res.status(400).json({
-          error: "عند الدخول بكود الطالب، يُرجى إدخال رقم هاتف ولي الأمر للتحقق والربط.",
+          error: "عند الدخول بكود الطالب، يُرجى إدخال رقم هاتف ولي الأمر كاملاً للتحقق والربط.",
         });
         return;
       }
@@ -255,7 +269,7 @@ router.post("/parent/login", parentLoginLimit, async (req, res, next) => {
       const studentConditions = [
         sql`(
           UPPER(${studentsTable.accessCode}) = ${normalizedCode}
-          ${cleanCodeDigits.length >= 8 ? sql`OR REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') LIKE ${`%${cleanCodeDigits.slice(-8)}%`}` : sql``}
+          ${cleanCodeDigits.length >= 10 ? sql`OR RIGHT(REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${cleanCodeDigits}, 10)` : sql``}
         )`,
         eq(studentsTable.status, "approved"),
       ];
@@ -271,14 +285,14 @@ router.post("/parent/login", parentLoginLimit, async (req, res, next) => {
         const studentOwnPhoneClean = cleanDigits(matchedStudent.phone || "");
 
         const phoneMatchesStudentParent =
-          studentParentPhoneClean.length >= 8 &&
+          studentParentPhoneClean.length >= 10 &&
           (studentParentPhoneClean === cleanParentPhone ||
-            studentParentPhoneClean.slice(-8) === cleanParentPhone.slice(-8));
+            studentParentPhoneClean.slice(-10) === cleanParentPhone.slice(-10));
 
         const phoneMatchesStudentSelf =
-          studentOwnPhoneClean.length >= 8 &&
+          studentOwnPhoneClean.length >= 10 &&
           (studentOwnPhoneClean === cleanParentPhone ||
-            studentOwnPhoneClean.slice(-8) === cleanParentPhone.slice(-8));
+            studentOwnPhoneClean.slice(-10) === cleanParentPhone.slice(-10));
 
         // Check if there is an existing parent account for this student & phone
         const [existingParentForStudent] = await db
@@ -287,15 +301,15 @@ router.post("/parent/login", parentLoginLimit, async (req, res, next) => {
           .where(
             and(
               eq(parentsTable.studentId, matchedStudent.id),
-              sql`REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') LIKE ${`%${cleanParentPhone.slice(-8)}%`}`
+              sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${parentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${cleanParentPhone}, 10)`
             )
           )
           .limit(1);
 
         if (existingParentForStudent) {
           parentRecord = existingParentForStudent;
-        } else if (phoneMatchesStudentParent || phoneMatchesStudentSelf || !matchedStudent.parentPhone) {
-          // Auto-provision parent account on-the-fly!
+        } else if (phoneMatchesStudentParent || phoneMatchesStudentSelf) {
+          // Auto-provision parent account ONLY when verified against recorded parent/student phone!
           const newCode = generateParentCode("PAR");
           const [createdParent] = await db
             .insert(parentsTable)
@@ -765,7 +779,12 @@ router.delete("/admin/parents/:id", requireSuperAdmin, async (req, res, next) =>
 
 // POST /api/parent/logout
 router.post("/parent/logout", (_req, res) => {
-  res.clearCookie(PARENT_COOKIE, { path: "/" });
+  res.clearCookie(PARENT_COOKIE, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  });
   res.json({ success: true });
 });
 

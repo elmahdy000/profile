@@ -339,12 +339,13 @@ router.post("/learning/summaries/upload", requireStudent, (req, res, next) => {
 
       const imageUrls = files.map((f) => `/api/learning/summaries/images/${f.filename}`);
 
+      const parsedCourseId = courseIdStr ? parseInt(courseIdStr, 10) : NaN;
       const [inserted] = await db
         .insert(studentLessonSummariesTable)
         .values({
           studentId,
           lessonTitle,
-          courseId: courseIdStr ? parseInt(courseIdStr, 10) : null,
+          courseId: Number.isInteger(parsedCourseId) && parsedCourseId > 0 ? parsedCourseId : null,
           courseTitle,
           imageUrls,
           studentNotes,
@@ -406,6 +407,7 @@ router.get("/learning/summaries/images/:filename", async (req, res, next) => {
       }
     }
 
+    res.setHeader("X-Content-Type-Options", "nosniff");
     return res.sendFile(filePath);
   } catch (error) {
     return next(error);
@@ -548,10 +550,15 @@ router.post("/admin/summaries/:id/review", requireAdmin, async (req, res, next) 
 
 router.get("/admin/payment-receipts/:id/image", requireAdmin, async (req, res, next) => {
   try {
+    const receiptId = Number(req.params.id);
+    if (!Number.isInteger(receiptId) || receiptId <= 0) {
+      res.status(400).json({ error: "معرف الإيصال غير صالح" });
+      return;
+    }
     const [receipt] = await db
       .select()
       .from(paymentReceiptsTable)
-      .where(eq(paymentReceiptsTable.id, Number(req.params.id)))
+      .where(eq(paymentReceiptsTable.id, receiptId))
       .limit(1);
     if (!receipt) {
       res.status(404).json({ error: "الإيصال غير موجود" });
@@ -562,8 +569,9 @@ router.get("/admin/payment-receipts/:id/image", requireAdmin, async (req, res, n
       res.status(404).json({ error: "ملف الصورة غير موجود" });
       return;
     }
-    res.setHeader("Content-Type", receipt.mimeType);
-    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(receipt.originalName)}`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Type", receipt.mimeType || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(receipt.originalName)}`);
     res.setHeader("Cache-Control", "private, no-store");
     fs.createReadStream(filePath).pipe(res);
   } catch (error) {

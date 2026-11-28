@@ -183,17 +183,24 @@ export function getAdminIdentity(req: Request): { role: "superadmin" | "subadmin
     if (version !== "v2" || (role !== "superadmin" && role !== "subadmin") || !Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000) || !suppliedSignature) {
       return null;
     }
-    // Build candidate secrets using the role-prefixed scheme (matches createAdminSessionToken)
+    // Build role-scoped candidate secrets so subadmin credentials can NEVER
+    // verify a forged superadmin session token.
+    const adminBases = [cachedAdminPass, process.env.ADMIN_PASSWORD].filter(
+      (s): s is string => Boolean(s) && typeof s === "string",
+    );
+    const subadminBases = [
+      cachedSubAdminPass,
+      process.env.SUBADMIN_PASSWORD,
+      process.env.SUBADMIN_AHMED_PASS,
+      process.env.SUBADMIN_ASSISTANT_PASS,
+    ].filter((s): s is string => Boolean(s) && typeof s === "string");
     const possibleBases: string[] = Array.from(
       new Set(
-        [
-          cachedAdminPass,
-          process.env.ADMIN_PASSWORD,
-          cachedSubAdminPass,
-          process.env.SUBADMIN_PASSWORD,
-          process.env.SUBADMIN_AHMED_PASS,
-          process.env.SUBADMIN_ASSISTANT_PASS,
-        ].filter((s): s is string => Boolean(s) && typeof s === "string"),
+        role === "superadmin"
+          ? adminBases
+          : subadminBases.length > 0
+            ? subadminBases
+            : adminBases,
       ),
     );
     // For each base, derive the role-prefixed secret (new scheme)
@@ -243,7 +250,10 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   next();
 }
 
-export function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+export async function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!cachedAdminPass) {
+    await getDynamicAdminPassword().catch(() => {});
+  }
   const role = getAdminRole(req);
   if (role !== "superadmin") {
     res.status(403).json({ error: "Forbidden: Superadmin privilege required" });

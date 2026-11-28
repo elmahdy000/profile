@@ -169,6 +169,7 @@ export function AccessScreen({
         });
         return;
       }
+      setError(result.message || "هذا الرقم مسجل مسبقاً. أدخل كود الدخول الخاص بك أو استخدم «نسيت كود الدخول؟».");
     } catch (err) {
       setError((err as Error).message);
     } finally {

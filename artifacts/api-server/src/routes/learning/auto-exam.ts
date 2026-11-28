@@ -274,6 +274,14 @@ router.get(["/admin/learning/quizzes/:id/quick-approve", "/learning/quizzes/:id/
     const quiz = result.quiz;
     const qCount = Array.isArray(quiz.questions) ? quiz.questions.length : 0;
 
+    const escHtml = (value: unknown) =>
+      String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
     res.send(`
       <!DOCTYPE html>
       <html lang="ar" dir="rtl">
@@ -299,7 +307,7 @@ router.get(["/admin/learning/quizzes/:id/quick-approve", "/learning/quizzes/:id/
           <h1>تم اعتماد ونشر الاختبار بنجاح!</h1>
           <p>${result.alreadyPublished ? "هذا الاختبار كان معتمداً ومنشوراً بالفعل سابقاً." : "تم تفعيل الاختبار ونشره الآن لجميع الطلاب المؤهلين في الكورس، وتم إرسال إشعارات المنصة إليهم بنجاح."}</p>
           <div class="info">
-            <div><span style="color:#94a3b8;">عنوان الاختبار:</span> <strong style="color:#fff;">${quiz.title}</strong></div>
+            <div><span style="color:#94a3b8;">عنوان الاختبار:</span> <strong style="color:#fff;">${escHtml(quiz.title)}</strong></div>
             <div><span style="color:#94a3b8;">عدد الأسئلة:</span> <strong style="color:#10b981;">${qCount} سؤال</strong></div>
             <div><span style="color:#94a3b8;">الطلاب المستهدفين:</span> <strong style="color:#38bdf8;">${result.notifiedCount} طالب</strong></div>
           </div>
@@ -333,16 +341,19 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
 
     let searchFilter = "";
     if (search) {
-      const cleanSearch = search.replace(/'/g, "''");
-      searchFilter = trackFilter ? `AND (student_name ILIKE '%${cleanSearch}%')` : `WHERE (student_name ILIKE '%${cleanSearch}%')`;
+      const cleanSearch = search.replace(/['\\%_]/g, "");
+      if (cleanSearch) {
+        searchFilter = trackFilter ? `AND (student_name ILIKE '%${cleanSearch}%')` : `WHERE (student_name ILIKE '%${cleanSearch}%')`;
+      }
     }
 
     // Honor Board active for new exams starting today: Tuesday 2026-11-24 00:00 Africa/Cairo (= 2026-11-23T22:00:00.000Z)
     const HONOR_BOARD_START_ISO = "2026-11-23T22:00:00.000Z";
+    const parsedMinQuizzes = typeof req.query.min_quizzes === "string" ? parseInt(req.query.min_quizzes, 10) : NaN;
     const minQuizzes = targetQuizId
       ? 1
-      : typeof req.query.min_quizzes === "string"
-        ? Math.max(1, parseInt(req.query.min_quizzes))
+      : Number.isInteger(parsedMinQuizzes) && parsedMinQuizzes >= 1
+        ? parsedMinQuizzes
         : 1;
     const specificQuizSql = targetQuizId ? `AND q.id = ${targetQuizId}` : "";
 

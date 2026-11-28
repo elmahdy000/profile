@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, coursesTable, curriculumsTable, videosTable } from "@workspace/db";
 import { CreateCourseBody, UpdateCourseBody } from "@workspace/api-zod";
 import { requireAdmin, requireSuperAdmin, isAdminRequest } from "../middleware/auth";
+import { clearVideoCache } from "./videos";
 import { getApprovedStudent, canStudentAccessContent } from "../middleware/student-auth";
 import { logAudit } from "./learning";
 import { eq } from "drizzle-orm";
@@ -135,6 +136,7 @@ router.put("/courses/:id", requireAdmin, async (req, res, next) => {
       .update(videosTable)
       .set({ category: updated.title })
       .where(eq(videosTable.courseId, id));
+    clearVideoCache();
 
     res.json({
       id: updated.id,

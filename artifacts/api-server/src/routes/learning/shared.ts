@@ -75,6 +75,10 @@ export const paymentReceiptUpload = multer({
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || "").toLowerCase();
     const mime = (file.mimetype || "").toLowerCase();
+    if (ext === ".svg" || ext === ".html" || ext === ".htm" || ext === ".js" || mime === "image/svg+xml" || mime.includes("html") || mime.includes("javascript")) {
+      cb(new Error("صيغة الملف غير مسموحة لأسباب أمنية"));
+      return;
+    }
     const isAllowed =
       mime.startsWith("image/") ||
       mime === "application/pdf" ||
@@ -104,9 +108,13 @@ export const summaryImagesUpload = multer({
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || "").toLowerCase();
     const mime = (file.mimetype || "").toLowerCase();
+    if (ext === ".svg" || ext === ".html" || ext === ".htm" || ext === ".js" || mime === "image/svg+xml" || mime.includes("html") || mime.includes("javascript")) {
+      cb(new Error("صيغة الملف غير مسموحة لأسباب أمنية"));
+      return;
+    }
     const isAllowed =
       mime.startsWith("image/") ||
-      mime.startsWith("text/") ||
+      mime === "text/plain" ||
       mime.includes("word") ||
       mime.includes("document") ||
       mime === "application/pdf" ||
@@ -133,6 +141,10 @@ export const essayAnswerUpload = multer({
   fileFilter: (_req, file, cb) => {
     const mime = (file.mimetype || "").toLowerCase();
     const ext = path.extname(file.originalname || "").toLowerCase();
+    if (ext === ".svg" || ext === ".html" || ext === ".htm" || ext === ".js" || mime === "image/svg+xml" || mime.includes("html") || mime.includes("javascript")) {
+      cb(new Error("صيغة الملف غير مسموحة لأسباب أمنية"));
+      return;
+    }
     if (
       mime.startsWith("image/") ||
       mime === "application/pdf" ||

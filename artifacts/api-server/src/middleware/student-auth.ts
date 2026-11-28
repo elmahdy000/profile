@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import type { Request, Response, NextFunction } from "express";
-import { and, eq, gt, ne, ilike } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { db, studentSessionsTable, studentsTable } from "@workspace/db";
 import { getAcademicStageDimensions } from "../lib/academic-stages";
 
@@ -502,7 +502,7 @@ export async function getApprovedStudent(
       .from(studentsTable)
       .where(
         and(
-          ilike(studentsTable.accessCode, reqStudentCode),
+          sql`LOWER(TRIM(${studentsTable.accessCode})) = LOWER(${reqStudentCode})`,
           ne(studentsTable.status, "suspended"),
         ),
       )

@@ -113,6 +113,14 @@ function resolveUploadedVideoPath(filename: string): string | null {
 const videoCache = new Map<number, { video: typeof videosTable.$inferSelect; cachedAt: number }>();
 const fileStatCache = new Map<string, { filePath: string; size: number; mtimeMs: number; cachedAt: number }>();
 
+export function clearVideoCache(videoId?: number) {
+  if (typeof videoId === "number") {
+    videoCache.delete(videoId);
+  } else {
+    videoCache.clear();
+  }
+}
+
 async function getCachedVideo(id: number): Promise<typeof videosTable.$inferSelect | null> {
   const cached = videoCache.get(id);
   if (cached && Date.now() - cached.cachedAt < 60_000) {
@@ -383,11 +391,11 @@ router.get("/videos", async (req, res, next) => {
       }
     }
 
-    // Unpaid/Pending students get EXACTLY 2 free preview videos per course (video #1 and #2 of each course).
+    // Populate free preview IDs (videos #1 and #2 of each course) uniformly for both paid and unpaid students
     const isUnpaidStudent = approvedStudent.status !== "approved" || approvedStudent.paymentStatus !== "paid";
     const maxAllowedFreeVideos = 2;
     const freePreviewIds = new Set<number>();
-    if (isUnpaidStudent) {
+    {
       const videosByCourse: Record<string, typeof videos> = {};
       for (const v of allowedVideos) {
         const key = String(v.courseId ?? v.category);
@@ -943,6 +951,7 @@ router.delete("/videos/:id", requireSuperAdmin, async (req, res, next) => {
       return;
     }
 
+    videoCache.delete(id);
     await logAudit(req, "DELETE_VIDEO", "video", String(id), `حذف فيديو / درس: ${deleted.title}`);
 
     res.json({ success: true });
@@ -959,14 +968,6 @@ router.get("/videos/:id/stream", async (req, res, next) => {
 
     if (!video) {
       res.status(404).json({ error: "Video entry not found" });
-      return;
-    }
-
-    if (!video.youtubeUrl.startsWith("/uploads/")) {
-      if (video.youtubeUrl.startsWith("http://") || video.youtubeUrl.startsWith("https://")) {
-        return res.redirect(302, video.youtubeUrl);
-      }
-      res.status(400).json({ error: "This video is not locally hosted" });
       return;
     }
 
@@ -1035,7 +1036,7 @@ router.get("/videos/:id/stream", async (req, res, next) => {
       }
 
       // ── Payment gating on stream ──
-      if (approvedStudent && (approvedStudent.status !== "approved" && approvedStudent.paymentStatus !== "paid")) {
+      if (approvedStudent && (approvedStudent.status !== "approved" || approvedStudent.paymentStatus !== "paid")) {
         const maxAllowedFreeVideos = approvedStudent.educationSystem === "university" ? 1 : 2;
         const courseKey = video.courseId ? eq(videosTable.courseId, video.courseId) : eq(videosTable.category, video.category);
         const courseVideos = await db
@@ -1052,6 +1053,14 @@ router.get("/videos/:id/stream", async (req, res, next) => {
           return;
         }
       }
+    }
+
+    if (!video.youtubeUrl.startsWith("/uploads/")) {
+      if (video.youtubeUrl.startsWith("http://") || video.youtubeUrl.startsWith("https://")) {
+        return res.redirect(302, video.youtubeUrl);
+      }
+      res.status(400).json({ error: "This video is not locally hosted" });
+      return;
     }
 
     // ── Video view-count enforcement ──

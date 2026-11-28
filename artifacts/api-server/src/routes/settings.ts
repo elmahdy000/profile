@@ -1,11 +1,33 @@
 import { Router, type IRouter, type Response } from "express";
 import { db, siteSettingsTable, studentsTable, studentNotificationsTable } from "@workspace/db";
-import { requireAdmin } from "../middleware/auth";
+import { getAdminRole, requireAdmin } from "../middleware/auth";
 import { eq, or, sql } from "drizzle-orm";
 
 const router: IRouter = Router();
 
-const SENSITIVE_KEYS = new Set(["admin_password_hash", "subadmin_password_hash"]);
+const PASSWORD_SETTING_KEYS = new Set(["admin_password_hash", "subadmin_password_hash"]);
+const INTERNAL_SECRET_KEYS = new Set([
+  "admin_password_hash",
+  "subadmin_password_hash",
+  "auto_exam_schedules",
+  "auto_exam_settings",
+  "ai_monitor_config",
+  "ai_monitor_reports",
+  "ai_monitor_watermark",
+  "attendance_google_sheet_config",
+]);
+
+function isSensitiveSettingKey(key: string): boolean {
+  const k = String(key || "").trim();
+  if (!k) return false;
+  if (INTERNAL_SECRET_KEYS.has(k)) return true;
+  return (
+    k.startsWith("ai_monitor_") ||
+    k.endsWith("_password_hash") ||
+    k.endsWith("_secret") ||
+    k.endsWith("_token")
+  );
+}
 
 interface CenterItem {
   id?: string;
@@ -130,7 +152,12 @@ router.get("/settings/stream", (_req, res) => {
 
   // Keep-alive ping every 25 seconds to prevent proxy timeouts
   const ping = setInterval(() => {
-    try { res.write(": keep-alive\n\n"); } catch { /* ignore */ }
+    try {
+      res.write(": keep-alive\n\n");
+    } catch {
+      sseClients.delete(res);
+      clearInterval(ping);
+    }
   }, 25_000);
 
   _req.on("close", () => {
@@ -139,12 +166,12 @@ router.get("/settings/stream", (_req, res) => {
   });
 });
 
-// List all settings — public keys only (no password hashes)
+// List all settings — public keys only (never password hashes, bot tokens, or internal configs)
 router.get("/settings", async (_req, res, next) => {
   try {
     const settings = await db.select().from(siteSettingsTable);
     const formatted = settings.reduce((acc, curr) => {
-      if (SENSITIVE_KEYS.has(curr.key)) return acc;
+      if (isSensitiveSettingKey(curr.key)) return acc;
       acc[curr.key] = { value: curr.value, type: curr.type };
       return acc;
     }, {} as Record<string, any>);
@@ -161,6 +188,14 @@ router.post("/settings", requireAdmin, async (req, res, next) => {
     
     if (!key) {
       res.status(400).json({ error: "Missing key field" });
+      return;
+    }
+    if (PASSWORD_SETTING_KEYS.has(String(key))) {
+      res.status(403).json({ error: "Password hashes cannot be modified through generic settings" });
+      return;
+    }
+    if (isSensitiveSettingKey(String(key)) && getAdminRole(req) !== "superadmin") {
+      res.status(403).json({ error: "Forbidden: Superadmin privilege required for internal settings" });
       return;
     }
 
@@ -204,8 +239,18 @@ router.put("/settings/batch", requireAdmin, async (req, res, next) => {
     const results = [];
     let notificationSummary = { notifiedCount: 0, changesCount: 0 };
 
+    const role = getAdminRole(req);
     for (const item of settings) {
       if (!item.key) continue;
+      const itemKey = String(item.key);
+      if (PASSWORD_SETTING_KEYS.has(itemKey)) {
+        res.status(403).json({ error: "Password hashes cannot be modified through generic settings" });
+        return;
+      }
+      if (isSensitiveSettingKey(itemKey) && role !== "superadmin") {
+        res.status(403).json({ error: "Forbidden: Superadmin privilege required for internal settings" });
+        return;
+      }
       
       const existing = await db.select().from(siteSettingsTable).where(eq(siteSettingsTable.key, item.key));
       if (existing.length > 0) {

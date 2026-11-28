@@ -246,12 +246,20 @@ router.post(
         .limit(1);
 
       if (existingByPhone) {
-        let code = existingByPhone.accessCode;
-        if (!code) {
-          code = await generateAccessCode();
+        if (existingByPhone.status === "approved") {
+          res.status(409).json({
+            error: "هذا الرقم مسجل ومفعّل بالفعل على المنصة. استخدم كود دخولك الحالي أو خيار «نسيت كود الدخول؟».",
+          });
+          return;
+        }
+
+        // Pending/unapproved account re-submitting booking or registration:
+        // update booking metadata only if not approved, and never expose accessCode to an unauthenticated caller.
+        if (!existingByPhone.accessCode) {
+          const newCode = await generateAccessCode();
           await db
             .update(studentsTable)
-            .set({ accessCode: code, updatedAt: new Date() })
+            .set({ accessCode: newCode, updatedAt: new Date() })
             .where(eq(studentsTable.id, existingByPhone.id));
         }
 
@@ -272,10 +280,10 @@ router.post(
         res.json({
           status: existingByPhone.status,
           isNewStudent: false,
-          accessCode: code,
           studentName: existingByPhone.name,
           schoolName: schoolName || existingByPhone.schoolName || "",
           grade: existingByPhone.grade || grade || "",
+          message: "تم تسجيل هذا الرقم مسبقاً. استخدم كود الدخول الخاص بك أو تواصل مع الإدارة لاسترجاعه.",
         });
         return;
       }
@@ -365,7 +373,7 @@ router.post("/student/login", studentLoginLimit, async (req, res, next) => {
     let [student] = await db
       .select()
       .from(studentsTable)
-      .where(ilike(studentsTable.accessCode, accessCode))
+      .where(sql`LOWER(TRIM(${studentsTable.accessCode})) = LOWER(${accessCode})`)
       .limit(1);
     if (!student || student.status === "suspended") {
       res

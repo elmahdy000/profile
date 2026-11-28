@@ -382,20 +382,14 @@ router.get("/learning/self-assessment/eligibility", async (req, res, next) => {
       .limit(1);
 
     if (existingStudent && existingStudent.status === "approved") {
-      const stTrack = getStudentTrack(existingStudent);
+      // Never reveal enrolled student profile PII or grant unlimited access via an unauthenticated phone lookup.
       res.json({
         success: true,
         isEnrolled: true,
-        canTakeTest: true,
-        unlimited: true,
-        studentId: existingStudent.id,
-        studentName: existingStudent.name,
-        studentPhone: existingStudent.phone,
-        studentGrade: existingStudent.grade,
-        studentTrack: stTrack,
-        governorate: existingStudent.governorate || "",
-        city: existingStudent.city || "",
-        message: "مرحباً بك! أنت مسجل كطالب في المنصة ومتاح لك تقييم ذاتي مجاني غير محدود 🎉",
+        requiresLogin: true,
+        canTakeTest: false,
+        unlimited: false,
+        message: "هذا الرقم مسجل كطالب في المنصة — سجل الدخول بحسابك من بوابة الطالب لإجراء التقييم الذاتي غير المحدود.",
       });
       return;
     }
@@ -530,17 +524,11 @@ router.post("/learning/self-assessment/generate", async (req, res, next) => {
         .limit(1);
 
       if (existingStudent && existingStudent.status === "approved") {
-        if (existingStudent.paymentStatus !== "paid") {
-          res.status(403).json({
-            error: "تم قفل التقييم الذاتي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع.",
-            code: "PAYMENT_REQUIRED",
-          });
-          return;
-        }
-        isEnrolledStudent = true;
-        studentId = existingStudent.id;
-        activeName = existingStudent.name;
-        matchedStudent = existingStudent;
+        res.status(401).json({
+          error: "هذا الرقم مسجل كطالب في المنصة — يرجى تسجيل الدخول أولاً من بوابة الطالب.",
+          code: "LOGIN_REQUIRED",
+        });
+        return;
       } else {
         const reqCode = req.body.activationCode ? String(req.body.activationCode).trim().toUpperCase() : "";
 
@@ -560,16 +548,24 @@ router.post("/learning/self-assessment/generate", async (req, res, next) => {
           hasActiveCode = true;
         }
 
-        // لو مفيش كود نشط بس عنده رصيد محاولات مدفوعة → خصم محاولة واحدة
+        // Atomic decrement of paid attempts balance to avoid race-condition double spending
         if (!hasActiveCode && (entitlement?.paidAttemptsBalance ?? 0) > 0) {
-          hasPaidAttempts = true;
-          await db
+          const [decremented] = await db
             .update(selfAssessmentEntitlementsTable)
             .set({
-              paidAttemptsBalance: entitlement!.paidAttemptsBalance - 1,
+              paidAttemptsBalance: sql`${selfAssessmentEntitlementsTable.paidAttemptsBalance} - 1`,
               updatedAt: new Date(),
             })
-            .where(eq(selfAssessmentEntitlementsTable.id, entitlement!.id));
+            .where(
+              and(
+                eq(selfAssessmentEntitlementsTable.id, entitlement!.id),
+                sql`${selfAssessmentEntitlementsTable.paidAttemptsBalance} > 0`
+              )
+            )
+            .returning({ id: selfAssessmentEntitlementsTable.id });
+          if (decremented) {
+            hasPaidAttempts = true;
+          }
         }
 
         // فحص حاسم للمحاولة المجانية الوحيدة للطلاب من الخارج
@@ -1472,6 +1468,7 @@ router.get("/admin/learning/self-assessment/receipt-file/:filename", requireAdmi
   if (!fs.existsSync(filePath)) {
     return res.status(404).send("الصورة غير موجودة");
   }
+  res.setHeader("X-Content-Type-Options", "nosniff");
   return res.sendFile(filePath);
 });
 
@@ -1479,12 +1476,10 @@ router.get("/admin/learning/self-assessment/receipt-file/:filename", requireAdmi
 router.get("/learning/self-assessment/my-history", async (req, res, next) => {
   try {
     const student = await getApprovedStudent(req);
-    const rawPhone = student?.phone || (req.query.phone as string);
-    const phone = rawPhone ? normalizeEgyptianPhone(rawPhone) : "";
-
-    if (!student && !phone) {
-      return res.status(400).json({ error: "رقم الهاتف مطلوب لعرض السجل" });
+    if (!student) {
+      return res.status(401).json({ error: "يجب تسجيل الدخول لعرض سجل اختبارات التقييم الذاتي" });
     }
+    const phone = student.phone ? normalizeEgyptianPhone(student.phone) : "";
 
     const sessions = await db
       .select({

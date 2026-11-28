@@ -21,8 +21,15 @@ export default function PlatformPage() {
   useEffect(() => {
     const check = () => {
       const deviceId = localStorage.getItem("dr_mahmoud_device_id") || "";
+      const token = localStorage.getItem("dr_mahmoud_student_token") || "";
+      const studentCode = localStorage.getItem("dr_mahmoud_student_code") || "";
       const headers: Record<string, string> = {};
       if (deviceId) headers["X-Device-Id"] = deviceId;
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+        headers["X-Student-Token"] = token;
+      }
+      if (studentCode) headers["X-Student-Code"] = studentCode;
 
       return fetch("/api/student/me", { credentials: "include", headers })
         .then((response) => (response.ok ? response.json() : null))

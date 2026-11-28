@@ -20,8 +20,8 @@ import {
   type EssayQuestion,
   type EssayAnswer,
 } from "@workspace/db";
-import { requireAdmin } from "../../middleware/auth";
-import { requireStudent } from "../../middleware/student-auth";
+import { requireAdmin, isAdminRequest } from "../../middleware/auth";
+import { requireStudent, getApprovedStudent } from "../../middleware/student-auth";
 import { sendPushToStudent } from "../../services/push-notifications";
 import {
   essayAnswersDir,
@@ -100,6 +100,16 @@ async function ensureEssayExamsTables() {
   } catch (err) {
     console.error("[EssayExams] Error ensuring tables:", err);
   }
+}
+
+function isStudentAllowedForEssayExam(
+  exam: { stage?: string | null; stages?: unknown },
+  student: typeof studentsTable.$inferSelect,
+): boolean {
+  if (!student.grade && !student.languageTrack) return true;
+  const examStages = Array.isArray(exam.stages) && exam.stages.length ? exam.stages : exam.stage ? [exam.stage] : [];
+  if (!examStages.length) return true;
+  return examStages.some((s) => matchStudentToStage(String(s), student));
 }
 
 // 1. GET /api/learning/essay-exams - قائمة الاختبارات المقالية المتاحة للطالب
@@ -205,6 +215,10 @@ router.get("/learning/essay-exams/:id", requireStudent, async (req, res, next) =
       res.status(404).json({ error: "الاختبار المقالي غير موجود أو غير منشور" });
       return;
     }
+    if (!isStudentAllowedForEssayExam(exam, student)) {
+      res.status(403).json({ error: "هذا الاختبار غير مخصص لمرحلتك الدراسية" });
+      return;
+    }
 
     // Check submission
     const [submission] = await db
@@ -276,6 +290,10 @@ router.post("/learning/essay-exams/:id/start", requireStudent, async (req, res, 
       res.status(404).json({ error: "الاختبار المقالي غير موجود" });
       return;
     }
+    if (!isStudentAllowedForEssayExam(exam, student)) {
+      res.status(403).json({ error: "هذا الاختبار غير مخصص لمرحلتك الدراسية" });
+      return;
+    }
 
     const [existing] = await db
       .select()
@@ -342,11 +360,15 @@ router.post("/learning/essay-exams/:id/submit", requireStudent, async (req, res,
     const [exam] = await db
       .select()
       .from(essayExamsTable)
-      .where(eq(essayExamsTable.id, id))
+      .where(and(eq(essayExamsTable.id, id), eq(essayExamsTable.isPublished, true)))
       .limit(1);
 
     if (!exam) {
       res.status(404).json({ error: "الاختبار المقالي غير موجود" });
+      return;
+    }
+    if (!isStudentAllowedForEssayExam(exam, student)) {
+      res.status(403).json({ error: "هذا الاختبار غير مخصص لمرحلتك الدراسية" });
       return;
     }
 
@@ -437,6 +459,10 @@ router.post("/learning/essay-exams/:id/self-assess", requireStudent, async (req,
     await ensureEssayExamsTables();
     const id = Number(req.params.id);
     const student = res.locals.student as typeof studentsTable.$inferSelect;
+    if (student.status !== "approved" || student.paymentStatus !== "paid") {
+      res.status(403).json({ error: "تم قفل الاختبارات المقالية لحين سداد اشتراك الشهر الجديد وتأكيد الدفع.", code: "PAYMENT_REQUIRED" });
+      return;
+    }
 
     const { questionScores, selfNotes } = req.body;
 
@@ -560,6 +586,14 @@ router.post("/learning/essay-exams/upload-answer-image", requireStudent, (req, r
 // 6. GET /api/learning/essay-exams/attachment/:filename - استعراض صور أوراق الإجابة
 router.get("/learning/essay-exams/attachment/:filename", async (req, res, next) => {
   try {
+    const isAdmin = isAdminRequest(req);
+    if (!isAdmin) {
+      const student = await getApprovedStudent(req);
+      if (!student) {
+        res.status(401).json({ error: "يجب تسجيل الدخول لعرض المرفقات" });
+        return;
+      }
+    }
     const filename = path.basename(req.params.filename);
     const filePath = path.join(essayAnswersDir, filename);
 
@@ -568,6 +602,7 @@ router.get("/learning/essay-exams/attachment/:filename", async (req, res, next) 
       return;
     }
 
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.sendFile(filePath);
   } catch (error) {
     next(error);
