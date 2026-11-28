@@ -1620,13 +1620,12 @@ export function StudentPlatform() {
         const meRes = await api<{ student: Student | null }>("/api/student/me").catch(() => null);
         if (meRes?.student) {
           const statusChanged = meRes.student.status !== student.status || meRes.student.paymentStatus !== student.paymentStatus;
-          const oldCourses = (student.enrolledCourseIds ?? []).sort().join(",");
-          const newCourses = (meRes.student.enrolledCourseIds ?? []).sort().join(",");
+          const oldCourses = [...(student.enrolledCourseIds ?? [])].sort().join(",");
+          const newCourses = [...(meRes.student.enrolledCourseIds ?? [])].sort().join(",");
           const coursesChanged = oldCourses !== newCourses;
 
           if (statusChanged || coursesChanged) {
             setStudent(meRes.student);
-            void loadLearningData();
             playNotificationSound();
             if (coursesChanged) {
               toast({

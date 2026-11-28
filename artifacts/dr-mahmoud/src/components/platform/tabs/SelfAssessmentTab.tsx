@@ -309,7 +309,7 @@ export function SelfAssessmentTab({
   const [showOnlyErrors, setShowOnlyErrors] = useState(false);
 
   // Check if enrolled student
-  const isEnrolled = Boolean(student || eligibilityData.isEnrolled);
+  const isEnrolled = Boolean(student || (eligibilityData.isEnrolled && !(eligibilityData as any).requiresLogin));
 
   // Language track calculation
   const isStudentLanguages = Boolean(
@@ -1073,11 +1073,10 @@ export function SelfAssessmentTab({
                             setSelectedLessons([]);
                           }
                         }}
-                        className={`w-full text-right p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
-                          isSelected
+                        className={`w-full text-right p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${isSelected
                             ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-xs"
                             : "border-slate-200 dark:border-slate-800 hover:border-blue-200 bg-white dark:bg-slate-900"
-                        }`}
+                          }`}
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900 dark:text-white">
@@ -1093,9 +1092,8 @@ export function SelfAssessmentTab({
 
                         <div className="flex items-center gap-2">
                           <div
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
-                              isSelected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300"
-                            }`}
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300"
+                              }`}
                           >
                             {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
                           </div>
@@ -1130,45 +1128,43 @@ export function SelfAssessmentTab({
                     .slice()
                     .sort((a, b) => parseUnitOrder(a.unit) - parseUnitOrder(b.unit))
                     .map((u) => {
-                    const isSelected = selectedUnitName === u.unit;
-                    return (
-                      <button
-                        key={u.unit}
-                        type="button"
-                        onClick={() => {
-                          setSelectedUnitName(u.unit);
-                          setSelectedLessons([]);
-                        }}
-                        className={`w-full text-right p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${
-                          isSelected
-                            ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-xs"
-                            : "border-slate-200 dark:border-slate-800 hover:border-blue-200 bg-white dark:bg-slate-900"
-                        }`}
-                      >
-                        <div className="space-y-1 flex-1">
-                          <div className="font-bold text-xs text-slate-900 dark:text-white leading-snug">
-                            {formatUnitLabel(u.unit)}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            يتضمن {u.lessons.length} دروس رئيسية
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col items-end gap-2 shrink-0">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
-                            {u.totalQuestions} سؤال
-                          </span>
-                          <div
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
-                              isSelected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300"
+                      const isSelected = selectedUnitName === u.unit;
+                      return (
+                        <button
+                          key={u.unit}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUnitName(u.unit);
+                            setSelectedLessons([]);
+                          }}
+                          className={`w-full text-right p-3.5 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${isSelected
+                              ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 shadow-xs"
+                              : "border-slate-200 dark:border-slate-800 hover:border-blue-200 bg-white dark:bg-slate-900"
                             }`}
-                          >
-                            {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
+                        >
+                          <div className="space-y-1 flex-1">
+                            <div className="font-bold text-xs text-slate-900 dark:text-white leading-snug">
+                              {formatUnitLabel(u.unit)}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              يتضمن {u.lessons.length} دروس رئيسية
+                            </div>
                           </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+
+                          <div className="flex flex-col items-end gap-2 shrink-0">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                              {u.totalQuestions} سؤال
+                            </span>
+                            <div
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300"
+                                }`}
+                            >
+                              {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -1193,11 +1189,10 @@ export function SelfAssessmentTab({
                 <button
                   type="button"
                   onClick={() => setSelectedLessons([])}
-                  className={`w-full text-right p-3 rounded-2xl border-2 transition-all flex items-center justify-between gap-2 ${
-                    selectedLessons.length === 0
+                  className={`w-full text-right p-3 rounded-2xl border-2 transition-all flex items-center justify-between gap-2 ${selectedLessons.length === 0
                       ? "border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-bold shadow-xs"
                       : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50"
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2 text-xs">
                     <span>🌟 شامل الوحدة بالكامل (كل الدروس)</span>
@@ -1220,17 +1215,16 @@ export function SelfAssessmentTab({
                         key={les.lesson}
                         type="button"
                         onClick={() => toggleLesson(les.lesson)}
-                        className={`w-full text-right p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 text-xs ${
-                          isChecked
+                        className={`w-full text-right p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 text-xs ${isChecked
                             ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-bold"
                             : "border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => {}}
+                            onChange={() => { }}
                             className="rounded h-4 w-4 text-blue-600 pointer-events-none shrink-0"
                           />
                           <span className="truncate">{les.lesson}</span>
@@ -1329,11 +1323,10 @@ export function SelfAssessmentTab({
                 <button
                   type="button"
                   onClick={() => setSelectedTypes(["mcq", "true_false", "essay"])}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
-                    selectedTypes.length === 3
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer ${selectedTypes.length === 3
                       ? "bg-indigo-600 text-white border-indigo-600"
                       : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
-                  }`}
+                    }`}
                 >
                   تحديد كل الأنواع ({availableTypeCounts.mcq + availableTypeCounts.trueFalse + availableTypeCounts.essay})
                 </button>
@@ -1351,19 +1344,17 @@ export function SelfAssessmentTab({
                       key={t.key}
                       type="button"
                       onClick={() => toggleQuestionType(t.key)}
-                      className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
-                        active
+                      className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${active
                           ? "border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300"
                           : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:bg-slate-100"
-                      }`}
+                        }`}
                     >
                       <span className="flex items-center gap-2">
                         <span
-                          className={`grid h-4 w-4 place-items-center rounded border text-[10px] ${
-                            active
+                          className={`grid h-4 w-4 place-items-center rounded border text-[10px] ${active
                               ? "border-blue-600 bg-blue-600 text-white"
                               : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
-                          }`}
+                            }`}
                         >
                           {active && <Check className="h-3 w-3" />}
                         </span>
@@ -1401,11 +1392,10 @@ export function SelfAssessmentTab({
                         key={num}
                         type="button"
                         onClick={() => setQuestionCount(num)}
-                        className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all ${
-                          isSelected
+                        className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all ${isSelected
                             ? "border-blue-600 bg-blue-600 text-white shadow-xs"
                             : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100"
-                        }`}
+                          }`}
                       >
                         {num} سؤال
                       </button>
@@ -1416,11 +1406,10 @@ export function SelfAssessmentTab({
                     <button
                       type="button"
                       onClick={() => setQuestionCount(Math.min(availableQuestionsCount, 200))}
-                      className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all ${
-                        questionCount === Math.min(availableQuestionsCount, 200)
+                      className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all ${questionCount === Math.min(availableQuestionsCount, 200)
                           ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
                           : "border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-                      }`}
+                        }`}
                     >
                       🌟 كل الأسئلة المتاحة ({Math.min(availableQuestionsCount, 200)})
                     </button>
@@ -1468,11 +1457,10 @@ export function SelfAssessmentTab({
                           setSelectedDurationMinutes(dur);
                           setIsUntimed(false);
                         }}
-                        className={`h-9 px-3.5 rounded-xl text-xs font-bold border transition-all ${
-                          isSelected
+                        className={`h-9 px-3.5 rounded-xl text-xs font-bold border transition-all ${isSelected
                             ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
                             : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100"
-                        }`}
+                          }`}
                       >
                         {dur} د
                       </button>
@@ -1485,11 +1473,10 @@ export function SelfAssessmentTab({
                       setSelectedDurationMinutes(0);
                       setIsUntimed(true);
                     }}
-                    className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-                      isUntimed || selectedDurationMinutes === 0
+                    className={`h-9 px-4 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${isUntimed || selectedDurationMinutes === 0
                         ? "border-blue-600 bg-blue-600 text-white shadow-xs"
                         : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100"
-                    }`}
+                      }`}
                   >
                     <span>وقت مفتوح (بدون توقيت)</span>
                     <InfinityIcon className="h-3.5 w-3.5" />
@@ -1512,8 +1499,8 @@ export function SelfAssessmentTab({
                     {eligibilityData.receiptPending || receiptUploaded
                       ? "✅ تم استلام إيصالك وجارٍ المراجعة لإصدار كود التفعيل (100 ج). سيتم التفعيل في أقرب وقت."
                       : eligibilityData.isExpired
-                      ? "⏰ انتهت صلاحية كودك. جدد بـ 100 جنيه لفتح الوحدتين 10 أيام إضافية."
-                      : "لتفعيل بنك الأسئلة الكامل للوحدتين بدون قيود، ادفع 100 جنيه وارفع الإيصال أو أدخل كود التفعيل."}
+                        ? "⏰ انتهت صلاحية كودك. جدد بـ 100 جنيه لفتح الوحدتين 10 أيام إضافية."
+                        : "لتفعيل بنك الأسئلة الكامل للوحدتين بدون قيود، ادفع 100 جنيه وارفع الإيصال أو أدخل كود التفعيل."}
                   </p>
                 </div>
               </div>
@@ -1614,11 +1601,10 @@ export function SelfAssessmentTab({
               size="lg"
               disabled={generating || !selectedUnitName || eligibilityData.canTakeTest === false}
               onClick={handleStartExam}
-              className={`w-full h-14 rounded-2xl font-black text-base shadow-lg transition-all flex items-center justify-center gap-2 ${
-                eligibilityData.canTakeTest === false
+              className={`w-full h-14 rounded-2xl font-black text-base shadow-lg transition-all flex items-center justify-center gap-2 ${eligibilityData.canTakeTest === false
                   ? "bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
                   : "bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/30 cursor-pointer"
-              }`}
+                }`}
             >
               {generating ? (
                 <>جاري تحضير أسئلة الاختبار...</>
@@ -1686,7 +1672,7 @@ export function SelfAssessmentTab({
                               <div className="text-[10px] text-slate-400">{dateStr}</div>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className={`text-sm font-black ${ pct >= 60 ? "text-emerald-600" : "text-red-500"}`}>{pct}%</span>
+                              <span className={`text-sm font-black ${pct >= 60 ? "text-emerald-600" : "text-red-500"}`}>{pct}%</span>
                               <div className="text-[10px] text-slate-400">{s.score}/{s.totalPoints} درجة</div>
                             </div>
                           </div>
@@ -1738,11 +1724,10 @@ export function SelfAssessmentTab({
                 </div>
               ) : (
                 <div
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-colors ${
-                    timeRemainingSeconds < 120
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-colors ${timeRemainingSeconds < 120
                       ? "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 animate-pulse ring-2 ring-red-500/20"
                       : "bg-slate-50 border-slate-200/80 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300"
-                  }`}
+                    }`}
                 >
                   <Clock className="h-3.5 w-3.5" />
                   <span className="tabular-nums tracking-wider">{formatTimer(timeRemainingSeconds)}</span>
@@ -1771,13 +1756,12 @@ export function SelfAssessmentTab({
                   key={idx}
                   type="button"
                   onClick={() => setCurrentQIndex(idx)}
-                  className={`h-8 w-8 rounded-lg text-xs font-black font-mono tabular-nums transition-all cursor-pointer ${
-                    isCurrent
+                  className={`h-8 w-8 rounded-lg text-xs font-black font-mono tabular-nums transition-all cursor-pointer ${isCurrent
                       ? "ring-2 ring-blue-600 bg-blue-600 text-white shadow-xs scale-105"
                       : isAnswered
-                      ? "bg-emerald-50 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
-                  }`}
+                        ? "bg-emerald-50 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                    }`}
                 >
                   {idx + 1}
                 </button>
@@ -1802,13 +1786,12 @@ export function SelfAssessmentTab({
                         <span>السؤال رقم</span>
                         <span className="font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300">#{currentQIndex + 1}</span>
                       </span>
-                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
-                        isEssay
+                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${isEssay
                           ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20"
                           : isTF
                             ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
                             : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20"
-                      }`}>
+                        }`}>
                         {isEssay ? "سؤال مقالي" : isTF ? "صح أو خطأ" : "اختيار من متعدد"}
                       </span>
                       <AssessmentQuestionBadge question={currentQ} />
@@ -1818,9 +1801,8 @@ export function SelfAssessmentTab({
 
                   <h2
                     dir={isEng ? "ltr" : "rtl"}
-                    className={`text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 leading-relaxed break-words whitespace-pre-line ${
-                      isEng ? "text-left font-sans" : "text-right"
-                    }`}
+                    className={`text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 leading-relaxed break-words whitespace-pre-line ${isEng ? "text-left font-sans" : "text-right"
+                      }`}
                   >
                     <BidiStatement text={currentQ.prompt} />
                   </h2>
@@ -1873,9 +1855,8 @@ export function SelfAssessmentTab({
                       value={typeof currentAnswer === "string" ? currentAnswer : ""}
                       onChange={(e) => setAnswers({ ...answers, [currentQIndex]: e.target.value })}
                       placeholder={isEng ? "Type your detailed answer here..." : "اكتب إجابتك هنا بالتفصيل..."}
-                      className={`w-full rounded-2xl border border-slate-200/80 dark:border-[#1F314A] bg-slate-50/70 dark:bg-[#0D1726] p-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none ${
-                        isEng ? "text-left" : "text-right"
-                      }`}
+                      className={`w-full rounded-2xl border border-slate-200/80 dark:border-[#1F314A] bg-slate-50/70 dark:bg-[#0D1726] p-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none ${isEng ? "text-left" : "text-right"
+                        }`}
                     />
                   </div>
                 ) : (
@@ -1889,21 +1870,18 @@ export function SelfAssessmentTab({
                           type="button"
                           onClick={() => setAnswers({ ...answers, [currentQIndex]: optIdx })}
                           dir={isOptEng ? "ltr" : "rtl"}
-                          className={`w-full cursor-pointer ${
-                            isOptEng ? "text-left font-sans" : "text-right"
-                          } p-4 rounded-2xl border text-xs sm:text-sm font-medium transition-all flex items-center justify-between gap-3 active:scale-[0.99] ${
-                            isSelected
+                          className={`w-full cursor-pointer ${isOptEng ? "text-left font-sans" : "text-right"
+                            } p-4 rounded-2xl border text-xs sm:text-sm font-medium transition-all flex items-center justify-between gap-3 active:scale-[0.99] ${isSelected
                               ? "border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 text-blue-950 dark:text-blue-100 font-bold ring-2 ring-blue-500/20 shadow-xs"
                               : "border-slate-200/80 dark:border-[#1F314A] text-slate-700 dark:text-slate-300 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700"
-                          }`}
+                            }`}
                         >
                           <span className="leading-relaxed flex-1" dir={isOptEng ? "ltr" : "rtl"}>{optionText}</span>
                           <div
-                            className={`h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                              isSelected
+                            className={`h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${isSelected
                                 ? "border-blue-600 bg-blue-600 text-white"
                                 : "border-slate-300 dark:border-slate-600"
-                            }`}
+                              }`}
                           >
                             {isSelected && <div className="h-2 w-2 rounded-full bg-white" />}
                           </div>
@@ -2079,189 +2057,182 @@ export function SelfAssessmentTab({
               const isExpEng = expParts ? isPrimarilyEnglish(expParts.main) : false;
 
               return (
-              <div
-                key={rev.questionIndex}
-                className={`rounded-2xl border p-5 sm:p-6 space-y-4 transition-all ${
-                  rev.isCorrect
-                    ? "border-emerald-200 bg-white dark:bg-slate-900 dark:border-emerald-900/40"
-                    : isEssayRev && !rev.selfGraded
-                      ? "border-amber-200 bg-amber-50/20 dark:bg-slate-900 dark:border-amber-900/40"
-                      : "border-red-200 bg-red-50/20 dark:bg-slate-900 dark:border-red-900/40"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="h-6 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600">
-                      #{rev.questionIndex + 1}
-                    </span>
-                    <AssessmentQuestionBadge question={rev} />
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                        rev.isCorrect
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                          : isEssayRev && !rev.selfGraded
-                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
-                      }`}
-                    >
-                      {rev.isCorrect ? (
-                        <>
-                          <CheckCircle2 className="h-3 w-3" /> إجابة صحيحة (+{rev.points || 1})
-                        </>
-                      ) : isEssayRev && !rev.selfGraded ? (
-                        <>قارن إجابتك وقيّم نفسك</>
-                      ) : (
-                        <>
-                          <XCircle className="h-3 w-3" /> إجابة غير صحيحة (0)
-                        </>
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <h4
-                  dir={isRevEng ? "ltr" : "rtl"}
-                  className={`text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-relaxed break-words whitespace-pre-line ${
-                    isRevEng ? "text-left font-sans" : "text-right"
-                  }`}
+                <div
+                  key={rev.questionIndex}
+                  className={`rounded-2xl border p-5 sm:p-6 space-y-4 transition-all ${rev.isCorrect
+                      ? "border-emerald-200 bg-white dark:bg-slate-900 dark:border-emerald-900/40"
+                      : isEssayRev && !rev.selfGraded
+                        ? "border-amber-200 bg-amber-50/20 dark:bg-slate-900 dark:border-amber-900/40"
+                        : "border-red-200 bg-red-50/20 dark:bg-slate-900 dark:border-red-900/40"
+                    }`}
                 >
-                  <BidiStatement text={rev.prompt} />
-                </h4>
-
-                {rev.translation && (
-                  <div dir="rtl" className="text-right text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 rounded-xl px-3.5 py-2 leading-relaxed">
-                    <span className="block text-[11px] font-black text-blue-600 dark:text-blue-400 mb-0.5">🌐 ترجمة السؤال:</span>
-                    <BidiStatement text={rev.translation} />
-                  </div>
-                )}
-
-                {isEssayRev ? (
-                  <div className="space-y-3 pt-1">
-                    {rev.studentAnswer && (
-                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-3.5 text-xs space-y-1">
-                        <strong className="block text-slate-600 dark:text-slate-300 font-bold">📝 إجابتك المكتوبة:</strong>
-                        <p
-                          dir={isPrimarilyEnglish(rev.studentAnswer) ? "ltr" : "rtl"}
-                          className={`whitespace-pre-line text-slate-800 dark:text-slate-200 ${
-                            isPrimarilyEnglish(rev.studentAnswer) ? "text-left" : "text-right"
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="h-6 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600">
+                        #{rev.questionIndex + 1}
+                      </span>
+                      <AssessmentQuestionBadge question={rev} />
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full ${rev.isCorrect
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            : isEssayRev && !rev.selfGraded
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                              : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                           }`}
-                        >
-                          {rev.studentAnswer}
-                        </p>
-                      </div>
-                    )}
-
-                    {ansParts && (
-                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 text-xs space-y-2">
-                        <strong className="block text-emerald-700 dark:text-emerald-300 font-black">✓ الإجابة النموذجية:</strong>
-                        <div
-                          dir={isAnsEng ? "ltr" : "rtl"}
-                          className={`whitespace-pre-line leading-6 text-slate-900 dark:text-slate-100 ${
-                            isAnsEng ? "text-left" : "text-right"
-                          }`}
-                        >
-                          <BidiStatement text={ansParts.main} />
-                        </div>
-                        {ansParts.translation && (
-                          <div dir="rtl" className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-emerald-500/20 px-3 py-2 text-right whitespace-pre-line text-emerald-800 dark:text-emerald-300">
-                            <strong className="block text-[11px] font-black mb-0.5">🌐 الترجمة:</strong>
-                            {ansParts.translation}
-                          </div>
+                      >
+                        {rev.isCorrect ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" /> إجابة صحيحة (+{rev.points || 1})
+                          </>
+                        ) : isEssayRev && !rev.selfGraded ? (
+                          <>قارن إجابتك وقيّم نفسك</>
+                        ) : (
+                          <>
+                            <XCircle className="h-3 w-3" /> إجابة غير صحيحة (0)
+                          </>
                         )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">تقييمك لإجابتك:</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={rev.selfGraded && rev.isCorrect ? "default" : "outline"}
-                        onClick={() => void handleGradeEssay(rev.questionIndex, true)}
-                        className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> إجابتي صحيحة
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={rev.selfGraded && !rev.isCorrect ? "destructive" : "outline"}
-                        onClick={() => void handleGradeEssay(rev.questionIndex, false)}
-                        className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> تحتاج مراجعة
-                      </Button>
+                      </span>
                     </div>
                   </div>
-                ) : (
-                  <div className="space-y-2 pt-1" dir={isRevEng ? "ltr" : "rtl"}>
-                    {rev.options.map((opt, oIdx) => {
-                      const isSelected = rev.selectedOption === oIdx;
-                      const isTrueCorrect = rev.correctOption === oIdx;
-                      const isOptEng = isPrimarilyEnglish(opt) || isRevEng;
 
-                      let optClass = "border-slate-200 dark:border-slate-800 text-slate-600 bg-white dark:bg-slate-800/40";
-                      if (isTrueCorrect) {
-                        optClass = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold";
-                      } else if (isSelected && !rev.isCorrect) {
-                        optClass = "border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200 line-through";
-                      }
-
-                      return (
-                        <div
-                          key={oIdx}
-                          dir={isOptEng ? "ltr" : "rtl"}
-                          className={`p-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${
-                            isOptEng ? "text-left font-sans" : "text-right"
-                          } ${optClass}`}
-                        >
-                          <span className="leading-relaxed flex-1" dir={isOptEng ? "ltr" : "rtl"}>{opt}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {isSelected && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">
-                                إجابتك
-                              </span>
-                            )}
-                            {isTrueCorrect && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold">
-                                الصحيحة ✓
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Step-by-Step Explanation (Isolated English & Arabic) */}
-                {expParts && (
-                  <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E2E48] bg-slate-50/70 dark:bg-[#0D1726] p-3.5 sm:p-4 space-y-2 text-xs">
-                    <div className="font-bold flex items-center gap-1.5 text-blue-700 dark:text-blue-300" dir="rtl">
-                      <HelpCircle className="h-3.5 w-3.5 text-blue-600" />
-                      <span>الشرح التوضيحي للحل الصحيح:</span>
-                    </div>
-                    <div
-                      dir={isExpEng ? "ltr" : "rtl"}
-                      className={`leading-relaxed text-slate-800 dark:text-slate-200 font-medium whitespace-pre-line ${
-                        isExpEng ? "text-left font-sans" : "text-right"
+                  <h4
+                    dir={isRevEng ? "ltr" : "rtl"}
+                    className={`text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-relaxed break-words whitespace-pre-line ${isRevEng ? "text-left font-sans" : "text-right"
                       }`}
-                    >
-                      <BidiStatement text={expParts.main} />
+                  >
+                    <BidiStatement text={rev.prompt} />
+                  </h4>
+
+                  {rev.translation && (
+                    <div dir="rtl" className="text-right text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 rounded-xl px-3.5 py-2 leading-relaxed">
+                      <span className="block text-[11px] font-black text-blue-600 dark:text-blue-400 mb-0.5">🌐 ترجمة السؤال:</span>
+                      <BidiStatement text={rev.translation} />
                     </div>
-                    {expParts.translation && (
-                      <div dir="rtl" className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-right text-emerald-800 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/25 p-2.5 rounded-xl whitespace-pre-line font-medium leading-relaxed">
-                        <strong className="block text-[11px] font-black text-emerald-700 dark:text-emerald-300 mb-0.5">
-                          🌐 الترجمة العربية للشرح:
-                        </strong>
-                        <BidiStatement text={expParts.translation} />
+                  )}
+
+                  {isEssayRev ? (
+                    <div className="space-y-3 pt-1">
+                      {rev.studentAnswer && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-3.5 text-xs space-y-1">
+                          <strong className="block text-slate-600 dark:text-slate-300 font-bold">📝 إجابتك المكتوبة:</strong>
+                          <p
+                            dir={isPrimarilyEnglish(rev.studentAnswer) ? "ltr" : "rtl"}
+                            className={`whitespace-pre-line text-slate-800 dark:text-slate-200 ${isPrimarilyEnglish(rev.studentAnswer) ? "text-left" : "text-right"
+                              }`}
+                          >
+                            {rev.studentAnswer}
+                          </p>
+                        </div>
+                      )}
+
+                      {ansParts && (
+                        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 text-xs space-y-2">
+                          <strong className="block text-emerald-700 dark:text-emerald-300 font-black">✓ الإجابة النموذجية:</strong>
+                          <div
+                            dir={isAnsEng ? "ltr" : "rtl"}
+                            className={`whitespace-pre-line leading-6 text-slate-900 dark:text-slate-100 ${isAnsEng ? "text-left" : "text-right"
+                              }`}
+                          >
+                            <BidiStatement text={ansParts.main} />
+                          </div>
+                          {ansParts.translation && (
+                            <div dir="rtl" className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-emerald-500/20 px-3 py-2 text-right whitespace-pre-line text-emerald-800 dark:text-emerald-300">
+                              <strong className="block text-[11px] font-black mb-0.5">🌐 الترجمة:</strong>
+                              {ansParts.translation}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">تقييمك لإجابتك:</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={rev.selfGraded && rev.isCorrect ? "default" : "outline"}
+                          onClick={() => void handleGradeEssay(rev.questionIndex, true)}
+                          className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> إجابتي صحيحة
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={rev.selfGraded && !rev.isCorrect ? "destructive" : "outline"}
+                          onClick={() => void handleGradeEssay(rev.questionIndex, false)}
+                          className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> تحتاج مراجعة
+                        </Button>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 pt-1" dir={isRevEng ? "ltr" : "rtl"}>
+                      {rev.options.map((opt, oIdx) => {
+                        const isSelected = rev.selectedOption === oIdx;
+                        const isTrueCorrect = rev.correctOption === oIdx;
+                        const isOptEng = isPrimarilyEnglish(opt) || isRevEng;
+
+                        let optClass = "border-slate-200 dark:border-slate-800 text-slate-600 bg-white dark:bg-slate-800/40";
+                        if (isTrueCorrect) {
+                          optClass = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold";
+                        } else if (isSelected && !rev.isCorrect) {
+                          optClass = "border-red-500 bg-red-50 dark:bg-red-950/50 text-red-900 dark:text-red-200 line-through";
+                        }
+
+                        return (
+                          <div
+                            key={oIdx}
+                            dir={isOptEng ? "ltr" : "rtl"}
+                            className={`p-3 rounded-xl border text-xs sm:text-sm flex items-center justify-between gap-3 ${isOptEng ? "text-left font-sans" : "text-right"
+                              } ${optClass}`}
+                          >
+                            <span className="leading-relaxed flex-1" dir={isOptEng ? "ltr" : "rtl"}>{opt}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isSelected && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">
+                                  إجابتك
+                                </span>
+                              )}
+                              {isTrueCorrect && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold">
+                                  الصحيحة ✓
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Step-by-Step Explanation (Isolated English & Arabic) */}
+                  {expParts && (
+                    <div className="rounded-2xl border border-slate-200/80 dark:border-[#1E2E48] bg-slate-50/70 dark:bg-[#0D1726] p-3.5 sm:p-4 space-y-2 text-xs">
+                      <div className="font-bold flex items-center gap-1.5 text-blue-700 dark:text-blue-300" dir="rtl">
+                        <HelpCircle className="h-3.5 w-3.5 text-blue-600" />
+                        <span>الشرح التوضيحي للحل الصحيح:</span>
+                      </div>
+                      <div
+                        dir={isExpEng ? "ltr" : "rtl"}
+                        className={`leading-relaxed text-slate-800 dark:text-slate-200 font-medium whitespace-pre-line ${isExpEng ? "text-left font-sans" : "text-right"
+                          }`}
+                      >
+                        <BidiStatement text={expParts.main} />
+                      </div>
+                      {expParts.translation && (
+                        <div dir="rtl" className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-right text-emerald-800 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/25 p-2.5 rounded-xl whitespace-pre-line font-medium leading-relaxed">
+                          <strong className="block text-[11px] font-black text-emerald-700 dark:text-emerald-300 mb-0.5">
+                            🌐 الترجمة العربية للشرح:
+                          </strong>
+                          <BidiStatement text={expParts.translation} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

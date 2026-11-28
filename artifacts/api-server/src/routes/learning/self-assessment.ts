@@ -385,7 +385,7 @@ router.get("/learning/self-assessment/eligibility", async (req, res, next) => {
       // Never reveal enrolled student profile PII or grant unlimited access via an unauthenticated phone lookup.
       res.json({
         success: true,
-        isEnrolled: true,
+        isEnrolled: false,
         requiresLogin: true,
         canTakeTest: false,
         unlimited: false,

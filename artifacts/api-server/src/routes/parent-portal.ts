@@ -74,8 +74,8 @@ router.post("/parent/register", parentRegisterLimit, async (req, res, next) => {
     const cleanStudentPhone = cleanDigits(studentQueryRaw);
     const normalizedStudentQuery = normalizeArabicDigits(studentQueryRaw).replace(/\s+/g, "");
 
-    if (!parentName || !parentPhone || !normalizedStudentQuery) {
-      res.status(400).json({ error: "اسم ولي الأمر، رقم الهاتف، ورقم هاتف/كود الطالب جميعها مطلوبة" });
+    if (!parentName || parentPhone.length < 10 || !normalizedStudentQuery) {
+      res.status(400).json({ error: "اسم ولي الأمر، رقم هاتف ولي الأمر الكامل، ورقم هاتف/كود الطالب جميعها مطلوبة" });
       return;
     }
 
@@ -85,13 +85,26 @@ router.post("/parent/register", parentRegisterLimit, async (req, res, next) => {
       .where(
         and(
           eq(studentsTable.status, "approved"),
-          sql`(${studentsTable.phone} = ${parentPhone} OR REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') = ${cleanStudentPhone} OR REPLACE(TRANSLATE(COALESCE(${studentsTable.parentPhone}, ''), '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') = ${cleanStudentPhone} OR REPLACE(TRANSLATE(COALESCE(${studentsTable.parentPhone}, ''), '٠١٢٣٤٥٦٧٨٩', '0123456789'), ' ', '') = ${parentPhone} OR UPPER(${studentsTable.accessCode}) = UPPER(${normalizedStudentQuery}))`
+          sql`(
+            ${cleanStudentPhone.length >= 10 ? sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${cleanStudentPhone}, 10) OR RIGHT(REGEXP_REPLACE(TRANSLATE(COALESCE(${studentsTable.parentPhone}, ''), '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 10) = RIGHT(${cleanStudentPhone}, 10)` : sql`FALSE`}
+            OR UPPER(TRIM(${studentsTable.accessCode})) = UPPER(${normalizedStudentQuery})
+          )`
         )
       )
       .limit(1);
 
     if (!student) {
       res.status(404).json({ error: "لم نتمكن من العثور على طالب معتمد بهذا الرقم أو الكود. يُرجى التأكد من إنشاء الطالب لحسابه أولاً." });
+      return;
+    }
+
+    const studentParentClean = cleanDigits(student.parentPhone || "");
+    const studentPhoneClean = cleanDigits(student.phone || "");
+    const parentMatchesOnFile =
+      (studentParentClean.length >= 10 && studentParentClean.slice(-10) === parentPhone.slice(-10)) ||
+      (studentPhoneClean.length >= 10 && studentPhoneClean.slice(-10) === parentPhone.slice(-10));
+    if (!parentMatchesOnFile) {
+      res.status(401).json({ error: "رقم هاتف ولي الأمر غير مطابق للرقم المسجل في بيانات هذا الطالب." });
       return;
     }
 

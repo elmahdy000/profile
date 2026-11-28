@@ -391,9 +391,9 @@ router.get("/videos", async (req, res, next) => {
       }
     }
 
-    // Populate free preview IDs (videos #1 and #2 of each course) uniformly for both paid and unpaid students
+    // Populate free preview IDs (1 free preview for university, 2 for school) matching /stream enforcement
     const isUnpaidStudent = approvedStudent.status !== "approved" || approvedStudent.paymentStatus !== "paid";
-    const maxAllowedFreeVideos = 2;
+    const maxAllowedFreeVideos = approvedStudent.educationSystem === "university" ? 1 : 2;
     const freePreviewIds = new Set<number>();
     {
       const videosByCourse: Record<string, typeof videos> = {};
