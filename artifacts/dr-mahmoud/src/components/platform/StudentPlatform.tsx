@@ -1015,6 +1015,41 @@ export function StudentPlatform() {
     }
   };
 
+  /** Saves active quiz progress at the next unsolved question and closes the exam overlay. */
+  const handleSaveAndExitQuiz = () => {
+    if (activeQuiz && !quizResult && !isQuizHomework(activeQuiz)) {
+      let resumeIdx = lastQuestionIndexRef.current;
+      let highestDone = -1;
+      let answeredCount = 0;
+      const isQDone = (qItem: any, idx: number) => {
+        const orig = qItem?._originalIndex !== undefined ? qItem._originalIndex : idx;
+        const isEssayQ = qItem?.questionType === "essay" || !qItem?.options || qItem.options.length === 0;
+        if (isEssayQ) return Boolean((essayTextAnswers[orig] ?? "").trim());
+        return (quizAnswers[idx] ?? -1) >= 0;
+      };
+      for (let idx = 0; idx < activeQuiz.questions.length; idx++) {
+        if (isQDone(activeQuiz.questions[idx], idx)) {
+          highestDone = idx;
+          answeredCount++;
+        }
+      }
+      if (highestDone >= 0 && highestDone < activeQuiz.questions.length - 1) {
+        const nextUnsolved = activeQuiz.questions.findIndex(
+          (qItem: any, idx: number) => idx > highestDone && !isQDone(qItem, idx),
+        );
+        if (nextUnsolved !== -1) resumeIdx = nextUnsolved;
+      }
+      persistQuizDraft(activeQuiz, quizAnswers, essayTextAnswers, flaggedQuestions, resumeIdx, true);
+      toast({
+        title: "تم حفظ تقدمك بنجاح 💾",
+        description: `حفظنا ${answeredCount} من ${activeQuiz.questions.length} إجابة — عند العودة ستكمل من بعد الجزء المحلول (السؤال #${resumeIdx + 1}).`,
+      });
+    }
+    setResumedNotice("");
+    setActiveQuiz(null);
+    setQuizResult(null);
+  };
+
   // Auto-retry pending failed quiz submission immediately when internet connection returns
   useEffect(() => {
     if (!activeQuiz || quizResult || !quizSubmitFailedError) return;
@@ -2729,50 +2764,57 @@ export function StudentPlatform() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
             >
-              {/* ── 1. Sticky Full-Width Header Bar ── */}
-              <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/80 dark:border-[#1E2E48] bg-white/90 dark:bg-[#070D18]/90 backdrop-blur-xl shadow-xs">
-                <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3" dir="rtl">
-                  {/* Title and stats on Right (RTL) */}
-                  <div className="min-w-0 flex-1 space-y-1 text-right">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-black shadow-2xs border ${
-                        isHomework
-                          ? "bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800/60"
-                          : "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border-blue-200/80 dark:border-blue-800/60"
-                      }`}>
-                        {isHomework ? "واجب منزلي (تسليم ورقي بالحصة) 📝" : "اختبار إلكتروني 📝"}
-                      </span>
-                      <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate" dir="auto">
-                        {activeQuiz.title}
-                      </h2>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
-                      <span><span className="font-mono tabular-nums">{activeQuiz.questionsToShow && activeQuiz.questionsToShow > 0 ? activeQuiz.questionsToShow : activeQuiz.questions.length}</span> سؤال</span>
-                      {examDateInfo && (
-                        <>
-                          <span>•</span>
-                          <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300">
-                            <CalendarDays className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              {/* ── 1. Compact Sticky Header Bar (Mobile-First, Zero Overflow) ── */}
+              <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/80 dark:border-[#1E2E48] bg-white/95 dark:bg-[#070D18]/95 backdrop-blur-xl shadow-xs">
+                <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" dir="rtl">
+                  {/* Top/Right: Compact Title & Metadata + Mobile Save-Exit */}
+                  <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1 text-right space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={`shrink-0 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-black border ${
+                          isHomework
+                            ? "bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800/60"
+                            : "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border-blue-200/80 dark:border-blue-800/60"
+                        }`}>
+                          {isHomework ? "واجب 📝" : "اختبار 📝"}
+                        </span>
+                        <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight truncate" dir="auto" title={activeQuiz.title}>
+                          {activeQuiz.title}
+                        </h2>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                        <span className="shrink-0"><span className="font-mono tabular-nums">{totalQ}</span> سؤال</span>
+                        <span className="shrink-0">•</span>
+                        {isHomework ? (
+                          <span className="text-amber-600 dark:text-amber-400 font-black truncate">تسليم ورقي بالحصة ✍️</span>
+                        ) : (
+                          <span className="shrink-0">النجاح <span className="font-mono tabular-nums">{activeQuiz.passingScore}%</span></span>
+                        )}
+                        {examDateInfo && (
+                          <span className="hidden md:inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 shrink-0">
+                            <span>•</span>
+                            <CalendarDays className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                             <span>{examDateInfo.fullLabel}</span>
                           </span>
-                        </>
-                      )}
-                      {isHomework ? (
-                        <>
-                          <span>•</span>
-                          <span className="text-amber-600 dark:text-amber-400 font-black">يُحل في الكشكول ويُسلّم يدوياً بالحصة ✍️</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>•</span>
-                          <span>نسبة النجاح <span className="font-mono tabular-nums">{activeQuiz.passingScore}%</span></span>
-                        </>
-                      )}
+                        )}
+                      </div>
                     </div>
+
+                    {/* Save & Exit on mobile row 1 (prevents horizontal overflow) */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleSaveAndExitQuiz}
+                      className="sm:hidden h-8 px-2 text-[11px] font-bold text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-lg shrink-0 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5 ml-1" />
+                      <span>{quizResult || isHomework ? "إغلاق" : "حفظ وخروج"}</span>
+                    </Button>
                   </div>
 
-                  {/* Left side (LTR): Actions + Countdown (only if timed) or Calm Open Status */}
-                  <div className="flex items-center gap-2 sm:gap-3 shrink-0" dir="ltr">
+                  {/* Bottom on mobile / Left on desktop: Timer + Submit + Desktop Save-Exit */}
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0" dir="rtl">
                     {!quizResult && (() => {
                       const winInfo = !isHomework
                         ? formatRemainingWindowAr(activeQuiz.availableUntil, activeQuiz.openHours)
@@ -2780,23 +2822,24 @@ export function StudentPlatform() {
                       if (quizTimeRemaining !== null) {
                         return (
                           <div
-                            className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold shadow-2xs transition-all duration-300 ${
+                            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold shadow-2xs transition-all duration-300 ${
                               quizTimeRemaining <= 60
-                                ? "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/40 animate-pulse ring-2 ring-red-500/20"
+                                ? "bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/40 animate-pulse ring-1 ring-red-500/20"
                                 : quizTimeRemaining <= 300
                                 ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
                                 : isHomework
                                 ? "bg-amber-50/90 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-400/40"
                                 : "bg-blue-50/80 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-500/25 shadow-2xs"
                             }`}
+                            dir="ltr"
                             title={isHomework ? "مؤقت حل الواجب" : "الوقت المتبقي للاختبار"}
                           >
-                            <Clock className="h-4 w-4 shrink-0" />
-                            <span className="font-black font-mono text-sm sm:text-base tabular-nums tracking-wider">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span className="font-black font-mono text-xs sm:text-sm tabular-nums tracking-wider">
                               {formatTimerClock(quizTimeRemaining)}
                             </span>
                             {effectiveDurationMinutes && (
-                              <span className="text-[10px] font-bold font-mono opacity-70 hidden sm:inline">
+                              <span className="text-[10px] font-bold font-mono opacity-70 hidden md:inline">
                                 {`/ ${formatTimerClock(effectiveDurationMinutes * 60)}`}
                               </span>
                             )}
@@ -2805,108 +2848,71 @@ export function StudentPlatform() {
                       }
                       return (
                         <div
-                          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border shadow-2xs ${
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold border shadow-2xs shrink-0 ${
                             winInfo?.expired
                               ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/40"
                               : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
                           }`}
-                          dir="rtl"
                           title="بدون مؤقت زمني أثناء الحل"
                         >
-                          <Clock className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {isHomework
-                              ? "بدون وقت محدد"
-                              : winInfo
-                                ? `بدون مؤقت · ${winInfo.label}`
-                                : "بدون مؤقت"}
-                          </span>
+                          <Clock className="h-3 w-3 shrink-0" />
+                          <span>{isHomework ? "بدون وقت محدد" : "بدون مؤقت"}</span>
+                          {!isHomework && winInfo && (
+                            <span className="hidden md:inline opacity-80">· {winInfo.label}</span>
+                          )}
                         </div>
                       );
                     })()}
 
-                    {isHomework && (
+                    <div className="flex items-center gap-1.5">
+                      {isHomework && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => window.print()}
+                          className="h-8 px-2.5 rounded-lg border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-bold gap-1 cursor-pointer shadow-xs"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span>طباعة 🖨️</span>
+                        </Button>
+                      )}
+
+                      {!isHomework && !quizResult && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={quizSubmitting}
+                          onClick={() => void submitQuiz(false)}
+                          className="h-8 px-3 sm:px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          {quizSubmitting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>تسليم الاختبار</span>
+                        </Button>
+                      )}
+
+                      {/* Desktop Save & Exit button */}
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
-                        onClick={() => window.print()}
-                        className="h-9 px-3 rounded-xl border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-bold gap-1.5 cursor-pointer shadow-xs"
+                        onClick={handleSaveAndExitQuiz}
+                        className="hidden sm:inline-flex h-8 px-2.5 text-xs font-bold text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-lg transition-all cursor-pointer"
                       >
-                        <Printer className="h-4 w-4" />
-                        <span className="hidden sm:inline">طباعة الواجب 🖨️</span>
+                        <X className="h-3.5 w-3.5 ml-1" />
+                        <span>{quizResult || isHomework ? "إغلاق" : "حفظ وخروج"}</span>
                       </Button>
-                    )}
-
-                    {!isHomework && !quizResult && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={quizSubmitting}
-                        onClick={() => void submitQuiz(false)}
-                        className="h-9 px-3 sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        {quizSubmitting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        <span>تسليم الاختبار</span>
-                      </Button>
-                    )}
-
-                    {/* Save & Exit button */}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (!quizResult && !isHomework) {
-                          let resumeIdx = lastQuestionIndexRef.current;
-                          const isQDone = (qItem: any, idx: number) => {
-                            const orig = qItem?._originalIndex !== undefined ? qItem._originalIndex : idx;
-                            const isEssayQ = qItem?.questionType === "essay" || !qItem?.options || qItem.options.length === 0;
-                            if (isEssayQ) return Boolean((essayTextAnswers[orig] ?? "").trim());
-                            return (quizAnswers[idx] ?? -1) >= 0;
-                          };
-                          let highestDone = -1;
-                          for (let idx = 0; idx < activeQuiz.questions.length; idx++) {
-                            if (isQDone(activeQuiz.questions[idx], idx)) highestDone = idx;
-                          }
-                          if (highestDone >= 0 && highestDone < activeQuiz.questions.length - 1) {
-                            const nextUnsolved = activeQuiz.questions.findIndex(
-                              (qItem: any, idx: number) => idx > highestDone && !isQDone(qItem, idx),
-                            );
-                            if (nextUnsolved !== -1) resumeIdx = nextUnsolved;
-                          }
-                          persistQuizDraft(
-                            activeQuiz,
-                            quizAnswers,
-                            essayTextAnswers,
-                            flaggedQuestions,
-                            resumeIdx,
-                            true,
-                          );
-                          toast({
-                            title: "تم حفظ تقدمك بنجاح 💾",
-                            description: `حفظنا ${answeredQ} من ${totalQ} إجابة — عند العودة ستكمل من بعد الجزء المحلول (السؤال #${resumeIdx + 1}).`,
-                          });
-                        }
-                        setResumedNotice("");
-                        setActiveQuiz(null);
-                        setQuizResult(null);
-                      }}
-                      className="h-9 px-3 text-xs font-bold text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-xl transition-all cursor-pointer"
-                    >
-                      <X className="h-4 w-4 ml-1" />
-                      <span>{quizResult || isHomework ? "إغلاق" : "حفظ وخروج"}</span>
-                    </Button>
+                    </div>
                   </div>
                 </div>
 
                 {/* Persistent Recovery Banner if Submission Encountered a Network Error */}
                 {!quizResult && quizSubmitFailedError && (
-                  <div className="border-t border-rose-500/30 bg-rose-500/10 px-4 py-2.5" dir="rtl">
+                  <div className="border-t border-rose-500/30 bg-rose-500/10 px-3 sm:px-4 py-2" dir="rtl">
                     <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-extrabold text-rose-700 dark:text-rose-300">
                         <AlertCircle className="h-4 w-4 shrink-0" />
@@ -2925,61 +2931,60 @@ export function StudentPlatform() {
                   </div>
                 )}
 
-                {/* Distinctive Progress Indicator + Live Unique Motivation (Flat Solid Colors) */}
+                {/* Slim Single-Line Progress Bar */}
                 {!quizResult && totalQ > 0 && (
-                  <div className="border-t border-slate-200/70 dark:border-slate-800/80 bg-slate-50 dark:bg-[#0A1324]">
-                    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 space-y-1.5" dir="rtl">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <div className="flex items-center gap-2 flex-wrap">
+                  <div className="border-t border-slate-200/70 dark:border-slate-800/80 bg-slate-50/90 dark:bg-[#0A1324]">
+                    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-1.5 space-y-1" dir="rtl">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {!isHomework ? (
                             <>
-                              <span className="inline-flex items-center gap-1.5 font-black text-slate-800 dark:text-slate-100">
-                                <span className={`h-2 w-2 rounded-full ${progressPct === 100 ? "bg-emerald-500" : "bg-blue-600 animate-pulse"}`} />
-                                التقدم: <span className="font-mono text-blue-600 dark:text-blue-400">{answeredQ} / {totalQ}</span>
+                              <span className="inline-flex items-center gap-1 font-black text-slate-800 dark:text-slate-100">
+                                <span className={`h-1.5 w-1.5 rounded-full ${progressPct === 100 ? "bg-emerald-500" : "bg-blue-600 animate-pulse"}`} />
+                                التقدم: <span className="font-mono text-blue-600 dark:text-blue-400">{answeredQ}/{totalQ}</span>
                               </span>
-                              <span className={`px-2 py-0.5 rounded-full font-mono font-black text-[10px] ${
+                              <span className={`px-1.5 py-0.5 rounded-full font-mono font-black text-[10px] ${
                                 progressPct === 100
                                   ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                                   : "bg-blue-500/10 text-blue-700 dark:text-blue-300"
                               }`}>
                                 {progressPct}%
                               </span>
-                              {totalQ - answeredQ > 0 && (
-                                <span className="text-slate-500 dark:text-slate-400 font-bold">
-                                  (فاضل {totalQ - answeredQ})
-                                </span>
-                              )}
                               {flaggedCount > 0 && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
                                   <Flag className="h-2.5 w-2.5 fill-current" />
-                                  {flaggedCount} للمراجعة
+                                  {flaggedCount}
                                 </span>
                               )}
                             </>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 font-black text-amber-700 dark:text-amber-300">
-                              <Clock className="h-3.5 w-3.5" />
-                              <span>وقتك شغال للواجب — ركّز وخلّص على مهلك</span>
+                            <span className="inline-flex items-center gap-1 font-black text-amber-700 dark:text-amber-300">
+                              <Clock className="h-3 w-3" />
+                              <span>وقتك شغال للواجب — ركّز على مهلك</span>
                             </span>
                           )}
                         </div>
-                        {liveMotivation && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300 truncate max-w-full sm:max-w-md">
-                            <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        {liveMotivation ? (
+                          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300 truncate max-w-md">
+                            <Sparkles className="h-3 w-3 text-amber-500 shrink-0" />
                             <span className="truncate">{liveMotivation}</span>
                           </span>
+                        ) : (
+                          !isHomework && totalQ - answeredQ > 0 && (
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">
+                              متبقي {totalQ - answeredQ} سؤال
+                            </span>
+                          )
                         )}
                       </div>
 
-                      {/* Smooth Animated Progress Bar */}
-                      <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden p-[1px]">
+                      {/* Thin Animated Progress Bar */}
+                      <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ease-out relative ${
                             isHomework && quizTimeRemaining !== null && effectiveDurationMinutes
                               ? quizTimeRemaining <= 60
                                 ? "bg-rose-600"
-                                : quizTimeRemaining <= 300
-                                ? "bg-amber-500"
                                 : "bg-amber-500"
                               : progressPct === 100
                               ? "bg-emerald-600"
@@ -3010,10 +3015,10 @@ export function StudentPlatform() {
                   </div>
                 )}
 
-                {/* Interactive Question Navigator Strip */}
+                {/* Compact Interactive Question Navigator Strip */}
                 {!isHomework && activeQuiz.questions.length > 1 && (
                   <div className="border-t border-slate-200/60 dark:border-slate-800/80 bg-slate-50/70 dark:bg-[#0A1324]/70">
-                    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none" dir="rtl">
+                    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-1.5 flex items-center gap-1 overflow-x-auto scrollbar-none" dir="rtl">
                       <span className="text-[10px] font-black text-slate-400 shrink-0 ml-1">الأسئلة:</span>
                       {activeQuiz.questions.map((navQ: any, nIdx: number) => {
                         const navOrigIdx = navQ._originalIndex !== undefined ? navQ._originalIndex : nIdx;
@@ -3055,7 +3060,7 @@ export function StudentPlatform() {
                               document.getElementById(`quiz-q-${nIdx}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
                             }}
                             title={`الانتقال للسؤال ${nIdx + 1}${navFlagged ? " (معلّم للمراجعة)" : ""}`}
-                            className={`h-7 min-w-[28px] px-2 rounded-lg border text-[11px] font-mono font-black transition shrink-0 cursor-pointer flex items-center justify-center gap-0.5 ${pillClass}`}
+                            className={`h-6 min-w-[24px] px-1.5 rounded-md border text-[10.5px] font-mono font-black transition shrink-0 cursor-pointer flex items-center justify-center gap-0.5 ${pillClass}`}
                           >
                             <span>{nIdx + 1}</span>
                             {!quizResult && navFlagged && <Flag className="h-2.5 w-2.5 fill-current" />}
