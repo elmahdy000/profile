@@ -327,7 +327,7 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const quizIdParam = typeof req.query.quiz_id === "string" ? parseInt(req.query.quiz_id, 10) : NaN;
     const targetQuizId = Number.isInteger(quizIdParam) && quizIdParam > 0 ? quizIdParam : null;
-    const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit as string) || 500));
+    const limit = Math.min(2000, Math.max(1, parseInt(req.query.limit as string) || 1000));
 
     let trackFilter = "";
     let quizTrackFilter = "";
@@ -494,7 +494,7 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
               ss.quizzes_details
           FROM student_stats ss
           JOIN students s ON ss.student_id = s.id
-          WHERE s.status = 'approved'
+          WHERE COALESCE(s.status, '') != 'pending'
       )
       SELECT *
       FROM classified_students
@@ -532,7 +532,7 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
           AND COALESCE(q.category, '') != 'واجب'
           AND q.created_at >= '${HONOR_BOARD_START_ISO}'
           ${specificQuizSql}
-          AND s.status = 'approved';
+          AND COALESCE(s.status, '') != 'pending';
       `)),
     ]);
 

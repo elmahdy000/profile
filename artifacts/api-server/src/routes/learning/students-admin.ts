@@ -964,7 +964,7 @@ router.get("/baccalaureate/honor-wall", async (_req, res, next) => {
         educationSystem: studentsTable.educationSystem,
       })
       .from(studentsTable)
-      .where(eq(studentsTable.status, "approved"));
+      .where(ne(studentsTable.status, "pending"));
 
     const progressRows = await db
       .select({
@@ -1036,7 +1036,7 @@ router.get("/baccalaureate/honor-wall/stream", async (req, res, next) => {
           avatarUrl: studentsTable.avatarUrl,
         })
         .from(studentsTable)
-        .where(eq(studentsTable.status, "approved"));
+        .where(ne(studentsTable.status, "pending"));
 
       const progressRows = await db
         .select({

@@ -130,6 +130,7 @@ export default function HonorBoardPage() {
       try {
         const queryParams = new URLSearchParams();
         queryParams.set("track", activeTrack);
+        queryParams.set("limit", "1000");
         if (selectedQuizId !== "all") queryParams.set("quiz_id", selectedQuizId);
         if (searchQuery.trim()) queryParams.set("search", searchQuery.trim());
 
@@ -181,8 +182,9 @@ export default function HonorBoardPage() {
       );
     }
     return (
-      <span className="inline-flex items-center justify-center min-w-8 h-7 px-2.5 rounded-lg bg-muted text-foreground font-mono font-black text-xs border border-border">
-        #{rank}{isRepeated ? " مكرر" : ""}
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-blue-500/10 border border-blue-500/25 text-blue-700 dark:text-blue-300 font-black text-xs">
+        <Trophy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+        <span>{label}</span>
       </span>
     );
   };
@@ -451,7 +453,7 @@ export default function HonorBoardPage() {
             ? students
             : students.filter((s) => Number(s.track_rank) > 3);
 
-          const renderPodiumCard = (student: RankedStudent) => {
+          const renderStudentCard = (student: RankedStudent) => {
             const rank = Number(student.track_rank);
             const isRepeated = Number(student.track_tie_order ?? 1) > 1;
             const bestAvgScore = Number(student.best_avg_score ?? student.avg_score ?? 0);
@@ -469,7 +471,9 @@ export default function HonorBoardPage() {
                 ? "border-t-4 border-t-amber-500 border-amber-500/45"
                 : rank === 2
                   ? "border-t-4 border-t-slate-400 border-slate-400/45"
-                  : "border-t-4 border-t-orange-500 border-orange-500/45";
+                  : rank === 3
+                    ? "border-t-4 border-t-orange-500 border-orange-500/45"
+                    : "border-t-4 border-t-blue-500/70 border-border hover:border-blue-500/40";
 
             return (
               <article
@@ -598,12 +602,12 @@ export default function HonorBoardPage() {
                     <span>منصة الأوائل (المراكز الثلاثة الأولى)</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                    {podiumStudents.map(renderPodiumCard)}
+                    {podiumStudents.map(renderStudentCard)}
                   </div>
                 </section>
               )}
 
-              {/* Remaining Honor Roll (Crisp Scannable Rows for Ranks 4+ or Search Results) */}
+              {/* Remaining Honor Roll — All Students in Unified Cards Grid */}
               {remainingStudents.length > 0 && (
                 <section className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -612,93 +616,13 @@ export default function HonorBoardPage() {
                       <span>
                         {isSearching
                           ? `نتائج البحث (${remainingStudents.length})`
-                          : `قائمة الشرف (${remainingStudents.length} طالب)`}
+                          : `باقي لوحة الشرف (${remainingStudents.length} طالب)`}
                       </span>
                     </div>
                   </div>
 
-                  <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-2xs divide-y divide-border">
-                    {remainingStudents.map((student) => {
-                      const rank = Number(student.track_rank);
-                      const isRepeated = Number(student.track_tie_order ?? 1) > 1;
-                      const bestAvgScore = Number(student.best_avg_score ?? student.avg_score ?? 0);
-                      const firstTryAvg = Number(student.first_try_avg ?? bestAvgScore);
-                      const avgScore = bestAvgScore;
-                      const totalPoints = Number(student.total_points ?? bestAvgScore * student.quizzes_taken);
-                      const timeLabel = formatDurationArabic(student.avg_time_seconds);
-
-                      return (
-                        <div
-                          key={student.student_id}
-                          className="p-3.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/35 transition-colors"
-                        >
-                          {/* Rank + Avatar + Name */}
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="shrink-0">{renderRankBadge(rank, isRepeated)}</div>
-                            {renderAvatar(student, "w-10 h-10 text-sm")}
-                            <div className="min-w-0 flex-1">
-                              <div className="font-black text-sm text-foreground leading-snug truncate">
-                                {student.student_name}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-muted-foreground">
-                                <span className="text-blue-600 dark:text-blue-400">{student.overall_grade}</span>
-                                {student.center_name && (
-                                  <span className="inline-flex items-center gap-1">
-                                    <span>•</span>
-                                    <MapPin className="w-3 h-3 shrink-0" />
-                                    <span>{formatCenterName(student.center_name)}</span>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Metrics + Action */}
-                          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
-                            <div className="flex items-center gap-3 text-xs text-muted-foreground font-bold">
-                              <span>
-                                {isOverallMultiExam
-                                  ? `${student.quizzes_taken}/${availableExams.length} امتحان (${avgScore}%)`
-                                  : `${student.quizzes_taken} امتحان`}
-                              </span>
-                              {timeLabel && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="w-3 h-3" />
-                                  {timeLabel}
-                                </span>
-                              )}
-                            </div>
-
-                            <span
-                              className={`inline-flex items-baseline gap-0.5 rounded-xl px-2.5 py-1 font-mono text-xs sm:text-sm font-black border ${
-                                avgScore >= 95
-                                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                                  : avgScore >= 85
-                                    ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30"
-                                    : "bg-muted text-foreground border-border"
-                              }`}
-                            >
-                              {isOverallMultiExam ? (
-                                <>
-                                  <span>{Number(totalPoints.toFixed(1))}</span>
-                                  <span className="text-[10px] opacity-75">/{maxPossiblePoints}</span>
-                                </>
-                              ) : (
-                                `${avgScore}%`
-                              )}
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() => setSelectedStudentForModal(student)}
-                              className="px-3 py-1.5 rounded-xl bg-muted hover:bg-muted/80 border border-border text-foreground font-bold text-xs cursor-pointer transition-colors"
-                            >
-                              التفاصيل
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                    {remainingStudents.map(renderStudentCard)}
                   </div>
                 </section>
               )}
