@@ -285,13 +285,13 @@ export default function HonorBoardPage() {
                   <span className="text-blue-600 dark:text-blue-400">طلبة الدكتور</span>
                 </h1>
                 <p className="text-muted-foreground text-xs sm:text-sm max-w-2xl leading-relaxed">
-                  تكريم أوائل طلاب البرمجة والذكاء الاصطناعي في العام واللغات — يُحتسب أعلى مجموع درجات للطالب عبر المحاولات، مع أولوية الترتيب لمن حقق الدرجة من أول محاولة دون مساواته بمن أعاد الامتحان.
+                  تكريم طلاب البرمجة والذكاء الاصطناعي في العام واللغات — يُحتسب أعلى مجموع درجات للطالب عبر المحاولات، وكل الطلاب المتساوين في الدرجة يحصلون على نفس المركز (مكرر) مع ترتيب الأسبقية داخل المركز حسب الإنجاز من أول محاولة وسرعة الحل.
                 </p>
               </div>
 
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 bg-blue-500/10 border border-blue-500/25 px-3 py-1 rounded-xl">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>أعلى محاولة · أولوية أول محاولة في الترتيب · سرعة الإنجاز</span>
+                <span>أعلى درجة · المتساوون في الدرجة نفس المركز · أسبقية أول محاولة وسرعة الحل</span>
               </div>
             </div>
           </div>

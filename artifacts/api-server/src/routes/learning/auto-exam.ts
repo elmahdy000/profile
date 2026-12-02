@@ -459,15 +459,15 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
               END as overall_grade,
               DENSE_RANK() OVER(
                 PARTITION BY CASE WHEN s.grade ILIKE '%لغات%' OR s.grade ILIKE '%languages%' OR COALESCE(s.school_type, '') ILIKE '%languages%' OR COALESCE(s.language_track, '') ILIKE '%لغات%' THEN 'languages' ELSE 'general' END
-                ORDER BY ss.total_points DESC, ss.first_try_mastered_count DESC, ss.first_try_total_points DESC
+                ORDER BY ss.total_points DESC
               )::int as track_rank,
               ROW_NUMBER() OVER(
                 PARTITION BY
                   CASE WHEN s.grade ILIKE '%لغات%' OR s.grade ILIKE '%languages%' OR COALESCE(s.school_type, '') ILIKE '%languages%' OR COALESCE(s.language_track, '') ILIKE '%لغات%' THEN 'languages' ELSE 'general' END,
-                  ss.total_points,
-                  ss.first_try_mastered_count,
-                  ss.first_try_total_points
+                  ss.total_points
                 ORDER BY
+                  ss.first_try_mastered_count DESC,
+                  ss.first_try_total_points DESC,
                   ss.quizzes_taken DESC,
                   COALESCE(ss.avg_time_seconds, 999999) ASC,
                   ss.earliest_submit_at ASC,
@@ -476,16 +476,16 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
               COUNT(*) OVER(
                 PARTITION BY
                   CASE WHEN s.grade ILIKE '%لغات%' OR s.grade ILIKE '%languages%' OR COALESCE(s.school_type, '') ILIKE '%languages%' OR COALESCE(s.language_track, '') ILIKE '%لغات%' THEN 'languages' ELSE 'general' END,
-                  ss.total_points,
-                  ss.first_try_mastered_count,
-                  ss.first_try_total_points
+                  ss.total_points
               )::int as track_tie_count,
               DENSE_RANK() OVER(
-                ORDER BY ss.total_points DESC, ss.first_try_mastered_count DESC, ss.first_try_total_points DESC
+                ORDER BY ss.total_points DESC
               )::int as overall_rank,
               ROW_NUMBER() OVER(
-                PARTITION BY ss.total_points, ss.first_try_mastered_count, ss.first_try_total_points
+                PARTITION BY ss.total_points
                 ORDER BY
+                  ss.first_try_mastered_count DESC,
+                  ss.first_try_total_points DESC,
                   ss.quizzes_taken DESC,
                   COALESCE(ss.avg_time_seconds, 999999) ASC,
                   ss.earliest_submit_at ASC,
