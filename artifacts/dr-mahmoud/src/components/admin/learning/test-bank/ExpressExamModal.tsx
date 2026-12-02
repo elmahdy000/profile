@@ -57,7 +57,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: "quiz",
     label: "⚡ كويز درس",
-    subtitle: "10 أسئلة · 15 دقيقة",
+    subtitle: "10 أسئلة · بدون مؤقت",
     count: 10,
     durationMinutes: 15,
     maxAttempts: 2,
@@ -70,7 +70,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: "homework",
     label: "📝 واجب منزلي",
-    subtitle: "15 سؤال · 30 دقيقة",
+    subtitle: "15 سؤال · بدون مؤقت",
     count: 15,
     durationMinutes: 30,
     maxAttempts: 3,
@@ -83,7 +83,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: "unit_exam",
     label: "🎯 امتحان وحدة",
-    subtitle: "25 سؤال · 30 دقيقة",
+    subtitle: "25 سؤال · بدون مؤقت",
     count: 25,
     durationMinutes: 30,
     maxAttempts: 1,
@@ -96,7 +96,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: "comprehensive",
     label: "🏆 مراجعة شاملة",
-    subtitle: "40 سؤال · 60 دقيقة",
+    subtitle: "40 سؤال · بدون مؤقت",
     count: 40,
     durationMinutes: 60,
     maxAttempts: 1,
@@ -219,6 +219,7 @@ export function ExpressExamModal({
     setNotifiedCount(null);
     setPreviewQuestions([]);
     setIsTitleCustomized(false);
+    setUseTimer(false);
   }, [isOpen]);
 
   useEffect(() => {

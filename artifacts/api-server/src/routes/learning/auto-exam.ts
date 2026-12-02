@@ -180,7 +180,7 @@ router.post(
           lesson: req.body.lesson || "all",
           courseId: req.body.courseId || null,
           questionsCount: req.body.questionsCount || 10,
-          durationMinutes: req.body.durationMinutes || 20,
+          durationMinutes: req.body.durationMinutes !== undefined ? Math.max(0, Number(req.body.durationMinutes) || 0) : 0,
           passingScore: req.body.passingScore || 60,
           difficultyDistribution: req.body.difficultyDistribution || { easy: 3, medium: 5, hard: 2 },
         };

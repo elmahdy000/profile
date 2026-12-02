@@ -86,7 +86,7 @@ export function CurriculumQuickExamModal({
   const [title, setTitle] = useState("");
   const [questionsCount, setQuestionsCount] = useState<number>(10);
   const [questionType, setQuestionType] = useState<"all" | "mcq" | "true_false" | "essay">("all");
-  const [durationMinutes, setDurationMinutes] = useState<number>(30);
+  const [durationMinutes, setDurationMinutes] = useState<number>(0);
   const [passingScore, setPassingScore] = useState<number>(60);
   const [maxAttempts, setMaxAttempts] = useState<number>(3);
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
@@ -168,7 +168,7 @@ export function CurriculumQuickExamModal({
       setTitle(generateSuggestedTitle(initialMode, initialScope, lesson, initialSelected));
       setQuestionsCount(Math.min(15, Math.max(5, totalAvailableQuestions || 10)));
       setQuestionType("all");
-      setDurationMinutes(initialMode === "homework" ? 0 : 30);
+      setDurationMinutes(0);
       setPassingScore(60);
       setMaxAttempts(3);
       setShuffleQuestions(true);
@@ -192,7 +192,7 @@ export function CurriculumQuickExamModal({
     if (newMode === "homework") {
       setDurationMinutes(0); // open time for homework
     } else {
-      setDurationMinutes(30);
+      setDurationMinutes(0); // untimed by default
     }
     if (!isTitleCustomized) {
       setTitle(generateSuggestedTitle(newMode, examScope, lesson, selectedMultiLessons));
@@ -302,7 +302,7 @@ export function CurriculumQuickExamModal({
         lesson: isSingle ? lesson : undefined,
         lessons: isMulti ? selectedMultiLessons : undefined,
         count: reviewedQuestions.length,
-        durationMinutes: Number(durationMinutes) || 30,
+        durationMinutes: Number(durationMinutes) > 0 ? Number(durationMinutes) : null,
         passingScore: Number(passingScore) || 60,
         maxAttempts: Number(maxAttempts) || 3,
         shuffleQuestions,

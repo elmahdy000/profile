@@ -167,7 +167,7 @@ export function TestBankTab({
   const [genTitle, setGenTitle] = useState<string>("");
   const [isTitleCustomized, setIsTitleCustomized] = useState<boolean>(false);
   const [genCount, setGenCount] = useState<number>(10);
-  const [genDuration, setGenDuration] = useState<number>(30);
+  const [genDuration, setGenDuration] = useState<number>(0);
   const [genPassingScore, setGenPassingScore] = useState<number>(60);
   const [genMaxAttempts, setGenMaxAttempts] = useState<number>(2);
   const [genShuffle, setGenShuffle] = useState<boolean>(true);

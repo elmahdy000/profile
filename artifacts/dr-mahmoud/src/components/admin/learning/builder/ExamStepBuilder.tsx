@@ -222,7 +222,7 @@ export function ExamStepBuilder({
   const [totalQuestions, setTotalQuestions] = useState<number>(20);
   const [examTitle, setExamTitle] = useState<string>("");
   const [isTitleCustom, setIsTitleCustom] = useState<boolean>(false);
-  const [durationMinutes, setDurationMinutes] = useState<number>(30);
+  const [durationMinutes, setDurationMinutes] = useState<number>(0);
   const [passingScore, setPassingScore] = useState<number>(60);
   const [maxAttempts, setMaxAttempts] = useState<number>(3);
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
