@@ -46,6 +46,7 @@ import {
 import {
   processSubscriptionExpirations,
   ensureAutomaticCourseAssignments,
+  notifyActivatedStudentsOfPublishedExams,
   normalizeStringList,
   MANUAL_EMPTY_ENROLLMENT,
   generateAccessCode,
@@ -118,6 +119,14 @@ router.post("/admin/students/bulk-status", requireAdmin, async (req, res, next) 
         });
       }
 
+      const previouslyInactive = status === "approved"
+        ? await db
+            .select({ id: studentsTable.id })
+            .from(studentsTable)
+            .where(ne(studentsTable.status, "approved"))
+        : [];
+      const previouslyInactiveIds = previouslyInactive.map((row) => row.id);
+
       await db
         .update(studentsTable)
         .set({ status })
@@ -131,18 +140,32 @@ router.post("/admin/students/bulk-status", requireAdmin, async (req, res, next) 
         `تحديث حالة كافة الطلاب في المنصة إلى [${status}]`
       );
 
-      if (status === "approved") {
+      if (status === "approved" && previouslyInactiveIds.length > 0) {
         try {
-          const allApproved = await db.select().from(studentsTable).where(eq(studentsTable.status, "approved"));
-          for (const s of allApproved) {
-            await ensureAutomaticCourseAssignments(s);
+          const newlyApproved = await db
+            .select()
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, previouslyInactiveIds));
+          const updatedStudents: Array<typeof studentsTable.$inferSelect> = [];
+          for (const s of newlyApproved) {
+            const assigned = await ensureAutomaticCourseAssignments(s);
+            updatedStudents.push(assigned);
           }
+          await notifyActivatedStudentsOfPublishedExams(updatedStudents);
         } catch { }
       }
       return res.json({ success: true, message: `تم تحديث حالة كافة الطلاب إلى ${status}` });
     }
 
     if (Array.isArray(studentIds) && studentIds.length > 0) {
+      const previouslyInactive = status === "approved"
+        ? await db
+            .select({ id: studentsTable.id })
+            .from(studentsTable)
+            .where(and(inArray(studentsTable.id, studentIds), ne(studentsTable.status, "approved")))
+        : [];
+      const previouslyInactiveIds = previouslyInactive.map((row) => row.id);
+
       await db
         .update(studentsTable)
         .set({ status })
@@ -156,15 +179,18 @@ router.post("/admin/students/bulk-status", requireAdmin, async (req, res, next) 
         `تحديث حالة عدد (${studentIds.length}) طالب إلى [${status}]`
       );
 
-      if (status === "approved") {
+      if (status === "approved" && previouslyInactiveIds.length > 0) {
         try {
-          const approvedStudents = await db
+          const newlyApproved = await db
             .select()
             .from(studentsTable)
-            .where(inArray(studentsTable.id, studentIds));
-          for (const s of approvedStudents) {
-            await ensureAutomaticCourseAssignments(s);
+            .where(inArray(studentsTable.id, previouslyInactiveIds));
+          const updatedStudents: Array<typeof studentsTable.$inferSelect> = [];
+          for (const s of newlyApproved) {
+            const assigned = await ensureAutomaticCourseAssignments(s);
+            updatedStudents.push(assigned);
           }
+          await notifyActivatedStudentsOfPublishedExams(updatedStudents);
         } catch { }
       }
       return res.json({ success: true, count: studentIds.length, message: `تم تحديث حالة ${studentIds.length} طالب` });
@@ -706,6 +732,11 @@ router.patch("/admin/students/:id", requireAdmin, async (req, res, next) => {
         url: "/platform",
         tag: `approved-${id}`,
       });
+    }
+    const wasActiveForExams = current.status === "approved" && current.paymentStatus === "paid";
+    const isNowActiveForExams = Boolean(student && student.status === "approved" && student.paymentStatus === "paid");
+    if (isNowActiveForExams && !wasActiveForExams && student) {
+      await notifyActivatedStudentsOfPublishedExams([student]);
     }
     if (req.body.enrolledCourseIds !== undefined || req.body.enrolledCategories !== undefined) {
       await db.insert(studentNotificationsTable).values({

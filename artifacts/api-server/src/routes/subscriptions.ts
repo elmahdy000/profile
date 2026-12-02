@@ -9,6 +9,7 @@ import {
 } from "@workspace/db";
 import { requireAdmin } from "../middleware/auth";
 import { logAudit } from "./learning";
+import { notifyActivatedStudentsOfPublishedExams } from "./learning/shared";
 
 const router: IRouter = Router();
 
@@ -143,8 +144,17 @@ router.post("/admin/subscriptions/:id/mark-paid", requireAdmin, async (req, res,
       subscription.amountDue
     );
 
+    const [previousStudent] = await db
+      .select()
+      .from(studentsTable)
+      .where(eq(studentsTable.id, subscription.studentId))
+      .limit(1);
+    const wasAlreadyActive = Boolean(
+      previousStudent && previousStudent.status === "approved" && previousStudent.paymentStatus === "paid",
+    );
+
     // Update student's current subscription reference
-    await db
+    const [updatedStudent] = await db
       .update(studentsTable)
       .set({
         paymentStatus: "paid",
@@ -152,7 +162,8 @@ router.post("/admin/subscriptions/:id/mark-paid", requireAdmin, async (req, res,
         subscriptionStartDate: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(studentsTable.id, subscription.studentId));
+      .where(eq(studentsTable.id, subscription.studentId))
+      .returning();
 
     // Notify student
     await db.insert(studentNotificationsTable).values({
@@ -161,6 +172,10 @@ router.post("/admin/subscriptions/:id/mark-paid", requireAdmin, async (req, res,
       title: "تم تأكيد دفع الاشتراك الشهري",
       message: `تم تأكيد دفع اشتراك الشهر بنجاح (${subscription.amountDue} جنيه). الاشتراك القادم يبدأ من ${nextStartDate.toLocaleDateString("ar-EG")}.`,
     });
+
+    if (updatedStudent && updatedStudent.status === "approved" && !wasAlreadyActive) {
+      await notifyActivatedStudentsOfPublishedExams([updatedStudent]);
+    }
 
     await logAudit(
       req,

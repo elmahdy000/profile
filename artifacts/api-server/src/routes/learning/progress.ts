@@ -14,6 +14,7 @@ import { requireAdmin } from "../../middleware/auth";
 import { requireStudent } from "../../middleware/student-auth";
 import { sendPushToStudent } from "../../services/push-notifications";
 import { logAudit } from "../../lib/audit";
+import { notifyActivatedStudentsOfPublishedExams } from "./shared";
 
 const router: IRouter = Router();
 
@@ -447,15 +448,26 @@ router.post(
         })
         .returning();
 
+      const [previousStudent] = await db
+        .select()
+        .from(studentsTable)
+        .where(eq(studentsTable.id, subscription.studentId))
+        .limit(1);
+      const wasAlreadyActive = Boolean(
+        previousStudent && previousStudent.status === "approved" && previousStudent.paymentStatus === "paid",
+      );
+
       // Update student's current subscription reference
-      await db
+      const [updatedStudent] = await db
         .update(studentsTable)
         .set({
           currentSubscriptionId: newSubscription.id,
+          paymentStatus: "paid",
           subscriptionStatus: "active",
           updatedAt: new Date(),
         })
-        .where(eq(studentsTable.id, subscription.studentId));
+        .where(eq(studentsTable.id, subscription.studentId))
+        .returning();
 
       // Send notification
       const daysUntilExpiry = Math.ceil((nextEndDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
@@ -465,6 +477,10 @@ router.post(
         message: `تم تأكيد دفع اشتراك الشهر بنجاح. اشتراكك الحالي ينتهي بعد ${daysUntilExpiry} يوم (${nextEndDate.toLocaleDateString("ar-EG")})`,
         type: "success",
       });
+
+      if (updatedStudent && updatedStudent.status === "approved" && !wasAlreadyActive) {
+        await notifyActivatedStudentsOfPublishedExams([updatedStudent]);
+      }
 
       // Log admin action
       await logAudit(

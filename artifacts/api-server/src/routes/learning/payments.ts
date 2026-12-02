@@ -22,6 +22,7 @@ import {
   summariesDir,
   summaryImagesUpload,
   ensureAutomaticCourseAssignments,
+  notifyActivatedStudentsOfPublishedExams,
   generateAccessCode,
   confirmPendingBookingsForPhone,
 } from "./shared";
@@ -188,9 +189,14 @@ router.patch("/admin/payment-receipts/:id", requireAdmin, async (req, res, next)
           .where(eq(studentsTable.id, receipt.studentId))
           .limit(1);
 
+        let activatedStudent: typeof studentsTable.$inferSelect | null = null;
+        const wasAlreadyActive = Boolean(
+          student && student.status === "approved" && student.paymentStatus === "paid",
+        );
+
         if (student) {
           const code = student.accessCode || (await generateAccessCode());
-          await db
+          const [updatedStudentRow] = await db
             .update(studentsTable)
             .set({
               status: "approved",
@@ -201,15 +207,18 @@ router.patch("/admin/payment-receipts/:id", requireAdmin, async (req, res, next)
               subscriptionStatus: "active",
               updatedAt: new Date(),
             })
-            .where(eq(studentsTable.id, receipt.studentId));
+            .where(eq(studentsTable.id, receipt.studentId))
+            .returning();
+
+          activatedStudent = updatedStudentRow || {
+            ...student,
+            status: "approved",
+            paymentStatus: "paid",
+          };
 
           // Ensure automatic course assignments for approved student
           try {
-            await ensureAutomaticCourseAssignments({
-              ...student,
-              status: "approved",
-              paymentStatus: "paid",
-            });
+            activatedStudent = await ensureAutomaticCourseAssignments(activatedStudent);
           } catch (assignErr) {
             console.error("Warning: Failed to ensure automatic course assignments on receipt approval:", assignErr);
           }
@@ -262,6 +271,9 @@ router.patch("/admin/payment-receipts/:id", requireAdmin, async (req, res, next)
           url: "/platform",
           tag: `payment-${receipt.id}`,
         });
+        if (activatedStudent && !wasAlreadyActive) {
+          await notifyActivatedStudentsOfPublishedExams([activatedStudent]);
+        }
       }
     } else {
       if (receipt.studentId) {

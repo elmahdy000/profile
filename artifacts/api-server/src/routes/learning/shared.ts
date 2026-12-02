@@ -2,9 +2,20 @@ import fs from "fs";
 import path from "path";
 import { randomBytes } from "crypto";
 import multer from "multer";
-import { and, eq, ilike, isNull, sql } from "drizzle-orm";
-import { db, coursesTable, studentsTable, bookingsTable, studentNotificationsTable, type QuizQuestion } from "@workspace/db";
-import { canStudentAccessContent } from "../../middleware/student-auth";
+import { and, desc, eq, gte, ilike, inArray, isNull, sql } from "drizzle-orm";
+import {
+  db,
+  coursesTable,
+  studentsTable,
+  bookingsTable,
+  studentNotificationsTable,
+  quizzesTable,
+  quizAttemptsTable,
+  quizExtraAttemptsTable,
+  type QuizQuestion,
+} from "@workspace/db";
+import { canStudentAccessContent, type ApprovedStudent } from "../../middleware/student-auth";
+import { sendPushToStudent } from "../../services/push-notifications";
 
 export const privateUploadDir =
   process.env.LEARNING_FILES_DIR ||
@@ -1334,6 +1345,220 @@ export function enrichQuizQuestionsWithMeta<T extends { unit?: string; lesson?: 
     ...(q.unit ? {} : safeUnit ? { unit: safeUnit } : {}),
     ...(q.lesson ? {} : safeLesson ? { lesson: safeLesson } : {}),
   }));
+}
+
+/**
+ * Immediately notifies newly-activated students (in-app + Web Push) about any currently active
+ * published exams matching their stage/courses that they still have available attempts for.
+ * Uses batched queries to avoid N+1 overhead during bulk activations.
+ */
+export async function notifyActivatedStudentsOfPublishedExams(
+  students: ApprovedStudent[],
+): Promise<number> {
+  const activeStudents = students.filter((s) => s && s.id && s.status === "approved");
+  if (!activeStudents.length) return 0;
+
+  try {
+    await ensureQuizAvailabilityColumns();
+    const now = Date.now();
+    const recentUntimedCutoff = now - 7 * 24 * 60 * 60 * 1000;
+
+    const publishedQuizzes = await db
+      .select({
+        id: quizzesTable.id,
+        title: quizzesTable.title,
+        category: quizzesTable.category,
+        stage: quizzesTable.stage,
+        stages: quizzesTable.stages,
+        courseId: quizzesTable.courseId,
+        scope: quizzesTable.scope,
+        maxAttempts: quizzesTable.maxAttempts,
+        openHours: quizzesTable.openHours,
+        availableUntil: quizzesTable.availableUntil,
+        createdAt: quizzesTable.createdAt,
+      })
+      .from(quizzesTable)
+      .where(eq(quizzesTable.isPublished, true))
+      .orderBy(desc(quizzesTable.createdAt));
+
+    const openExams = publishedQuizzes.filter((q) => {
+      const isHomework =
+        q.scope === "homework" ||
+        (q.category || "").trim() === "واجب" ||
+        (q.title || "").toLowerCase().includes("واجب");
+      if (isHomework) return false;
+      if (q.availableUntil) {
+        return new Date(q.availableUntil).getTime() > now;
+      }
+      return q.createdAt ? new Date(q.createdAt).getTime() >= recentUntimedCutoff : false;
+    });
+
+    if (!openExams.length) return 0;
+
+    const studentIds = activeStudents.map((s) => s.id);
+    const examIds = openExams.map((q) => q.id);
+    const dedupSince = new Date(now - 6 * 60 * 60 * 1000);
+
+    const [attemptRows, extraGrantRows, recentQuizNotifs] = await Promise.all([
+      db
+        .select({
+          studentId: quizAttemptsTable.studentId,
+          quizId: quizAttemptsTable.quizId,
+        })
+        .from(quizAttemptsTable)
+        .where(
+          and(
+            inArray(quizAttemptsTable.studentId, studentIds),
+            inArray(quizAttemptsTable.quizId, examIds),
+          ),
+        ),
+      db
+        .select({
+          studentId: quizExtraAttemptsTable.studentId,
+          quizId: quizExtraAttemptsTable.quizId,
+          extraAttempts: quizExtraAttemptsTable.extraAttempts,
+        })
+        .from(quizExtraAttemptsTable)
+        .where(
+          and(
+            inArray(quizExtraAttemptsTable.studentId, studentIds),
+            inArray(quizExtraAttemptsTable.quizId, examIds),
+          ),
+        ),
+      db
+        .select({
+          studentId: studentNotificationsTable.studentId,
+          message: studentNotificationsTable.message,
+        })
+        .from(studentNotificationsTable)
+        .where(
+          and(
+            inArray(studentNotificationsTable.studentId, studentIds),
+            eq(studentNotificationsTable.type, "quiz"),
+            gte(studentNotificationsTable.createdAt, dedupSince),
+          ),
+        ),
+    ]);
+
+    const attemptsCountMap = new Map<string, number>();
+    for (const row of attemptRows) {
+      const key = `${row.studentId}:${row.quizId}`;
+      attemptsCountMap.set(key, (attemptsCountMap.get(key) ?? 0) + 1);
+    }
+
+    const extraGrantMap = new Map<string, number>();
+    for (const row of extraGrantRows) {
+      extraGrantMap.set(`${row.studentId}:${row.quizId}`, row.extraAttempts ?? 0);
+    }
+
+    const recentMessagesByStudent = new Map<number, string[]>();
+    for (const row of recentQuizNotifs) {
+      const list = recentMessagesByStudent.get(row.studentId) ?? [];
+      list.push(row.message || "");
+      recentMessagesByStudent.set(row.studentId, list);
+    }
+
+    const notificationsToInsert: Array<{
+      studentId: number;
+      type: string;
+      title: string;
+      message: string;
+    }> = [];
+    const pushPayloads: Array<{
+      studentId: number;
+      title: string;
+      body: string;
+      tag: string;
+    }> = [];
+
+    for (const student of activeStudents) {
+      const recentMsgs = recentMessagesByStudent.get(student.id) ?? [];
+
+      const matchingExams = openExams.filter((quiz) => {
+        if (!canStudentAccessContent(student, quiz.category, quiz.stage, quiz.stages, quiz.courseId)) {
+          return false;
+        }
+        const key = `${student.id}:${quiz.id}`;
+        const attemptsUsed = attemptsCountMap.get(key) ?? 0;
+        const extraGranted = extraGrantMap.get(key) ?? 0;
+        const unlimited = !quiz.maxAttempts || quiz.maxAttempts <= 0;
+        const effectiveMax = unlimited ? null : quiz.maxAttempts + extraGranted;
+        if (!unlimited && attemptsUsed >= (effectiveMax ?? 0)) {
+          return false;
+        }
+        if (recentMsgs.some((m) => m.includes(quiz.title))) {
+          return false;
+        }
+        return true;
+      });
+
+      if (!matchingExams.length) continue;
+
+      const latest = matchingExams[0];
+      const remainingHours = latest.availableUntil
+        ? Math.max(1, Math.round((new Date(latest.availableUntil).getTime() - now) / 3600_000))
+        : null;
+      const remainingLabel = remainingHours ? ` (متاح لمدة ${remainingHours} ساعة)` : "";
+
+      let title: string;
+      let message: string;
+      let pushBody: string;
+
+      if (matchingExams.length === 1) {
+        title = "اختبار منشور متاح لك الآن 📝";
+        message = `${latest.title} جاهز الآن داخل قسم الاختبارات${remainingLabel}.`;
+        pushBody = `${latest.title} متاح الآن للحل${remainingLabel}.`;
+      } else {
+        title = `لديك ${matchingExams.length} اختبارات منشورة متاحة الآن 📝`;
+        const others = matchingExams
+          .slice(1, 3)
+          .map((q) => q.title)
+          .join("، ");
+        const extraSuffix = matchingExams.length > 3 ? ` و${matchingExams.length - 3} آخرين` : "";
+        message = `أحدثها: ${latest.title}${remainingLabel} — ومعه أيضاً: ${others}${extraSuffix} داخل قسم الاختبارات.`;
+        pushBody = `أحدثها: ${latest.title}${remainingLabel}. افتح قسم الاختبارات الآن!`;
+      }
+
+      notificationsToInsert.push({
+        studentId: student.id,
+        type: "quiz",
+        title,
+        message,
+      });
+      pushPayloads.push({
+        studentId: student.id,
+        title,
+        body: pushBody,
+        tag: `activated-exam-${student.id}-${latest.id}`,
+      });
+    }
+
+    if (notificationsToInsert.length) {
+      // Insert in chunks of 200 to stay well within Postgres parameter limits on bulk activations
+      for (let i = 0; i < notificationsToInsert.length; i += 200) {
+        await db
+          .insert(studentNotificationsTable)
+          .values(notificationsToInsert.slice(i, i + 200));
+      }
+
+      // Send Web Push asynchronously so admin activation responses remain instant
+      void Promise.allSettled(
+        pushPayloads.map((p) =>
+          sendPushToStudent(p.studentId, {
+            title: p.title,
+            body: p.body,
+            url: "/platform",
+            tag: p.tag,
+          }),
+        ),
+      );
+    }
+
+    return notificationsToInsert.length;
+  } catch (error) {
+    console.error("Failed to notify activated students of published exams:", error);
+    return 0;
+  }
 }
 
 
