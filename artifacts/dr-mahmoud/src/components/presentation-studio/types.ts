@@ -17,8 +17,10 @@ export type SlideLayoutFamily =
   | "before_after"
   | "pros_cons"
   | "statistics"
+  | "data_dashboard"
   | "case_study"
   | "code_explanation"
+  | "algorithm_visualization"
   | "mcq_question"
   | "tf_question"
   | "essay_question"
@@ -77,6 +79,12 @@ export interface PresentationSlide {
   diagramNodes?: Array<{ id: string; label: string; sublabel?: string; group?: string; layer?: number }>;
   diagramEdges?: Array<{ from: string; to: string; label?: string }>;
   codeBlock?: { language: string; code: string; steps: string[] };
+  chartData?: {
+    type: "bar" | "line" | "pie";
+    unit?: string;
+    series: Array<{ label: string; value: number; color?: string }>;
+  };
+  algorithmSteps?: Array<{ line: number; state: string; note: string }>;
   questionData?: {
     questionId?: number;
     questionType: "mcq" | "true_false" | "essay";
@@ -112,6 +120,7 @@ export interface BrandTokens {
   backgroundPattern: "clean" | "grid" | "dots" | "gradient" | "paper";
   headerStyle: "ribbon" | "minimal" | "editorial" | "bold_bar";
   logoPlacement: "top-right" | "top-left" | "bottom-left" | "none";
+  logoDataUrl?: string;
   showPageNumbers: boolean;
   fontFamilyHint?: string;
   alignment: "right" | "left" | "center";
@@ -158,6 +167,8 @@ export interface GenerationConfig {
   includeEssay: boolean;
   maxQuestions: number;
   questionTimerSeconds: number;
+  generateImages?: boolean;
+  enableWebResearch?: boolean;
 }
 
 export interface PresentationDeckRecord {
@@ -225,8 +236,10 @@ export const LAYOUT_FAMILY_LABELS: Record<SlideLayoutFamily, string> = {
   before_after: "قبل وبعد",
   pros_cons: "مميزات وعيوب",
   statistics: "إحصائيات وأرقام",
+  data_dashboard: "لوحة رسوم بيانية",
   case_study: "مثال واقعي",
   code_explanation: "شرح كود برمجي",
+  algorithm_visualization: "تتبع خوارزمية خطوة بخطوة",
   mcq_question: "سؤال اختياري (MCQ)",
   tf_question: "سؤال صواب وخطأ",
   essay_question: "سؤال مقالي",

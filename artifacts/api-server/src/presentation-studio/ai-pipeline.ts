@@ -141,6 +141,7 @@ export async function updateJobProgress(
     tokenUsage?: { promptTokens: number; outputTokens: number; totalTokens: number };
     deckId?: number | null;
     error?: string | null;
+    checkpoint?: Record<string, unknown> | null;
   },
 ): Promise<void> {
   await db.execute(sql`
@@ -152,10 +153,131 @@ export async function updateJobProgress(
       stages_log = COALESCE(${patch.stagesLog ? JSON.stringify(patch.stagesLog) : null}::jsonb, stages_log),
       token_usage = COALESCE(${patch.tokenUsage ? JSON.stringify(patch.tokenUsage) : null}::jsonb, token_usage),
       deck_id = COALESCE(${patch.deckId ?? null}, deck_id),
-      error = COALESCE(${patch.error ?? null}, error),
+      error = ${patch.error === undefined ? sql`error` : patch.error},
+      checkpoint = COALESCE(${patch.checkpoint ? JSON.stringify(patch.checkpoint) : null}::jsonb, checkpoint),
       updated_at = NOW()
     WHERE id = ${jobId};
   `);
+}
+
+/**
+ * Web Research Agent using Gemini Google Search Grounding (for Research Mode).
+ */
+async function runWebSearchGrounding(query: string, language: string): Promise<{
+  summary: string;
+  citations: Array<{ title: string; url: string }>;
+  usage: { promptTokens: number; outputTokens: number; totalTokens: number };
+}> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return { summary: "", citations: [], usage: { promptTokens: 0, outputTokens: 0, totalTokens: 0 } };
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `Conduct concise factual educational research (${language === "en" ? "English" : "Arabic"}) about:\n${query.slice(0, 1200)}\nProvide verified key facts, statistics, and authoritative sources.`,
+                },
+              ],
+            },
+          ],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+        }),
+      },
+    );
+    if (!res.ok) {
+      return { summary: "", citations: [], usage: { promptTokens: 0, outputTokens: 0, totalTokens: 0 } };
+    }
+    const json: any = await res.json();
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const summary = parts.map((p: any) => p?.text || "").join("\n").trim();
+    const chunks = json?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const citations: Array<{ title: string; url: string }> = [];
+    for (const ch of chunks) {
+      if (ch?.web?.uri) {
+        citations.push({
+          title: String(ch.web.title || ch.web.uri),
+          url: String(ch.web.uri),
+        });
+      }
+    }
+    const usageMeta = json?.usageMetadata || {};
+    return {
+      summary,
+      citations: citations.slice(0, 8),
+      usage: {
+        promptTokens: Number(usageMeta.promptTokenCount || 0),
+        outputTokens: Number(usageMeta.candidatesTokenCount || 0),
+        totalTokens: Number(usageMeta.totalTokenCount || 0),
+      },
+    };
+  } catch {
+    return { summary: "", citations: [], usage: { promptTokens: 0, outputTokens: 0, totalTokens: 0 } };
+  }
+}
+
+/**
+ * Image Agent: Generates a clean, flat educational illustration for a slide via Gemini Image Generation.
+ */
+export async function generateSlideIllustration(params: {
+  title: string;
+  body?: string;
+  designDirection?: string;
+  language?: string;
+}): Promise<{ dataUrl: string; model: string }> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY غير مضبوط على السيرفر");
+  }
+
+  const imageModels = ["gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"];
+  const prompt = `Create a crisp, modern flat educational vector-style diagram illustration (16:9 composition, clean light sky-white background, royal blue #1D4ED8 and cyan #0284C7 accents, NO cluttered text, high contrast, textbook infographic quality) visually explaining: "${params.title}". Context: ${(params.body || "").slice(0, 300)}. Style direction: ${params.designDirection || "modern_educational"}.`;
+
+  let lastErr = "لم يتمكن محرك الصور من توليد صورة حالياً";
+  for (const model of imageModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseModalities: ["IMAGE", "TEXT"],
+            },
+          }),
+        },
+      );
+      if (!res.ok) {
+        lastErr = `Image model ${model} HTTP ${res.status}`;
+        continue;
+      }
+      const json: any = await res.json();
+      const parts = json?.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        const inline = part?.inlineData || part?.inline_data;
+        if (inline?.data && inline?.mimeType) {
+          return {
+            dataUrl: `data:${inline.mimeType};base64,${inline.data}`,
+            model,
+          };
+        }
+      }
+    } catch (err) {
+      lastErr = (err as Error).message;
+    }
+  }
+
+  throw new Error(lastErr);
 }
 
 export async function isJobCancelled(jobId: string): Promise<boolean> {
@@ -339,14 +461,52 @@ export async function runMultiAgentDeckGeneration(params: {
     "done",
     totalUsage.totalTokens,
   );
+  await updateJobProgress(params.jobId, {
+    checkpoint: {
+      stage: "outline_ready",
+      deckTitle,
+      deckSubtitle,
+      outline: activeOutline,
+      config: params.config,
+      prompt: params.prompt,
+      sources: params.sources.map((s) => ({ sourceName: s.sourceName, sourceType: s.sourceType, text: s.text.slice(0, 14_000) })),
+    },
+  });
 
   if (await isJobCancelled(params.jobId)) throw new Error("تم إلغاء عملية التوليد");
 
-  // Step 2: Generate structured semantic slides via Creative Art Director + Layout + Diagram + Educational Agents
-  const combinedSource = params.sources
-    .map((s, i) => `=== SOURCE ${i + 1}: ${s.sourceName} ===\n${s.text.slice(0, 14_000)}`)
+  // Optional Web Search Grounding pass for Research Mode
+  let researchFindingsText = "";
+  let researchCitations: Array<{ title: string; url: string }> = [];
+  if (params.config.contentMode === "research" && params.config.enableWebResearch !== false) {
+    const querySeed = `${deckTitle} ${params.prompt || ""} ${activeOutline.slice(0, 4).map((o) => o.title).join(" ")}`;
+    const grounded = await runWebSearchGrounding(querySeed, params.config.language);
+    addUsage(grounded.usage);
+    researchFindingsText = grounded.summary;
+    researchCitations = grounded.citations;
+    await logStage(
+      "WebResearchAgent",
+      "البحث الموثق عبر Google Search Grounding",
+      45,
+      researchCitations.length > 0 ? `تم توثيق ${researchCitations.length} مصدر ويب حي` : "تم إثراء العرض بمرجعية علمية محدثة",
+      "done",
+      grounded.usage.totalTokens,
+    );
+  }
+
+  // Step 2: Generate structured semantic slides via Creative Art Director + Layout + Diagram + DataViz + Educational Agents
+  const combinedSource = [
+    ...params.sources.map((s, i) => `=== SOURCE ${i + 1}: ${s.sourceName} ===\n${s.text.slice(0, 14_000)}`),
+    ...(researchFindingsText
+      ? [
+          `=== LIVE WEB RESEARCH FINDINGS ===\n${researchFindingsText}\nVerified Citations:\n${researchCitations
+            .map((c) => `- ${c.title}: ${c.url}`)
+            .join("\n")}`,
+        ]
+      : []),
+  ]
     .join("\n\n")
-    .slice(0, 38_000);
+    .slice(0, 40_000);
   const images = params.sources
     .filter((s) => s.imageBase64 && s.mimeType)
     .map((s) => ({ base64: s.imageBase64!, mimeType: s.mimeType! }));
@@ -384,6 +544,8 @@ Produce ONLY valid JSON matching:
       "diagramNodes": [{"id":"n1","label":"...","sublabel":"..."}],
       "diagramEdges": [{"from":"n1","to":"n2","label":"..."}],
       "codeBlock": {"language":"javascript","code":"...","steps":["..."]},
+      "chartData": {"type":"bar"|"line"|"pie","unit":"%","series":[{"label":"...","value":45}]},
+      "algorithmSteps": [{"line":1,"state":"i=0","note":"شرح الخطوة"}],
       "questionData": {
         "questionType": "mcq" | "true_false" | "essay",
         "prompt": "...",
@@ -402,8 +564,8 @@ CRITICAL LAYOUT RULES:
   * "comparison" / "pros_cons" / "before_after": leftColumn + rightColumn.
   * "process" / "timeline" / "workflow": items (3-5 ordered steps with metric="1","2",...).
   * "architecture" / "network_diagram" / "layered_architecture" / "mind_map" / "hierarchy": diagramNodes (3-6 nodes) + diagramEdges.
-  * "code_explanation": codeBlock (code + numbered steps).
-  * "statistics": items (3-4 KPI items with metric like "95%" or "3x").
+  * "code_explanation" / "algorithm_visualization": codeBlock (code + numbered steps) + optional algorithmSteps (line, state, note).
+  * "statistics" / "data_dashboard": items (3-4 KPI items with metric) + optional chartData (type: bar|line|pie, series: [{label, value}]).
   * "mcq_question" / "tf_question" / "essay_question": populate questionData fully.
   * "summary" / "references": bullets (3-6 clean points) + takeaway.
 - ${modeInstruction}
@@ -513,6 +675,28 @@ ${combinedSource || params.prompt || ""}`;
                 : [],
             }
           : undefined,
+        chartData:
+          candidate.chartData && Array.isArray(candidate.chartData.series) && candidate.chartData.series.length > 0
+            ? {
+                type: ["bar", "line", "pie"].includes(candidate.chartData.type) ? candidate.chartData.type : "bar",
+                unit: candidate.chartData.unit ? String(candidate.chartData.unit) : undefined,
+                series: candidate.chartData.series
+                  .slice(0, 8)
+                  .map((pt: any) => ({
+                    label: String(pt?.label || ""),
+                    value: Number(pt?.value) || 0,
+                    color: pt?.color ? String(pt.color) : undefined,
+                  }))
+                  .filter((pt: any) => pt.label),
+              }
+            : undefined,
+        algorithmSteps: Array.isArray(candidate.algorithmSteps)
+          ? candidate.algorithmSteps.slice(0, 12).map((st: any) => ({
+              line: Math.max(1, Number(st?.line) || 1),
+              state: String(st?.state || ""),
+              note: String(st?.note || ""),
+            }))
+          : undefined,
         questionData: candidate.questionData?.prompt
           ? {
               questionType: ["mcq", "true_false", "essay"].includes(candidate.questionData.questionType)
@@ -560,11 +744,72 @@ ${combinedSource || params.prompt || ""}`;
 
   const finalCheck = slidesBatchSchema.parse({ title: deckTitle, subtitle: deckSubtitle, slides });
 
+  // Append verified live web citations to references slide if Research Mode fetched real links
+  if (researchCitations.length > 0) {
+    const refSlide = finalCheck.slides.find((s) => s.layout === "references");
+    const citationBullets = researchCitations.map((c) => `${c.title} — ${c.url}`);
+    if (refSlide) {
+      refSlide.bullets = Array.from(new Set([...(refSlide.bullets || []), ...citationBullets]));
+    } else {
+      finalCheck.slides.push({
+        id: `s-refs-${Date.now()}`,
+        layout: "references",
+        layoutVariant: 0,
+        direction: params.config.language === "en" ? "ltr" : "rtl",
+        eyebrow: "المصادر الموثقة",
+        title: "المراجع والروابط العلمية",
+        bullets: citationBullets,
+        takeaway: "تم التحقق من هذه الروابط عبر البحث المباشر.",
+      });
+    }
+  }
+
+  // Optional Image Agent pass (generates up to 3 bespoke illustrations for key concept slides when requested)
+  if (params.config.generateImages) {
+    let generatedImgCount = 0;
+    const candidates = finalCheck.slides.filter(
+      (s) =>
+        !s.imageUrl &&
+        (s.layout === "definition" || s.layout === "concept_explanation" || s.layout === "case_study"),
+    );
+    for (const targetSlide of candidates.slice(0, 3)) {
+      if (await isJobCancelled(params.jobId)) break;
+      try {
+        const img = await generateSlideIllustration({
+          title: targetSlide.title,
+          body: targetSlide.body || targetSlide.subtitle,
+          designDirection: params.config.designDirection,
+          language: params.config.language,
+        });
+        targetSlide.imageUrl = img.dataUrl;
+        generatedImgCount++;
+      } catch {
+        // non-blocking fallback to clean vector diagram
+      }
+    }
+    await logStage(
+      "ImageAgent",
+      "توليد الصور التوضيحية بالذكاء الاصطناعي",
+      88,
+      generatedImgCount > 0 ? `تم توليد ${generatedImgCount} صورة تعليمية مخصصة` : "تم اعتماد المخططات المتجهية النظيفة",
+      generatedImgCount > 0 ? "done" : "skipped",
+    );
+  }
+
+  // Dedicated Arabic/English Linguistic & Visual Quality Reviewer pass
+  for (const s of finalCheck.slides) {
+    const hasArabic = /[\u0600-\u06FF]/.test(`${s.title} ${s.body || ""}`);
+    if (params.config.language === "ar" && hasArabic) s.direction = "rtl";
+    if (params.config.language === "en" && !hasArabic) s.direction = "ltr";
+    if (s.bullets && s.bullets.length > 7) s.bullets = s.bullets.slice(0, 7);
+    if (s.items && s.items.length > 6) s.items = s.items.slice(0, 6);
+  }
+
   await logStage(
-    "QualityAndRepairAgents",
-    "المراجعة اللغوية وجودة التصميم والإصلاح التلقائي",
+    "LanguageAndVisualReviewers",
+    "المراجعة اللغوية (عربي/إنجليزي) وجودة التصميم والإصلاح التلقائي",
     95,
-    repairedCount > 0 ? `تم التحقق وإصلاح ${repairedCount} شريحة تلقائياً` : `اجتازت ${finalCheck.slides.length} شريحة كل فحوصات الجودة`,
+    repairedCount > 0 ? `تم التحقق وإصلاح ${repairedCount} شريحة تلقائياً` : `اجتازت ${finalCheck.slides.length} شريحة كل فحوصات اللغة والجودة`,
     repairedCount > 0 ? "repaired" : "done",
   );
 

@@ -300,13 +300,34 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
     }
   };
 
+  const handleUploadBrandLogo = (file: File | null) => {
+    if (!file || !editingKit) return;
+    if (file.size > 400 * 1024) {
+      setErrorMsg("حجم الشعار يجب أن يكون أقل من 400KB (PNG/WEBP/SVG)");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      setEditingKit((prev) =>
+        prev ? { ...prev, tokens: { ...prev.tokens, logoDataUrl: dataUrl } } : null,
+      );
+    };
+    reader.readAsDataURL(file);
+  };
+
   const buildPayload = () => {
+    // Allow combining Platform Curriculum / Quiz WITH external uploaded files & prompt simultaneously!
     const curriculum =
-      sourceTab === "curriculum" && selectedStage
-        ? { stage: selectedStage, unit: selectedUnit || undefined, lessons: selectedLessons }
-        : sourceTab === "quiz" && selectedQuizId
-          ? { quizId: selectedQuizId }
-          : undefined;
+      selectedQuizId && sourceTab === "quiz"
+        ? { quizId: selectedQuizId }
+        : selectedLessons.length > 0 && selectedStage
+          ? { stage: selectedStage, unit: selectedUnit || undefined, lessons: selectedLessons }
+          : sourceTab === "curriculum" && selectedStage
+            ? { stage: selectedStage, unit: selectedUnit || undefined, lessons: selectedLessons }
+            : selectedQuizId
+              ? { quizId: selectedQuizId }
+              : undefined;
 
     return {
       config,
@@ -317,10 +338,61 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
   };
 
   const hasValidSource =
+    selectedLessons.length > 0 ||
     (sourceTab === "curriculum" && Boolean(selectedStage)) ||
-    (sourceTab === "quiz" && Boolean(selectedQuizId)) ||
+    Boolean(selectedQuizId) ||
     extractedSources.length > 0 ||
     prompt.trim().length >= 5;
+
+  const startPollingJob = (jobId: string) => {
+    if (pollRef.current) window.clearInterval(pollRef.current);
+    pollRef.current = window.setInterval(async () => {
+      try {
+        const jRes = await fetch(`/api/admin/presentation-studio/jobs/${jobId}`, { credentials: "include" });
+        if (!jRes.ok) return;
+        const jData = await jRes.json();
+        const job: JobStatus = jData.job;
+        setActiveJob(job);
+
+        if (job.status === "completed" && job.deck_id) {
+          if (pollRef.current) window.clearInterval(pollRef.current);
+          const dRes = await fetch(`/api/admin/presentation-studio/decks/${job.deck_id}`, { credentials: "include" });
+          if (dRes.ok) {
+            const dData = await dRes.json();
+            setGenerating(false);
+            onDeckReady(dData.deck);
+          }
+        } else if (job.status === "failed" || job.status === "cancelled") {
+          if (pollRef.current) window.clearInterval(pollRef.current);
+          setGenerating(false);
+          if (job.error) setErrorMsg(job.error);
+        }
+      } catch {
+        // retry next tick
+      }
+    }, 1300);
+  };
+
+  const handleResumeJob = async () => {
+    if (!activeJob) return;
+    setErrorMsg(null);
+    setGenerating(true);
+    try {
+      const res = await fetch(`/api/admin/presentation-studio/jobs/${activeJob.id}/resume`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر استئناف المهمة");
+      setActiveJob((prev) =>
+        prev ? { ...prev, status: "running", current_stage: "جاري استئناف التوليد من آخر نقطة حفظ..." } : null,
+      );
+      startPollingJob(activeJob.id);
+    } catch (err) {
+      setGenerating(false);
+      setErrorMsg((err as Error).message);
+    }
+  };
 
   const handleBuildOutline = async () => {
     setErrorMsg(null);
@@ -378,33 +450,7 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
         progress: 10,
         stages_log: [],
       });
-
-      if (pollRef.current) window.clearInterval(pollRef.current);
-      pollRef.current = window.setInterval(async () => {
-        try {
-          const jRes = await fetch(`/api/admin/presentation-studio/jobs/${jobId}`, { credentials: "include" });
-          if (!jRes.ok) return;
-          const jData = await jRes.json();
-          const job: JobStatus = jData.job;
-          setActiveJob(job);
-
-          if (job.status === "completed" && job.deck_id) {
-            if (pollRef.current) window.clearInterval(pollRef.current);
-            const dRes = await fetch(`/api/admin/presentation-studio/decks/${job.deck_id}`, { credentials: "include" });
-            if (dRes.ok) {
-              const dData = await dRes.json();
-              setGenerating(false);
-              onDeckReady(dData.deck);
-            }
-          } else if (job.status === "failed" || job.status === "cancelled") {
-            if (pollRef.current) window.clearInterval(pollRef.current);
-            setGenerating(false);
-            if (job.error) setErrorMsg(job.error);
-          }
-        } catch {
-          // retry next tick
-        }
-      }, 1300);
+      startPollingJob(jobId);
     } catch (err) {
       setGenerating(false);
       setErrorMsg((err as Error).message);
@@ -488,14 +534,25 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {errorMsg && (
-          <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-sm font-bold flex items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-sm font-bold flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
               <span>{errorMsg}</span>
             </div>
-            <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-300 hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {activeJob && (activeJob.status === "failed" || activeJob.status === "cancelled") && (
+                <button
+                  type="button"
+                  onClick={() => void handleResumeJob()}
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold"
+                >
+                  استئناف من آخر نقطة حفظ
+                </button>
+              )}
+              <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-300 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -847,8 +904,31 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
               </div>
             )}
 
-            {/* Next Step Bar */}
-            <div className="flex justify-end">
+            {/* Combined Multi-Source Summary + Next Step Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#131C31] border border-slate-800">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-extrabold text-slate-400">المصادر المدمجة:</span>
+                {selectedLessons.length > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-blue-600/20 border border-blue-500/40 text-sky-300 font-bold">
+                    {selectedLessons.length} درس من المنهج
+                  </span>
+                )}
+                {selectedQuizId && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
+                    امتحان #{selectedQuizId}
+                  </span>
+                )}
+                {extractedSources.length > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">
+                    {extractedSources.length} ملف/رابط خارجي
+                  </span>
+                )}
+                {prompt.trim().length >= 5 && (
+                  <span className="px-2.5 py-1 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-300 font-bold">
+                    وصف مخصص (Prompt)
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={!hasValidSource}
@@ -965,15 +1045,100 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={150}
                     value={config.maxQuestions}
                     onChange={(e) => setConfig((c) => ({ ...c, maxQuestions: Math.max(0, Number(e.target.value) || 0) }))}
                     className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">الهدف من العرض</label>
+                  <input
+                    type="text"
+                    value={config.purpose}
+                    onChange={(e) => setConfig((c) => ({ ...c, purpose: e.target.value }))}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">الجمهور والمرحلة</label>
+                  <input
+                    type="text"
+                    value={config.audience}
+                    onChange={(e) => setConfig((c) => ({ ...c, audience: e.target.value, educationalLevel: e.target.value }))}
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">عدد الشرائح (اتركه تلقائي)</label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfig((c) => ({ ...c, slideCount: "auto" }))}
+                      className={`px-2.5 h-10 rounded-xl text-xs font-bold border ${
+                        config.slideCount === "auto"
+                          ? "bg-blue-600/20 border-blue-500 text-white"
+                          : "bg-slate-900 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      تلقائي
+                    </button>
+                    <input
+                      type="number"
+                      min={3}
+                      max={120}
+                      placeholder="يدوي"
+                      value={config.slideCount === "auto" ? "" : config.slideCount}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setConfig((c) => ({ ...c, slideCount: v >= 3 ? v : "auto" }));
+                      }}
+                      className="flex-1 min-w-0 h-10 px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">مدة العرض (دقيقة) & حركات الشرائح</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      min={5}
+                      max={180}
+                      value={config.durationMinutes}
+                      onChange={(e) => setConfig((c) => ({ ...c, durationMinutes: Math.max(5, Number(e.target.value) || 45) }))}
+                      className="w-16 h-10 px-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white font-mono"
+                      title="مدة الحصة بالدقائق"
+                    />
+                    <select
+                      value={config.animationLevel}
+                      onChange={(e) =>
+                        setConfig((c) => ({ ...c, animationLevel: e.target.value as "none" | "subtle" | "dynamic" }))
+                      }
+                      className="flex-1 min-w-0 h-10 px-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                    >
+                      <option value="none">بدون حركة</option>
+                      <option value="subtle">حركة ناعمة</option>
+                      <option value="dynamic">حركة ديناميكية</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">مؤقت السؤال التلقائي (ثانية)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={300}
+                    value={config.questionTimerSeconds}
+                    onChange={(e) =>
+                      setConfig((c) => ({ ...c, questionTimerSeconds: Math.max(0, Number(e.target.value) || 0) }))
+                    }
+                    placeholder="0 = بدون مؤقت"
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
+                  />
+                </div>
               </div>
 
-              {/* Educational Component Checkboxes */}
+              {/* Educational & AI Agent Component Checkboxes */}
               <div className="flex flex-wrap gap-2.5 pt-1">
                 {(
                   [
@@ -982,8 +1147,12 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                     { key: "includeMcq", label: "أسئلة الاختياري (MCQ)" },
                     { key: "includeTrueFalse", label: "أسئلة صح وخطأ" },
                     { key: "includeEssay", label: "الأسئلة المقالية" },
-                    { key: "includeDiagrams", label: "المخططات والخرائط الذهنية" },
+                    { key: "includeDiagrams", label: "المخططات والرسوم البيانية" },
                     { key: "includeSpeakerNotes", label: "ملاحظات المعلم" },
+                    { key: "generateImages", label: "توليد صور بالذكاء الاصطناعي (Image Agent)" },
+                    ...(config.contentMode === "research"
+                      ? [{ key: "enableWebResearch" as const, label: "بحث ويب موثق (Google Search Grounding)" }]
+                      : []),
                   ] as const
                 ).map((opt) => (
                   <label
@@ -1148,6 +1317,85 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                         />
                       </label>
                     ))}
+                  </div>
+                  {/* Extended Brand Kit Structural Tokens & Logo Upload */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+                    <select
+                      value={editingKit.tokens.borderRadius}
+                      onChange={(e) =>
+                        setEditingKit({
+                          ...editingKit,
+                          tokens: { ...editingKit.tokens, borderRadius: e.target.value as BrandTokens["borderRadius"] },
+                        })
+                      }
+                      className="h-9 px-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold text-white"
+                    >
+                      <option value="sharp">حواف حادة</option>
+                      <option value="soft">حواف ناعمة</option>
+                      <option value="rounded">حواف مستديرة</option>
+                      <option value="pill">حواف دائرية كبيرة</option>
+                    </select>
+                    <select
+                      value={editingKit.tokens.shadowStyle}
+                      onChange={(e) =>
+                        setEditingKit({
+                          ...editingKit,
+                          tokens: { ...editingKit.tokens, shadowStyle: e.target.value as BrandTokens["shadowStyle"] },
+                        })
+                      }
+                      className="h-9 px-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold text-white"
+                    >
+                      <option value="none">بدون ظل</option>
+                      <option value="subtle">ظل خفيف</option>
+                      <option value="elevated">ظل بارز</option>
+                    </select>
+                    <select
+                      value={editingKit.tokens.backgroundPattern}
+                      onChange={(e) =>
+                        setEditingKit({
+                          ...editingKit,
+                          tokens: {
+                            ...editingKit.tokens,
+                            backgroundPattern: e.target.value as BrandTokens["backgroundPattern"],
+                          },
+                        })
+                      }
+                      className="h-9 px-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold text-white"
+                    >
+                      <option value="gradient">خلفية متدرجة</option>
+                      <option value="clean">خلفية نظيفة</option>
+                      <option value="grid">شبكة هندسية</option>
+                      <option value="dots">نقاط سبورة</option>
+                      <option value="paper">ورق دفتري</option>
+                    </select>
+                    <select
+                      value={editingKit.tokens.logoPlacement}
+                      onChange={(e) =>
+                        setEditingKit({
+                          ...editingKit,
+                          tokens: {
+                            ...editingKit.tokens,
+                            logoPlacement: e.target.value as BrandTokens["logoPlacement"],
+                          },
+                        })
+                      }
+                      className="h-9 px-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-bold text-white"
+                    >
+                      <option value="top-right">الشعار: أعلى اليمين</option>
+                      <option value="top-left">الشعار: أعلى اليسار</option>
+                      <option value="bottom-left">الشعار: أسفل اليسار</option>
+                      <option value="none">إخفاء الشعار</option>
+                    </select>
+                    <label className="h-9 px-2.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-[11px] font-extrabold text-sky-300 flex items-center justify-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{editingKit.tokens.logoDataUrl ? "تغيير الشعار" : "رفع شعارك (Logo)"}</span>
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,.svg"
+                        className="hidden"
+                        onChange={(e) => handleUploadBrandLogo(e.target.files?.[0] || null)}
+                      />
+                    </label>
                   </div>
                 </div>
               )}

@@ -31,9 +31,11 @@ import {
 import {
   extractBrandKitFromReference,
   generateEditableOutlineFromSources,
+  generateSlideIllustration,
   runMultiAgentDeckGeneration,
   updateJobProgress,
 } from "../presentation-studio/ai-pipeline";
+import { generatePptxBuffer } from "../presentation-studio/pptx-exporter";
 
 const router: IRouter = Router();
 
@@ -460,6 +462,88 @@ router.post("/admin/presentation-studio/jobs/:jobId/cancel", requireAdmin, async
   }
 });
 
+// Resume an interrupted/failed AI generation job from its saved checkpoint
+router.post("/admin/presentation-studio/jobs/:jobId/resume", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const admin = getAdminIdentity(req);
+    const jobId = String(req.params.jobId || "");
+    const resDb: any = await db.execute(sql`SELECT * FROM presentation_jobs WHERE id = ${jobId} LIMIT 1;`);
+    const job = rowsOf(resDb)[0];
+    if (!job || !job.checkpoint) {
+      res.status(400).json({ error: "لا توجد نقطة استئناف محفوظة لهذه المهمة" });
+      return;
+    }
+
+    const cp = job.checkpoint as {
+      config?: unknown;
+      outline?: unknown[];
+      prompt?: string;
+      sources?: ExtractedSourceDoc[];
+    };
+    const config = generationConfigSchema.parse(cp.config || {});
+    const outline = Array.isArray(cp.outline) ? cp.outline.map((x) => outlineItemSchema.parse(x)) : undefined;
+    const sources: ExtractedSourceDoc[] = Array.isArray(cp.sources) ? cp.sources : [];
+    const prompt = typeof cp.prompt === "string" ? cp.prompt : "";
+
+    await db.execute(sql`
+      UPDATE presentation_jobs
+      SET cancelled = false, status = 'running', error = NULL, current_stage = 'جاري استئناف التوليد من آخر نقطة حفظ...', progress = 38, updated_at = NOW()
+      WHERE id = ${jobId};
+    `);
+    res.status(202).json({ success: true, jobId });
+
+    void (async () => {
+      try {
+        const result = await runMultiAgentDeckGeneration({
+          jobId,
+          sources,
+          prompt,
+          outline,
+          config,
+          brandTokens: null,
+        });
+        const inserted: any = await db.execute(sql`
+          INSERT INTO presentation_decks (
+            title, subtitle, source_mode, design_style, brand_kit_id, aspect_ratio, language,
+            config, outline, slides, source_refs, metadata, created_by
+          ) VALUES (
+            ${result.title},
+            ${result.subtitle},
+            ${config.contentMode},
+            ${config.designDirection},
+            ${config.brandKitId ?? null},
+            ${config.aspectRatio},
+            ${config.language},
+            ${JSON.stringify(config)}::jsonb,
+            ${JSON.stringify(result.outline)}::jsonb,
+            ${JSON.stringify(result.slides)}::jsonb,
+            ${JSON.stringify(sources.map((s) => s.sourceName))}::jsonb,
+            ${JSON.stringify({ tokenUsage: result.tokenUsage, stagesLog: result.stagesLog, resumed: true })}::jsonb,
+            ${admin?.username || "admin"}
+          ) RETURNING id;
+        `);
+        const deckId = rowsOf(inserted)[0]?.id;
+        await updateJobProgress(jobId, {
+          status: "completed",
+          currentStage: "تم استئناف وإتمام العرض بنجاح",
+          progress: 100,
+          deckId,
+          stagesLog: result.stagesLog,
+          tokenUsage: result.tokenUsage,
+        });
+      } catch (err) {
+        await updateJobProgress(jobId, {
+          status: "failed",
+          error: (err as Error).message || "فشل استئناف التوليد",
+        });
+      }
+    })();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // 6. Decks CRUD
 router.get("/admin/presentation-studio/decks", requireAdmin, async (_req, res, next) => {
   try {
@@ -553,7 +637,71 @@ router.delete("/admin/presentation-studio/decks/:id", requireAdmin, async (req, 
   }
 });
 
-// 7. Independent Teaching Session Annotations Storage (NEVER modifies original slides!)
+// 7. Independent Teaching Session Annotations Storage (Multiple sessions per deck, NEVER modifies original slides!)
+router.get("/admin/presentation-studio/decks/:id/sessions", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const deckId = Number(req.params.id);
+    if (!Number.isInteger(deckId) || deckId <= 0) {
+      res.status(400).json({ error: "معرف العرض غير صالح" });
+      return;
+    }
+    const resDb: any = await db.execute(sql`
+      SELECT id, deck_id, session_name, current_slide_index, updated_at,
+             annotations_by_slide
+      FROM presentation_sessions
+      WHERE deck_id = ${deckId}
+      ORDER BY updated_at DESC;
+    `);
+    const sessions = rowsOf(resDb).map((row) => ({
+      id: row.id,
+      sessionName: row.session_name,
+      currentSlideIndex: row.current_slide_index,
+      updatedAt: row.updated_at,
+      annotatedSlidesCount: Object.values(row.annotations_by_slide || {}).filter(
+        (arr: any) => Array.isArray(arr) && arr.length > 0,
+      ).length,
+    }));
+    res.json({ sessions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/admin/presentation-studio/decks/:id/session", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const deckId = Number(req.params.id);
+    const name = String(req.query.name || "الجلسة الحالية").trim().slice(0, 80);
+    const resDb: any = await db.execute(sql`
+      SELECT * FROM presentation_sessions
+      WHERE deck_id = ${deckId} AND session_name = ${name}
+      LIMIT 1;
+    `);
+    res.json({ session: rowsOf(resDb)[0] || null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/admin/presentation-studio/decks/:id/session", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const deckId = Number(req.params.id);
+    const name = String(req.query.name || "").trim();
+    if (!name) {
+      res.status(400).json({ error: "اسم الجلسة مطلوب" });
+      return;
+    }
+    await db.execute(sql`
+      DELETE FROM presentation_sessions WHERE deck_id = ${deckId} AND session_name = ${name};
+    `);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.put("/admin/presentation-studio/decks/:id/session", requireAdmin, async (req, res, next) => {
   try {
     await ensurePresentationStudioTables();
@@ -578,6 +726,102 @@ router.put("/admin/presentation-studio/decks/:id/session", requireAdmin, async (
       RETURNING *;
     `);
     res.json({ success: true, session: rowsOf(saved)[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 7.5 Native PowerPoint (.pptx) Export (Original OR Annotated with Digital Ink!)
+router.get("/admin/presentation-studio/decks/:id/export.pptx", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const deckId = Number(req.params.id);
+    if (!Number.isInteger(deckId) || deckId <= 0) {
+      res.status(400).json({ error: "معرف العرض غير صالح" });
+      return;
+    }
+    const deckRes: any = await db.execute(sql`SELECT * FROM presentation_decks WHERE id = ${deckId} LIMIT 1;`);
+    const deck = rowsOf(deckRes)[0];
+    if (!deck) {
+      res.status(404).json({ error: "العرض غير موجود" });
+      return;
+    }
+
+    let tokens = brandTokensSchema.parse({});
+    if (deck.brand_kit_id) {
+      const bkRes: any = await db.execute(sql`SELECT tokens FROM presentation_brand_kits WHERE id = ${deck.brand_kit_id} LIMIT 1;`);
+      const bk = rowsOf(bkRes)[0];
+      if (bk?.tokens) tokens = brandTokensSchema.parse(bk.tokens);
+    }
+
+    const includeAnnotations = req.query.annotated === "1" || req.query.annotated === "true";
+    const includeTeacherAnswers = req.query.teacher !== "0";
+    let annotationsBySlide: Record<string, any[]> | undefined;
+    if (includeAnnotations) {
+      const sName = String(req.query.sessionName || "الجلسة الحالية").trim();
+      const sRes: any = await db.execute(sql`
+        SELECT annotations_by_slide FROM presentation_sessions
+        WHERE deck_id = ${deckId} AND session_name = ${sName}
+        LIMIT 1;
+      `);
+      annotationsBySlide = rowsOf(sRes)[0]?.annotations_by_slide || {};
+    }
+
+    const slides: PresentationSlide[] = Array.isArray(deck.slides) ? deck.slides : [];
+    const buf = generatePptxBuffer({
+      title: deck.title,
+      slides,
+      tokens,
+      aspectRatio: deck.aspect_ratio === "4:3" ? "4:3" : "16:9",
+      annotationsBySlide,
+      includeAnnotations,
+      includeTeacherAnswers,
+    });
+
+    const safeFile = `presentation-${deckId}${includeAnnotations ? "-annotated" : ""}.pptx`;
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFile}"`);
+    res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 7.6 On-Demand AI Slide Illustration Generator (Image Agent)
+router.post("/admin/presentation-studio/decks/:id/slides/:slideId/generate-image", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const deckId = Number(req.params.id);
+    const slideId = String(req.params.slideId || "");
+    const deckRes: any = await db.execute(sql`SELECT * FROM presentation_decks WHERE id = ${deckId} LIMIT 1;`);
+    const deck = rowsOf(deckRes)[0];
+    if (!deck) {
+      res.status(404).json({ error: "العرض غير موجود" });
+      return;
+    }
+
+    const slides: PresentationSlide[] = Array.isArray(deck.slides) ? deck.slides : [];
+    const idx = slides.findIndex((s) => s.id === slideId);
+    if (idx === -1) {
+      res.status(404).json({ error: "الشريحة غير موجودة" });
+      return;
+    }
+
+    const target = slides[idx];
+    const generated = await generateSlideIllustration({
+      title: String(req.body?.customPrompt || target.title),
+      body: target.body || target.subtitle,
+      designDirection: deck.design_style,
+      language: deck.language,
+    });
+
+    const updatedSlides = slides.map((s, i) => (i === idx ? { ...s, imageUrl: generated.dataUrl } : s));
+    await db.execute(sql`
+      UPDATE presentation_decks SET slides = ${JSON.stringify(updatedSlides)}::jsonb, updated_at = NOW()
+      WHERE id = ${deckId};
+    `);
+
+    res.json({ success: true, imageUrl: generated.dataUrl, model: generated.model, slides: updatedSlides });
   } catch (err) {
     next(err);
   }

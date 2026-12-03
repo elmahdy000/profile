@@ -35,6 +35,7 @@ export interface SlideRendererProps {
   onSelectOption?: (idx: number) => void;
   teacherView?: boolean;
   compactThumbnail?: boolean;
+  animationLevel?: "none" | "subtle" | "dynamic";
   studentEssayDraft?: string;
   onStudentEssayChange?: (val: string) => void;
 }
@@ -43,6 +44,7 @@ const AR_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const EN_LETTERS = ["A", "B", "C", "D", "E", "F"];
 
 export function getSlideMaxSteps(slide: PresentationSlide): number {
+  if (slide.algorithmSteps?.length) return slide.algorithmSteps.length;
   if (slide.items?.length) return slide.items.length;
   if (slide.bullets?.length) return slide.bullets.length;
   if (slide.codeBlock?.steps?.length) return slide.codeBlock.steps.length;
@@ -102,6 +104,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   onSelectOption,
   teacherView = true,
   compactThumbnail = false,
+  animationLevel = "subtle",
   studentEssayDraft = "",
   onStudentEssayChange,
 }) => {
@@ -636,49 +639,119 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     );
   };
 
-  // ── 7. CODE EXPLANATION SLIDE (Reference Screenshot Style!) ──
+  // ── 7. CODE EXPLANATION & ALGORITHM VISUALIZATION SLIDE ──
   const renderCodeExplanation = () => {
     const code = slide.codeBlock?.code || slide.body || "// Example code";
     const lang = slide.codeBlock?.language || "javascript";
+    const codeLines = code.split("\n");
+    const algoSteps = slide.algorithmSteps || [];
+    const activeAlgoIdx = algoSteps.length > 0 ? Math.min(algoSteps.length - 1, Math.max(0, stepLimit - 1)) : -1;
+    const activeLineNumber = activeAlgoIdx >= 0 ? algoSteps[activeAlgoIdx].line : -1;
     const steps = slide.codeBlock?.steps?.length ? slide.codeBlock.steps : slide.bullets || [];
+
     return (
       <div className="flex-1 flex flex-col gap-4">
-        {renderHeader(slide.eyebrow || `شرح برمجي · ${lang}`)}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-stretch">
-          <div className="lg:col-span-7 rounded-2xl bg-[#0D1117] text-[#E6EDF3] border border-slate-700/80 overflow-hidden flex flex-col" dir="ltr">
+        {renderHeader(
+          slide.eyebrow ||
+            (slide.layout === "algorithm_visualization" ? `تتبع الخوارزمية · ${lang}` : `شرح برمجي · ${lang}`),
+        )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-stretch min-h-0">
+          <div
+            className="lg:col-span-7 rounded-2xl bg-[#0D1117] text-[#E6EDF3] border border-slate-700/80 overflow-hidden flex flex-col"
+            dir="ltr"
+          >
             <div className="px-4 py-2 bg-[#161B22] border-b border-slate-700/70 flex items-center justify-between text-xs font-mono text-slate-400">
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
               </div>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5">
                 <Code2 className="w-3.5 h-3.5" />
-                {lang}
+                <span>{lang}</span>
+                {activeLineNumber > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px]">
+                    Line {activeLineNumber}
+                  </span>
+                )}
               </span>
             </div>
-            <pre className="p-4 text-xs sm:text-sm font-mono leading-relaxed overflow-auto flex-1 text-left">
-              <code>{code}</code>
-            </pre>
+            <div className="p-3.5 text-xs sm:text-sm font-mono leading-relaxed overflow-auto flex-1 text-left space-y-0.5">
+              {codeLines.map((lineText, idx) => {
+                const lineNum = idx + 1;
+                const isHighlighted = lineNum === activeLineNumber;
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-start gap-3 px-2 py-0.5 rounded-md transition-colors ${
+                      isHighlighted ? "bg-sky-500/25 ring-1 ring-sky-400/60 text-white font-bold" : ""
+                    }`}
+                  >
+                    <span className="w-6 text-right text-slate-500 select-none shrink-0 text-[11px] pt-0.5">
+                      {lineNum}
+                    </span>
+                    <code className="whitespace-pre-wrap break-all">{lineText || " "}</code>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="lg:col-span-5 flex flex-col gap-2.5 justify-center">
-            {steps.slice(0, stepLimit).map((step, i) => (
-              <div
-                key={i}
-                className={`${radius} ${shadow} p-3.5 border flex items-start gap-3`}
-                style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
-              >
-                <span
-                  className="w-7 h-7 rounded-lg grid place-items-center text-white font-black text-xs shrink-0"
-                  style={{ backgroundColor: tokens.primaryColor }}
+          <div className="lg:col-span-5 flex flex-col gap-2.5 justify-center overflow-auto">
+            {algoSteps.length > 0 ? (
+              <>
+                <div
+                  className={`${radius} p-3.5 border-2 space-y-1.5`}
+                  style={{ backgroundColor: `${tokens.primaryColor}12`, borderColor: tokens.primaryColor }}
                 >
-                  {i + 1}
-                </span>
-                <p className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
-                  {step}
-                </p>
-              </div>
-            ))}
+                  <div className="text-[11px] font-black" style={{ color: tokens.primaryColor }}>
+                    حالة المتغيرات (الخطوة {activeAlgoIdx + 1} / {algoSteps.length})
+                  </div>
+                  <div className="font-mono text-xs sm:text-sm font-bold" dir="ltr" style={{ color: tokens.textColor }}>
+                    {algoSteps[activeAlgoIdx].state}
+                  </div>
+                  <p className="text-xs font-semibold" style={{ color: tokens.mutedTextColor }}>
+                    {algoSteps[activeAlgoIdx].note}
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  {algoSteps.slice(0, stepLimit).map((st, i) => (
+                    <div
+                      key={i}
+                      className={`${radius} px-3 py-2 border flex items-center justify-between gap-2 text-xs`}
+                      style={{
+                        backgroundColor: i === activeAlgoIdx ? `${tokens.primaryColor}18` : tokens.cardColor,
+                        borderColor: i === activeAlgoIdx ? tokens.primaryColor : hairline,
+                      }}
+                    >
+                      <span className="font-bold truncate" style={{ color: tokens.textColor }}>
+                        {i + 1}. {st.note}
+                      </span>
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 shrink-0">
+                        L{st.line}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              steps.slice(0, stepLimit).map((step, i) => (
+                <div
+                  key={i}
+                  className={`${radius} ${shadow} p-3.5 border flex items-start gap-3`}
+                  style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
+                >
+                  <span
+                    className="w-7 h-7 rounded-lg grid place-items-center text-white font-black text-xs shrink-0"
+                    style={{ backgroundColor: tokens.primaryColor }}
+                  >
+                    {i + 1}
+                  </span>
+                  <p className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
+                    {step}
+                  </p>
+                </div>
+              ))
+            )}
           </div>
         </div>
         {renderTakeawayBar()}
@@ -906,34 +979,223 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     </div>
   );
 
-  // ── 10. STATISTICS ──
-  const renderStatistics = () => (
-    <div className="flex-1 flex flex-col gap-4">
-      {renderHeader(slide.eyebrow || "إحصائيات وأرقام")}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 my-auto">
-        {(slide.items || []).slice(0, stepLimit).map((item, idx) => (
-          <div
-            key={idx}
-            className={`${radius} ${shadow} p-5 border text-center space-y-2`}
-            style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
-          >
-            <div className="text-3xl sm:text-4xl font-black font-mono" style={{ color: tokens.primaryColor }}>
-              {item.metric || `${idx + 1}`}
+  // ── 10. STATISTICS & DATA VISUALIZATION CHARTS (Bar / Line / Donut + KPIs) ──
+  const renderStatistics = () => {
+    const palette = [
+      tokens.primaryColor,
+      tokens.secondaryColor,
+      tokens.accentColor,
+      tokens.successColor,
+      "#7C3AED",
+      "#EC4899",
+    ];
+    const derivedSeries: Array<{ label: string; value: number; color?: string }> =
+      slide.chartData?.series?.length
+        ? slide.chartData.series
+        : (slide.items || [])
+            .map((it) => {
+              const num = parseFloat(String(it.metric || "").replace(/[^\d.-]/g, ""));
+              return Number.isFinite(num) ? { label: it.title, value: num } : null;
+            })
+            .filter((x): x is { label: string; value: number; color?: string } => Boolean(x));
+
+    const chartType = slide.chartData?.type || (variant === 1 ? "line" : variant === 2 ? "pie" : "bar");
+    const unit = slide.chartData?.unit || "";
+    const maxVal = Math.max(1, ...derivedSeries.map((s) => Math.abs(s.value)));
+    const totalVal = Math.max(1, derivedSeries.reduce((acc, s) => acc + Math.max(0, s.value), 0));
+
+    return (
+      <div className="flex-1 flex flex-col gap-4 min-h-0">
+        {renderHeader(
+          slide.eyebrow || (slide.layout === "data_dashboard" ? "لوحة البيانات والرسوم البيانية" : "إحصائيات وأرقام"),
+        )}
+
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center min-h-0">
+          {/* Interactive SVG Data Visualization Chart */}
+          {derivedSeries.length >= 2 && (
+            <div
+              className={`${
+                slide.items?.length ? "lg:col-span-7" : "lg:col-span-12"
+              } ${radius} ${shadow} p-4 border h-full flex flex-col justify-center`}
+              style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
+            >
+              {chartType === "bar" && (
+                <svg viewBox="0 0 520 230" className="w-full h-full max-h-[250px]">
+                  {[0.25, 0.5, 0.75, 1].map((g) => (
+                    <line
+                      key={g}
+                      x1="36"
+                      x2="500"
+                      y1={190 - g * 150}
+                      y2={190 - g * 150}
+                      stroke={hairline}
+                      strokeDasharray="4 4"
+                    />
+                  ))}
+                  {derivedSeries.slice(0, 7).map((pt, i) => {
+                    const count = Math.min(7, derivedSeries.length);
+                    const slotW = 450 / count;
+                    const barW = Math.min(48, slotW * 0.56);
+                    const barH = Math.max(6, (Math.max(0, pt.value) / maxVal) * 150);
+                    const x = 44 + i * slotW + (slotW - barW) / 2;
+                    const y = 190 - barH;
+                    const fill = pt.color || palette[i % palette.length];
+                    return (
+                      <g key={i}>
+                        <rect x={x} y={y} width={barW} height={barH} rx={8} fill={fill} opacity="0.92" />
+                        <text
+                          x={x + barW / 2}
+                          y={y - 7}
+                          textAnchor="middle"
+                          fontSize="12"
+                          fontWeight="800"
+                          fill={tokens.textColor}
+                        >
+                          {pt.value}
+                          {unit}
+                        </text>
+                        <text
+                          x={x + barW / 2}
+                          y={212}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight="700"
+                          fill={tokens.mutedTextColor}
+                        >
+                          {pt.label.slice(0, 14)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+
+              {chartType === "line" && (
+                <svg viewBox="0 0 520 230" className="w-full h-full max-h-[250px]">
+                  {[0.25, 0.5, 0.75, 1].map((g) => (
+                    <line
+                      key={g}
+                      x1="36"
+                      x2="500"
+                      y1={190 - g * 150}
+                      y2={190 - g * 150}
+                      stroke={hairline}
+                      strokeDasharray="4 4"
+                    />
+                  ))}
+                  {(() => {
+                    const pts = derivedSeries.slice(0, 8).map((pt, i, arr) => ({
+                      ...pt,
+                      x: 52 + (i * 420) / Math.max(1, arr.length - 1),
+                      y: 190 - (Math.max(0, pt.value) / maxVal) * 148,
+                    }));
+                    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+                    const areaD = `${d} L ${pts[pts.length - 1].x} 190 L ${pts[0].x} 190 Z`;
+                    return (
+                      <>
+                        <path d={areaD} fill={tokens.primaryColor} opacity="0.12" />
+                        <path d={d} fill="none" stroke={tokens.primaryColor} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+                        {pts.map((p, i) => (
+                          <g key={i}>
+                            <circle cx={p.x} cy={p.y} r="6" fill="#FFFFFF" stroke={tokens.primaryColor} strokeWidth="3" />
+                            <text x={p.x} y={p.y - 12} textAnchor="middle" fontSize="11" fontWeight="800" fill={tokens.textColor}>
+                              {p.value}
+                              {unit}
+                            </text>
+                            <text x={p.x} y={212} textAnchor="middle" fontSize="10" fontWeight="700" fill={tokens.mutedTextColor}>
+                              {p.label.slice(0, 12)}
+                            </text>
+                          </g>
+                        ))}
+                      </>
+                    );
+                  })()}
+                </svg>
+              )}
+
+              {chartType === "pie" && (
+                <div className="flex items-center justify-center gap-6 flex-wrap">
+                  <svg viewBox="0 0 200 200" className="w-44 h-44 shrink-0">
+                    {(() => {
+                      let cum = 0;
+                      const r = 68;
+                      const circ = 2 * Math.PI * r;
+                      return derivedSeries.slice(0, 6).map((pt, i) => {
+                        const frac = Math.max(0, pt.value) / totalVal;
+                        const dash = frac * circ;
+                        const offset = -cum * circ;
+                        cum += frac;
+                        return (
+                          <circle
+                            key={i}
+                            cx="100"
+                            cy="100"
+                            r={r}
+                            fill="none"
+                            stroke={pt.color || palette[i % palette.length]}
+                            strokeWidth="28"
+                            strokeDasharray={`${dash} ${circ - dash}`}
+                            strokeDashoffset={offset}
+                            transform="rotate(-90 100 100)"
+                          />
+                        );
+                      });
+                    })()}
+                    <text x="100" y="104" textAnchor="middle" fontSize="16" fontWeight="900" fill={tokens.textColor}>
+                      {totalVal}
+                      {unit}
+                    </text>
+                  </svg>
+                  <div className="space-y-1.5 text-xs">
+                    {derivedSeries.slice(0, 6).map((pt, i) => (
+                      <div key={i} className="flex items-center gap-2 font-bold" style={{ color: tokens.textColor }}>
+                        <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: pt.color || palette[i % palette.length] }} />
+                        <span>{pt.label}:</span>
+                        <span className="font-mono" style={{ color: tokens.primaryColor }}>
+                          {pt.value}
+                          {unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="font-black text-sm" style={{ color: tokens.textColor }}>
-              {item.title}
+          )}
+
+          {/* KPI Metric Cards */}
+          {(slide.items || []).length > 0 && (
+            <div
+              className={`${
+                derivedSeries.length >= 2 ? "lg:col-span-5 grid-cols-2" : "lg:col-span-12 sm:grid-cols-2 lg:grid-cols-4"
+              } grid gap-3`}
+            >
+              {(slide.items || []).slice(0, stepLimit).map((item, idx) => (
+                <div
+                  key={idx}
+                  className={`${radius} ${shadow} p-4 border text-center space-y-1.5`}
+                  style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
+                >
+                  <div className="text-2xl sm:text-3xl font-black font-mono" style={{ color: palette[idx % palette.length] }}>
+                    {item.metric || `${idx + 1}`}
+                  </div>
+                  <div className="font-black text-xs sm:text-sm" style={{ color: tokens.textColor }}>
+                    {item.title}
+                  </div>
+                  {item.body && (
+                    <p className="text-[11px] font-medium leading-relaxed" style={{ color: tokens.mutedTextColor }}>
+                      {item.body}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
-            {item.body && (
-              <p className="text-xs font-medium leading-relaxed" style={{ color: tokens.mutedTextColor }}>
-                {item.body}
-              </p>
-            )}
-          </div>
-        ))}
+          )}
+        </div>
+        {renderTakeawayBar()}
       </div>
-      {renderTakeawayBar()}
-    </div>
-  );
+    );
+  };
 
   // ── 11. SUMMARY / REFERENCES ──
   const renderSummary = () => (
@@ -985,12 +1247,30 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {renderHeader()}
         {slide.body && (
           <div
-            className={`${radius} ${shadow} p-4 border`}
+            className={`${radius} ${shadow} p-4 border flex flex-col md:flex-row items-center gap-4`}
             style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
           >
-            <p className="font-semibold leading-loose whitespace-pre-line" style={{ color: tokens.textColor, fontSize: bodySize }}>
+            <p className="flex-1 font-semibold leading-loose whitespace-pre-line" style={{ color: tokens.textColor, fontSize: bodySize }}>
               {slide.body}
             </p>
+            {slide.imageUrl && (
+              <img
+                src={slide.imageUrl}
+                alt={slide.title}
+                className="w-full md:w-56 max-h-44 object-cover rounded-xl border shrink-0"
+                style={{ borderColor: hairline }}
+              />
+            )}
+          </div>
+        )}
+        {!slide.body && slide.imageUrl && (
+          <div className="flex justify-center">
+            <img
+              src={slide.imageUrl}
+              alt={slide.title}
+              className="max-h-56 rounded-2xl border object-contain shadow-sm"
+              style={{ borderColor: hairline }}
+            />
           </div>
         )}
         {items.length > 0 && (
@@ -1076,6 +1356,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       case "concept_diagram":
         return renderDiagram();
       case "code_explanation":
+      case "algorithm_visualization":
         return renderCodeExplanation();
       case "mcq_question":
       case "tf_question":
@@ -1084,6 +1365,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       case "common_mistakes":
         return renderCommonMistakes();
       case "statistics":
+      case "data_dashboard":
         return renderStatistics();
       case "summary":
       case "references":
@@ -1098,14 +1380,36 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     }
   };
 
+  const animClass =
+    compactThumbnail || animationLevel === "none"
+      ? ""
+      : animationLevel === "dynamic"
+        ? "animate-in fade-in slide-in-from-bottom-3 duration-300"
+        : "animate-in fade-in duration-200";
+
+  const logoPosClass =
+    tokens.logoPlacement === "top-left"
+      ? "top-4 left-5"
+      : tokens.logoPlacement === "bottom-left"
+        ? "bottom-4 left-5"
+        : "top-4 right-5";
+
   return (
     <div
+      key={compactThumbnail ? undefined : slide.id}
       dir={dir}
-      className={`w-full h-full flex flex-col justify-between select-none overflow-hidden ${
+      className={`relative w-full h-full flex flex-col justify-between select-none overflow-hidden ${
         compactThumbnail ? "p-3" : "p-6 sm:p-9"
-      }`}
+      } ${animClass}`}
       style={getBackgroundStyle(tokens)}
     >
+      {!compactThumbnail && tokens.logoDataUrl && tokens.logoPlacement !== "none" && (
+        <img
+          src={tokens.logoDataUrl}
+          alt="Brand Logo"
+          className={`pointer-events-none absolute ${logoPosClass} max-h-9 max-w-[110px] object-contain opacity-90 z-10`}
+        />
+      )}
       {renderByLayout()}
     </div>
   );

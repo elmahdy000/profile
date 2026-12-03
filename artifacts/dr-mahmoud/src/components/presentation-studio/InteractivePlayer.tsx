@@ -10,12 +10,15 @@ import {
   Circle,
   Clock,
   Download,
+  Edit3,
   Eraser,
   Eye,
   EyeOff,
   FileJson,
   FileText,
+  FolderOpen,
   GraduationCap,
+  Hand,
   Highlighter,
   Layers,
   LayoutGrid,
@@ -46,6 +49,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { DESIGN_SYSTEM_PRESETS, resolveSlideTokens } from "./design-systems";
+import { SlideEditorDrawer } from "./SlideEditorDrawer";
 import { getSlideMaxSteps, SlideRenderer } from "./SlideRenderer";
 import { renderStrokeSvgElement, SmartboardInkLayer } from "./SmartboardInkLayer";
 import {
@@ -143,6 +147,19 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   // Zoom, Pan & Font Scale
   const [zoom, setZoom] = useState(100);
   const [fontScale, setFontScale] = useState(1);
+  const [panMode, setPanMode] = useState(false);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null);
+
+  // Inline Slide Editor, Question Picker, Multiple Teaching Sessions & Tablet Drawer
+  const [showSlideEditor, setShowSlideEditor] = useState(false);
+  const [showQuestionPicker, setShowQuestionPicker] = useState(false);
+  const [showTabletTools, setShowTabletTools] = useState(false);
+  const [sessionName, setSessionName] = useState<string>(initialSession?.session_name || "الجلسة الحالية");
+  const [savedSessions, setSavedSessions] = useState<Array<{ sessionName: string; annotatedSlidesCount: number }>>([]);
+  const [showSessionsMenu, setShowSessionsMenu] = useState(false);
+  const [newSessionName, setNewSessionName] = useState("");
 
   // Educational Progressive Reveal State per slide
   const [stepBySlide, setStepBySlide] = useState<Record<string, number>>({});
@@ -241,6 +258,48 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
+  // Load saved teaching sessions list for this deck
+  const refreshSessionsList = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/admin/presentation-studio/decks/${deck.id}/sessions`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setSavedSessions(data.sessions || []);
+      }
+    } catch {
+      // ignore
+    }
+  }, [deck.id]);
+
+  useEffect(() => {
+    void refreshSessionsList();
+  }, [refreshSessionsList]);
+
+  const handleSwitchSession = useCallback(
+    async (targetName: string) => {
+      const cleaned = targetName.trim();
+      if (!cleaned) return;
+      setShowSessionsMenu(false);
+      setSessionName(cleaned);
+      try {
+        const res = await fetch(
+          `/api/admin/presentation-studio/decks/${deck.id}/session?name=${encodeURIComponent(cleaned)}`,
+          { credentials: "include" },
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setAnnotationsBySlide(data.session?.annotations_by_slide || {});
+          setStrokeTimeline(data.session?.stroke_timeline || []);
+          setRedoBySlide({});
+        }
+      } catch {
+        setAnnotationsBySlide({});
+        setStrokeTimeline([]);
+      }
+    },
+    [deck.id],
+  );
+
   // Auto-save independent session annotations (debounced 1.2s)
   const saveTimerRef = useRef<number | null>(null);
   const isInitialMountRef = useRef(true);
@@ -258,13 +317,14 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
-            sessionName: "الجلسة الحالية",
+            sessionName,
             annotationsBySlide,
             strokeTimeline,
             currentSlideIndex: currentIdx,
           }),
         });
         setSessionSaveState("saved");
+        void refreshSessionsList();
       } catch {
         setSessionSaveState("idle");
       }
@@ -272,7 +332,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [annotationsBySlide, strokeTimeline, currentIdx, deck.id]);
+  }, [annotationsBySlide, strokeTimeline, currentIdx, deck.id, sessionName, refreshSessionsList]);
 
   // Persist deck metadata/slides changes (only explicit structural changes like theme, layout variant, blank slide)
   const persistDeckPatch = useCallback(
@@ -453,6 +513,82 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     setTool("pen");
     void persistDeckPatch({ slides: nextSlides });
   }, [slides, currentIdx, deck.language, persistDeckPatch]);
+
+  // Inline Slide Editor handlers
+  const handleSlideLiveEdit = useCallback(
+    (updated: PresentationSlide) => {
+      setSlides((prev) => prev.map((s, idx) => (idx === currentIdx ? updated : s)));
+    },
+    [currentIdx],
+  );
+
+  const handleSlideSave = useCallback(
+    (updated: PresentationSlide) => {
+      const nextSlides = slides.map((s, idx) => (idx === currentIdx ? updated : s));
+      setSlides(nextSlides);
+      void persistDeckPatch({ slides: nextSlides });
+      setShowSlideEditor(false);
+    },
+    [slides, currentIdx, persistDeckPatch],
+  );
+
+  const handleDuplicateSlide = useCallback(() => {
+    if (!currentSlide) return;
+    const copy: PresentationSlide = {
+      ...JSON.parse(JSON.stringify(currentSlide)),
+      id: `copy-${Date.now()}`,
+    };
+    const nextSlides = [...slides.slice(0, currentIdx + 1), copy, ...slides.slice(currentIdx + 1)];
+    setSlides(nextSlides);
+    setCurrentIdx(currentIdx + 1);
+    void persistDeckPatch({ slides: nextSlides });
+  }, [currentSlide, slides, currentIdx, persistDeckPatch]);
+
+  const handleDeleteSlide = useCallback(() => {
+    if (slides.length <= 1) return;
+    if (!window.confirm("حذف هذه الشريحة نهائياً من العرض؟")) return;
+    const nextSlides = slides.filter((_, idx) => idx !== currentIdx);
+    setSlides(nextSlides);
+    setCurrentIdx(Math.max(0, Math.min(currentIdx, nextSlides.length - 1)));
+    setShowSlideEditor(false);
+    void persistDeckPatch({ slides: nextSlides });
+  }, [slides, currentIdx, persistDeckPatch]);
+
+  const handleMoveSlide = useCallback(
+    (dir: -1 | 1) => {
+      const target = currentIdx + dir;
+      if (target < 0 || target >= slides.length) return;
+      const nextSlides = [...slides];
+      [nextSlides[currentIdx], nextSlides[target]] = [nextSlides[target], nextSlides[currentIdx]];
+      setSlides(nextSlides);
+      setCurrentIdx(target);
+      void persistDeckPatch({ slides: nextSlides });
+    },
+    [slides, currentIdx, persistDeckPatch],
+  );
+
+  const handleExportPptx = useCallback(
+    (annotated: boolean) => {
+      setShowExportMenu(false);
+      const url = `/api/admin/presentation-studio/decks/${deck.id}/export.pptx?annotated=${annotated ? "1" : "0"}&teacher=${teacherView ? "1" : "0"}&sessionName=${encodeURIComponent(sessionName)}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `presentation-${deck.id}${annotated ? "-annotated" : ""}.pptx`;
+      a.click();
+    },
+    [deck.id, teacherView, sessionName],
+  );
+
+  const questionSlides = useMemo(
+    () =>
+      slides
+        .map((s, index) => ({ slide: s, index }))
+        .filter(
+          ({ slide }) =>
+            slide.layout === "mcq_question" || slide.layout === "tf_question" || slide.layout === "essay_question",
+        ),
+    [slides],
+  );
 
   // Stroke Replay on current slide
   const handleReplayStrokes = useCallback(() => {
@@ -758,8 +894,101 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           </button>
         </div>
 
-        {/* Left (RTL End): Recording + Replay + Export + Fullscreen */}
-        <div className="flex items-center gap-2">
+        {/* Left (RTL End): Sessions + Edit Slide + Recording + Export + Tablet Tools + Fullscreen */}
+        <div className="flex items-center gap-1.5">
+          {/* Multiple Teaching Sessions Switcher */}
+          <div className="relative hidden md:block">
+            <button
+              type="button"
+              onClick={() => setShowSessionsMenu((v) => !v)}
+              className="h-9 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-bold flex items-center gap-1.5 text-slate-200 max-w-[155px]"
+              title="تبديل جلسة شرح المجموعة (يحفظ كتابات كل مجموعة بشكل مستقل)"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">{sessionName}</span>
+            </button>
+            {showSessionsMenu && (
+              <div className="absolute left-0 top-11 w-64 rounded-2xl bg-[#131C31] border border-slate-700 shadow-2xl p-3 z-50 space-y-2.5">
+                <div className="text-xs font-black text-white">جلسات الشرح المحفوظة</div>
+                <div className="space-y-1 max-h-44 overflow-y-auto">
+                  {Array.from(new Set([sessionName, ...savedSessions.map((s) => s.sessionName)])).map((name) => {
+                    const meta = savedSessions.find((s) => s.sessionName === name);
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => void handleSwitchSession(name)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-right text-xs font-bold flex items-center justify-between ${
+                          name === sessionName
+                            ? "bg-blue-600/25 text-white border border-blue-500/40"
+                            : "hover:bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        <span className="truncate">{name}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {meta ? `${meta.annotatedSlidesCount} ش` : "حالية"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="pt-2 border-t border-slate-800 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newSessionName}
+                    onChange={(e) => setNewSessionName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newSessionName.trim()) {
+                        void handleSwitchSession(newSessionName.trim());
+                        setNewSessionName("");
+                      }
+                    }}
+                    placeholder="اسم جلسة جديدة (مثلاً: مجموعة السبت)..."
+                    className="flex-1 h-8 px-2 rounded-lg bg-slate-950 border border-slate-700 text-[11px] text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (newSessionName.trim()) {
+                        void handleSwitchSession(newSessionName.trim());
+                        setNewSessionName("");
+                      }
+                    }}
+                    className="h-8 px-2.5 rounded-lg bg-blue-600 text-white text-xs font-black"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Inline Slide Editor Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowSlideEditor((v) => !v)}
+            className={`h-9 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+              showSlideEditor
+                ? "bg-blue-600 border-blue-500 text-white"
+                : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+            }`}
+            title="تعديل محتوى وتخطيط الشريحة الحالية"
+          >
+            <Edit3 className="w-3.5 h-3.5 text-sky-300" />
+            <span className="hidden lg:inline">تعديل الشريحة</span>
+          </button>
+
+          {/* Tablet / Mobile Classroom Tools Trigger */}
+          <button
+            type="button"
+            onClick={() => setShowTabletTools(true)}
+            className="xl:hidden h-9 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold flex items-center gap-1.5 text-sky-300"
+            title="أدوات المعلم والفصل"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>أدوات</span>
+          </button>
+
           {/* Stroke Recording */}
           <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80">
             <button
@@ -813,7 +1042,30 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
               <span className="hidden sm:inline">تصدير</span>
             </button>
             {showExportMenu && (
-              <div className="absolute left-0 top-11 w-60 rounded-2xl bg-[#131C31] border border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+              <div className="absolute left-0 top-11 w-64 rounded-2xl bg-[#131C31] border border-slate-700 shadow-2xl p-2 z-50 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleExportPptx(false)}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 text-right text-xs font-bold flex items-center gap-2.5 text-slate-200"
+                >
+                  <Presentation className="w-4 h-4 text-orange-400 shrink-0" />
+                  <div>
+                    <div>ملف PowerPoint أصلي (.pptx)</div>
+                    <div className="text-[10px] text-slate-400 font-normal">قابل للتعديل في PowerPoint</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportPptx(true)}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 text-right text-xs font-bold flex items-center gap-2.5 text-slate-200"
+                >
+                  <Presentation className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <div>PowerPoint مشروح بالكتابة (.pptx)</div>
+                    <div className="text-[10px] text-slate-400 font-normal">شامل رسومات القلم لجلسة {sessionName}</div>
+                  </div>
+                </button>
+                <div className="h-px bg-slate-800 my-1" />
                 <button
                   type="button"
                   onClick={() => handleExportHtml(false)}
@@ -832,7 +1084,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                 >
                   <PenTool className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div>
-                    <div>النسخة المشروحة (بالكتابة)</div>
+                    <div>النسخة المشروحة (PDF / طباعة)</div>
                     <div className="text-[10px] text-slate-400 font-normal">شاملة جميع تعليقات السبورة</div>
                   </div>
                 </button>
@@ -1081,14 +1333,52 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
               <span>عرض الشرح</span>
               <BookOpen className="w-4 h-4 text-amber-400" />
             </button>
-            <button
-              type="button"
-              onClick={handleJumpNextQuestion}
-              className="px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 hover:text-white flex items-center justify-between gap-2.5 text-xs font-bold transition"
-            >
-              <span>سؤال تفاعلي</span>
-              <Sparkles className="w-4 h-4 text-sky-400" />
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  if (questionSlides.length > 0) setShowQuestionPicker((v) => !v);
+                  else handleJumpNextQuestion();
+                }}
+                className="w-full px-3 py-2 rounded-xl hover:bg-slate-800 text-slate-200 hover:text-white flex items-center justify-between gap-2.5 text-xs font-bold transition"
+              >
+                <span>سؤال تفاعلي</span>
+                <span className="flex items-center gap-1">
+                  {questionSlides.length > 0 && (
+                    <span className="text-[10px] font-mono text-sky-300">{questionSlides.length}</span>
+                  )}
+                  <Sparkles className="w-4 h-4 text-sky-400" />
+                </span>
+              </button>
+              {showQuestionPicker && questionSlides.length > 0 && (
+                <div className="absolute right-full mr-2 top-0 w-72 max-h-80 overflow-y-auto rounded-2xl bg-[#131C31] border border-slate-700 shadow-2xl p-2.5 z-50 space-y-1.5">
+                  <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+                    <span className="text-xs font-black text-white">الانتقال السريع للأسئلة ({questionSlides.length})</span>
+                    <button type="button" onClick={() => setShowQuestionPicker(false)} className="text-slate-400 hover:text-white">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {questionSlides.map(({ slide: qs, index: qi }) => (
+                    <button
+                      key={qs.id}
+                      type="button"
+                      onClick={() => {
+                        goToSlide(qi);
+                        setShowQuestionPicker(false);
+                      }}
+                      className={`w-full p-2 rounded-xl text-right text-[11px] font-bold flex items-start justify-between gap-2 transition ${
+                        qi === currentIdx ? "bg-blue-600/25 text-white border border-blue-500/40" : "hover:bg-slate-800 text-slate-300"
+                      }`}
+                    >
+                      <span className="line-clamp-2">{qs.questionData?.prompt || qs.title}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 text-[9px] font-mono text-sky-300 shrink-0">
+                        {qs.layout === "tf_question" ? "صح/خطأ" : qs.layout === "essay_question" ? "مقالي" : "MCQ"} #{qi + 1}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={handleCycleLayoutVariant}
@@ -1100,11 +1390,58 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
             </button>
           </div>
 
-          {/* ─── SLIDE CANVAS STAGE ─── */}
-          <div className="flex-1 min-w-0 h-full flex items-center justify-center overflow-auto">
+          {/* ─── SLIDE CANVAS STAGE (Supports Multi-Touch Pinch-Zoom & Drag-to-Pan) ─── */}
+          <div
+            className={`flex-1 min-w-0 h-full flex items-center justify-center overflow-hidden ${
+              panMode ? "cursor-grab active:cursor-grabbing" : ""
+            }`}
+            onMouseDown={(e) => {
+              if (!panMode) return;
+              panDragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: panOffset.x,
+                origY: panOffset.y,
+              };
+            }}
+            onMouseMove={(e) => {
+              if (!panDragRef.current) return;
+              setPanOffset({
+                x: panDragRef.current.origX + (e.clientX - panDragRef.current.startX),
+                y: panDragRef.current.origY + (e.clientY - panDragRef.current.startY),
+              });
+            }}
+            onMouseUp={() => {
+              panDragRef.current = null;
+            }}
+            onMouseLeave={() => {
+              panDragRef.current = null;
+            }}
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchRef.current = { dist: Math.hypot(dx, dy), startZoom: zoom };
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches.length === 2 && pinchRef.current) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const ratio = Math.hypot(dx, dy) / Math.max(10, pinchRef.current.dist);
+                setZoom(Math.round(Math.max(60, Math.min(200, pinchRef.current.startZoom * ratio))));
+              }
+            }}
+            onTouchEnd={() => {
+              pinchRef.current = null;
+            }}
+          >
             <div
-              className={`relative w-full max-w-[1060px] ${aspectStyle} rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] ring-1 ring-white/15 overflow-hidden transition-transform duration-150 bg-white`}
-              style={{ transform: `scale(${zoom / 100})`, transformOrigin: "center center" }}
+              className={`relative w-full max-w-[1060px] ${aspectStyle} rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] ring-1 ring-white/15 overflow-hidden transition-transform duration-100 bg-white`}
+              style={{
+                transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom / 100})`,
+                transformOrigin: "center center",
+              }}
             >
               {/* Underlying Slide OR Dedicated Whiteboard */}
               {whiteboardMode ? (
@@ -1139,6 +1476,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                       setSelectedOptionBySlide((prev) => ({ ...prev, [currentSlide.id]: optIdx }))
                     }
                     teacherView={teacherView}
+                    animationLevel={deck.config?.animationLevel || "subtle"}
                     studentEssayDraft={essayDraftBySlide[currentSlide.id] || ""}
                     onStudentEssayChange={(val) =>
                       setEssayDraftBySlide((prev) => ({ ...prev, [currentSlide.id]: val }))
@@ -1673,6 +2011,17 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           <div className="flex items-center gap-1 rounded-lg bg-slate-900 border border-slate-800 px-1.5 py-0.5">
             <button
               type="button"
+              onClick={() => {
+                setPanMode((v) => !v);
+                if (!panMode) setTool("cursor");
+              }}
+              className={`p-1 rounded transition ${panMode ? "bg-blue-600 text-white" : "text-slate-300 hover:text-white"}`}
+              title="تحريك وسحب الشريحة (Pan)"
+            >
+              <Hand className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => setZoom((z) => Math.max(60, z - 10))}
               className="p-1 text-slate-300 hover:text-white"
               title="تصغير العرض"
@@ -1681,14 +2030,18 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setZoom(100)}
+              onClick={() => {
+                setZoom(100);
+                setPanOffset({ x: 0, y: 0 });
+              }}
               className="px-1 text-[11px] font-mono font-bold text-slate-200"
+              title="إعادة التكبير والموضع 100%"
             >
               {zoom}%
             </button>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(170, z + 10))}
+              onClick={() => setZoom((z) => Math.min(200, z + 10))}
               className="p-1 text-slate-300 hover:text-white"
               title="تكبير العرض"
             >
@@ -1706,6 +2059,136 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           </button>
         </div>
       </footer>
+
+      {/* ═══════════════════ INLINE SLIDE EDITOR DRAWER ═══════════════════ */}
+      {showSlideEditor && currentSlide && (
+        <SlideEditorDrawer
+          deckId={deck.id}
+          slide={currentSlide}
+          slideIndex={currentIdx}
+          totalSlides={slides.length}
+          onChange={handleSlideLiveEdit}
+          onSaveAndClose={handleSlideSave}
+          onDuplicate={handleDuplicateSlide}
+          onDelete={handleDeleteSlide}
+          onMove={handleMoveSlide}
+          onClose={() => setShowSlideEditor(false)}
+        />
+      )}
+
+      {/* ═══════════════════ RESPONSIVE TABLET / IPAD TOOLS SHEET ═══════════════════ */}
+      {showTabletTools && (
+        <div className="fixed inset-0 z-50 xl:hidden bg-slate-950/75 backdrop-blur-sm flex justify-end">
+          <div className="w-full max-w-xs h-full bg-[#0F172A] border-r border-slate-700 p-4 overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <span className="text-sm font-black text-white">أدوات المعلم والفصل</span>
+              <button type="button" onClick={() => setShowTabletTools(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTeacherView(true)}
+                className={`py-2 rounded-xl text-xs font-extrabold ${teacherView ? "bg-blue-600 text-white" : "bg-slate-800 text-slate-300"}`}
+              >
+                وضع المعلم
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeacherView(false)}
+                className={`py-2 rounded-xl text-xs font-extrabold ${!teacherView ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"}`}
+              >
+                وضع الطالب
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={handleStepReveal} className="p-2.5 rounded-xl bg-slate-800 text-xs font-bold text-sky-300">
+                إظهار تدريجي ({currentSteps}/{maxSteps})
+              </button>
+              <button type="button" onClick={handleRevealAnswer} className="p-2.5 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs font-bold text-emerald-300">
+                إظهار الإجابة
+              </button>
+              <button type="button" onClick={handleHideAnswer} className="p-2.5 rounded-xl bg-slate-800 text-xs font-bold text-slate-300">
+                إخفاء الإجابة
+              </button>
+              <button type="button" onClick={handleToggleExplanation} className="p-2.5 rounded-xl bg-amber-500/20 text-xs font-bold text-amber-300">
+                عرض الشرح
+              </button>
+              <button type="button" onClick={handleCycleLayoutVariant} className="p-2.5 rounded-xl bg-slate-800 text-xs font-bold text-indigo-300">
+                تبديل العرض
+              </button>
+              <button type="button" onClick={handleAddBlankSlide} className="p-2.5 rounded-xl bg-slate-800 text-xs font-bold text-white">
+                + شريحة فارغة
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-[#152038] border border-slate-700 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold">المؤقت</span>
+                <span className="font-mono text-lg font-black">{formatClock(timerRemainingSec)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTimerRunning((r) => !r)}
+                  className="flex-1 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold"
+                >
+                  {timerRunning ? "إيقاف مؤقت" : "تشغيل"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setTimerRemainingSec(timerPresetSec);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-bold"
+                >
+                  إعادة
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpotlightEnabled((v) => !v);
+                  setShowTabletTools(false);
+                }}
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex justify-between ${spotlightEnabled ? "bg-blue-600 text-white" : "bg-slate-800 text-slate-200"}`}
+              >
+                <span>التركيز (Spotlight)</span>
+                <span>{spotlightEnabled ? "مفعل" : "متوقف"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMagnifierEnabled((v) => !v);
+                  setShowTabletTools(false);
+                }}
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex justify-between ${magnifierEnabled ? "bg-blue-600 text-white" : "bg-slate-800 text-slate-200"}`}
+              >
+                <span>المكبر (Magnifier ×2.5)</span>
+                <span>{magnifierEnabled ? "مفعل" : "متوقف"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWhiteboardMode((v) => !v);
+                  setShowTabletTools(false);
+                }}
+                className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex justify-between ${whiteboardMode ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-200"}`}
+              >
+                <span>السبورة البيضاء</span>
+                <span>{whiteboardMode ? "مفعلة" : "متوقفة"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ═══════════════════ THUMBNAIL GRID OVERVIEW MODAL ═══════════════════ */}
       {showOverviewModal && (

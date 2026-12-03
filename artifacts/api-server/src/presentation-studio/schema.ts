@@ -21,8 +21,10 @@ export const SLIDE_LAYOUT_FAMILIES = [
   "before_after",
   "pros_cons",
   "statistics",
+  "data_dashboard",
   "case_study",
   "code_explanation",
+  "algorithm_visualization",
   "mcq_question",
   "tf_question",
   "essay_question",
@@ -125,6 +127,28 @@ export const slideDataSchema = z.object({
       steps: z.array(z.string()).default([]),
     })
     .optional(),
+  chartData: z
+    .object({
+      type: z.enum(["bar", "line", "pie"]).default("bar"),
+      unit: z.string().optional(),
+      series: z.array(
+        z.object({
+          label: z.string(),
+          value: z.number(),
+          color: z.string().optional(),
+        }),
+      ),
+    })
+    .optional(),
+  algorithmSteps: z
+    .array(
+      z.object({
+        line: z.number().int().min(1),
+        state: z.string(),
+        note: z.string(),
+      }),
+    )
+    .optional(),
   questionData: z
     .object({
       questionId: z.number().optional(),
@@ -164,6 +188,7 @@ export const brandTokensSchema = z.object({
   backgroundPattern: z.enum(["clean", "grid", "dots", "gradient", "paper"]).default("gradient"),
   headerStyle: z.enum(["ribbon", "minimal", "editorial", "bold_bar"]).default("ribbon"),
   logoPlacement: z.enum(["top-right", "top-left", "bottom-left", "none"]).default("top-right"),
+  logoDataUrl: z.string().optional(),
   showPageNumbers: z.boolean().default(true),
   fontFamilyHint: z.string().optional(),
   alignment: z.enum(["right", "left", "center"]).default("right"),
@@ -205,6 +230,8 @@ export const generationConfigSchema = z.object({
   includeEssay: z.boolean().default(true),
   maxQuestions: z.number().int().min(0).max(150).default(40),
   questionTimerSeconds: z.number().int().min(0).max(300).default(0),
+  generateImages: z.boolean().default(false),
+  enableWebResearch: z.boolean().default(true),
 });
 
 export type GenerationConfig = z.infer<typeof generationConfigSchema>;
@@ -277,9 +304,13 @@ export async function ensurePresentationStudioTables(): Promise<void> {
           deck_id INTEGER REFERENCES presentation_decks(id) ON DELETE SET NULL,
           error TEXT,
           cancelled BOOLEAN NOT NULL DEFAULT false,
+          checkpoint JSONB,
           created_at TIMESTAMP NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMP NOT NULL DEFAULT NOW()
         );
+      `);
+      await db.execute(sql`
+        ALTER TABLE presentation_jobs ADD COLUMN IF NOT EXISTS checkpoint JSONB;
       `);
     })().catch((err) => {
       ensureTablesPromise = null;
