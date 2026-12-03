@@ -49,6 +49,9 @@ interface CurriculumStage {
       mcqCount: number;
       tfCount: number;
       essayCount: number;
+      assessmentCount?: number;
+      assessmentMcqCount?: number;
+      assessmentEssayCount?: number;
     }>;
   }>;
 }
@@ -112,7 +115,12 @@ const DEFAULT_CONFIG: GenerationConfig = {
   includeMcq: true,
   includeTrueFalse: true,
   includeEssay: true,
-  maxQuestions: 25,
+  maxQuestions: 30,
+  mcqLimit: 10,
+  tfLimit: 8,
+  essayLimit: 10,
+  questionSource: "all",
+  assessmentCategory: "all",
   questionTimerSeconds: 0,
 };
 
@@ -711,6 +719,11 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                                       شرح منهجي
                                     </span>
                                   )}
+                                  {(l.assessmentCount || 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                                      {l.assessmentCount} تقييم وزاري
+                                    </span>
+                                  )}
                                   {l.mcqCount > 0 && (
                                     <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300">
                                       {l.mcqCount} اختياري
@@ -1135,6 +1148,113 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                     placeholder="0 = بدون مؤقت"
                     className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
                   />
+                </div>
+              </div>
+
+              {/* Dedicated Per-Type Question Quotas & Official Assessments Filter */}
+              <div className="p-4 rounded-2xl bg-slate-900/80 border border-blue-500/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-sky-300">
+                    توزيع أنواع الأسئلة وتقييمات الوزارة (اختياري + صح/خطأ + مقالي)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfig((c) => ({
+                        ...c,
+                        includeMcq: true,
+                        includeTrueFalse: true,
+                        includeEssay: true,
+                        mcqLimit: 60,
+                        tfLimit: 60,
+                        essayLimit: 60,
+                        maxQuestions: 180,
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-[11px] font-extrabold text-sky-200"
+                  >
+                    تضمين كل أسئلة الدرس (MCQ + صح/خطأ + مقالي)
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">مصدر الأسئلة</label>
+                    <select
+                      value={config.questionSource || "all"}
+                      onChange={(e) =>
+                        setConfig((c) => ({
+                          ...c,
+                          questionSource: e.target.value as "all" | "assessments_only" | "bank_only",
+                        }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                    >
+                      <option value="all">الكل (تقييمات الوزارة + البنك)</option>
+                      <option value="assessments_only">تقييمات الوزارة المحلولة فقط</option>
+                      <option value="bank_only">بنك أسئلة المنصة فقط</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">تصنيف التقييم الوزاري</label>
+                    <select
+                      value={config.assessmentCategory || "all"}
+                      onChange={(e) =>
+                        setConfig((c) => ({
+                          ...c,
+                          assessmentCategory: e.target.value as "all" | "classwork" | "homework" | "weekly_assessment",
+                        }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                    >
+                      <option value="all">كل التقييمات (صفي + واجب + أسبوعي)</option>
+                      <option value="classwork">نشاط صفي (Classwork)</option>
+                      <option value="homework">واجب منزلي (Homework)</option>
+                      <option value="weekly_assessment">تقييم أسبوعي (نماذج A/B/C)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-sky-300 mb-1">عدد الاختياري (MCQ)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={150}
+                      value={config.mcqLimit ?? 10}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value) || 0);
+                        setConfig((c) => ({ ...c, mcqLimit: v, includeMcq: v > 0 }));
+                      }}
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-amber-300 mb-1">عدد صح وخطأ (T/F)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={150}
+                      value={config.tfLimit ?? 8}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value) || 0);
+                        setConfig((c) => ({ ...c, tfLimit: v, includeTrueFalse: v > 0 }));
+                      }}
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-purple-300 mb-1">عدد المقالي (Essay)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={150}
+                      value={config.essayLimit ?? 10}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value) || 0);
+                        setConfig((c) => ({ ...c, essayLimit: v, includeEssay: v > 0 }));
+                      }}
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                    />
+                  </div>
                 </div>
               </div>
 

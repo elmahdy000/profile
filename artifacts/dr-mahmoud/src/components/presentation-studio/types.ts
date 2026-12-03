@@ -166,6 +166,11 @@ export interface GenerationConfig {
   includeTrueFalse: boolean;
   includeEssay: boolean;
   maxQuestions: number;
+  mcqLimit?: number;
+  tfLimit?: number;
+  essayLimit?: number;
+  questionSource?: "all" | "assessments_only" | "bank_only";
+  assessmentCategory?: "all" | "classwork" | "homework" | "weekly_assessment";
   questionTimerSeconds: number;
   generateImages?: boolean;
   enableWebResearch?: boolean;

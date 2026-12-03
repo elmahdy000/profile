@@ -228,7 +228,12 @@ export const generationConfigSchema = z.object({
   includeMcq: z.boolean().default(true),
   includeTrueFalse: z.boolean().default(true),
   includeEssay: z.boolean().default(true),
-  maxQuestions: z.number().int().min(0).max(150).default(40),
+  maxQuestions: z.number().int().min(0).max(200).default(30),
+  mcqLimit: z.number().int().min(0).max(150).optional(),
+  tfLimit: z.number().int().min(0).max(150).optional(),
+  essayLimit: z.number().int().min(0).max(150).optional(),
+  questionSource: z.enum(["all", "assessments_only", "bank_only"]).default("all"),
+  assessmentCategory: z.enum(["all", "classwork", "homework", "weekly_assessment"]).default("all"),
   questionTimerSeconds: z.number().int().min(0).max(300).default(0),
   generateImages: z.boolean().default(false),
   enableWebResearch: z.boolean().default(true),
@@ -311,6 +316,33 @@ export async function ensurePresentationStudioTables(): Promise<void> {
       `);
       await db.execute(sql`
         ALTER TABLE presentation_jobs ADD COLUMN IF NOT EXISTS checkpoint JSONB;
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS presentation_assessment_questions (
+          id SERIAL PRIMARY KEY,
+          external_id TEXT NOT NULL UNIQUE,
+          stage TEXT NOT NULL,
+          unit TEXT NOT NULL,
+          lesson TEXT NOT NULL,
+          lesson_code TEXT NOT NULL,
+          question_number INTEGER NOT NULL DEFAULT 1,
+          question_type TEXT NOT NULL,
+          assessment_category TEXT NOT NULL DEFAULT 'classwork',
+          period INTEGER,
+          model TEXT,
+          prompt TEXT NOT NULL,
+          options JSONB,
+          correct_index INTEGER,
+          correct_answer TEXT,
+          model_answer TEXT,
+          note TEXT,
+          source_meta JSONB,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS presentation_assessment_lesson_idx
+        ON presentation_assessment_questions (stage, unit, lesson, question_type);
       `);
     })().catch((err) => {
       ensureTablesPromise = null;

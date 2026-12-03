@@ -36,6 +36,7 @@ import {
   updateJobProgress,
 } from "../presentation-studio/ai-pipeline";
 import { generatePptxBuffer } from "../presentation-studio/pptx-exporter";
+import { getAssessmentCountsByLesson } from "../presentation-studio/assessments-store";
 
 const router: IRouter = Router();
 
@@ -53,7 +54,7 @@ function rowsOf<T = any>(res: any): T[] {
 router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async (_req, res, next) => {
   try {
     await ensurePresentationStudioTables();
-    const [materials, qbRows, essayRows, quizzes] = await Promise.all([
+    const [materials, qbRows, essayRows, quizzes, assessmentCounts] = await Promise.all([
       db
         .select({
           id: lessonKholasaMaterialsTable.id,
@@ -93,6 +94,7 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
         .from(quizzesTable)
         .orderBy(desc(quizzesTable.id))
         .limit(50),
+      getAssessmentCountsByLesson(),
     ]);
 
     type LessonInfo = {
@@ -101,6 +103,9 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
       mcqCount: number;
       tfCount: number;
       essayCount: number;
+      assessmentCount: number;
+      assessmentMcqCount: number;
+      assessmentEssayCount: number;
     };
     const tree = new Map<string, Map<string, Map<string, LessonInfo>>>();
     const ensureNode = (stage: string, unit: string, lesson: string): LessonInfo => {
@@ -109,7 +114,16 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
       if (!uMap.has(unit)) uMap.set(unit, new Map());
       const lMap = uMap.get(unit)!;
       if (!lMap.has(lesson)) {
-        lMap.set(lesson, { lesson, hasExplanation: false, mcqCount: 0, tfCount: 0, essayCount: 0 });
+        lMap.set(lesson, {
+          lesson,
+          hasExplanation: false,
+          mcqCount: 0,
+          tfCount: 0,
+          essayCount: 0,
+          assessmentCount: 0,
+          assessmentMcqCount: 0,
+          assessmentEssayCount: 0,
+        });
       }
       return lMap.get(lesson)!;
     };
@@ -128,6 +142,13 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
     for (const e of essayRows) {
       if (!e.stage || !e.unit || !e.lesson) continue;
       ensureNode(e.stage, e.unit, e.lesson).essayCount++;
+    }
+    for (const a of assessmentCounts) {
+      if (!a.stage || !a.unit || !a.lesson) continue;
+      const node = ensureNode(a.stage, a.unit, a.lesson);
+      node.assessmentMcqCount += a.mcqCount;
+      node.assessmentEssayCount += a.essayCount;
+      node.assessmentCount += a.mcqCount + a.tfCount + a.essayCount;
     }
 
     const stages = Array.from(tree.entries()).map(([stage, uMap]) => ({

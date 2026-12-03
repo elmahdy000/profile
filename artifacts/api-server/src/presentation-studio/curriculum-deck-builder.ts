@@ -12,6 +12,7 @@ import type {
   PresentationSlide,
   SlideLayoutFamily,
 } from "./schema";
+import { CATEGORY_LABELS_AR, queryPresentationAssessments } from "./assessments-store";
 
 export interface CurriculumSelection {
   stage?: string;
@@ -212,7 +213,10 @@ export async function buildStrictDeckFromPlatform(
     essayConds.push(inArray(essayQuestionBankTable.lesson, selection.lessons));
   }
 
-  const [materials, qbRows, essayRows] = await Promise.all([
+  const wantAssessments = config.questionSource !== "bank_only";
+  const wantBank = config.questionSource !== "assessments_only";
+
+  const [materials, qbRows, essayRows, assessmentRows] = await Promise.all([
     config.includeExplanation || config.includeDefinitions
       ? db
           .select()
@@ -220,20 +224,28 @@ export async function buildStrictDeckFromPlatform(
           .where(kholasaConds.length ? and(...kholasaConds) : undefined)
           .orderBy(asc(lessonKholasaMaterialsTable.lessonOrder), asc(lessonKholasaMaterialsTable.id))
       : Promise.resolve([] as (typeof lessonKholasaMaterialsTable.$inferSelect)[]),
-    config.includeMcq || config.includeTrueFalse
+    wantBank && (config.includeMcq || config.includeTrueFalse)
       ? db
           .select()
           .from(questionBankTable)
           .where(qbConds.length ? and(...qbConds) : undefined)
           .orderBy(asc(questionBankTable.id))
       : Promise.resolve([] as (typeof questionBankTable.$inferSelect)[]),
-    config.includeEssay
+    wantBank && config.includeEssay
       ? db
           .select()
           .from(essayQuestionBankTable)
           .where(essayConds.length ? and(...essayConds) : undefined)
           .orderBy(asc(essayQuestionBankTable.id))
       : Promise.resolve([] as (typeof essayQuestionBankTable.$inferSelect)[]),
+    wantAssessments && (config.includeMcq || config.includeTrueFalse || config.includeEssay)
+      ? queryPresentationAssessments({
+          stage: selection.stage,
+          unit: selection.unit,
+          lessons: selection.lessons,
+          category: config.assessmentCategory || "all",
+        })
+      : Promise.resolve([]),
   ]);
 
   const deckTitle =
@@ -247,8 +259,216 @@ export async function buildStrictDeckFromPlatform(
       ? selection.unit || selection.stage || ""
       : selection.stage || "";
 
-  const mcqRows = qbRows.filter((r) => (r.question?.options?.length || 0) >= 3);
-  const tfRows = qbRows.filter((r) => (r.question?.options?.length || 0) === 2);
+  type UnifiedQ = {
+    questionId?: number;
+    questionType: "mcq" | "true_false" | "essay";
+    prompt: string;
+    options?: string[];
+    correctIndex?: number;
+    correctAnswer?: string;
+    modelAnswer?: string;
+    explanation?: string;
+    difficulty?: string;
+    points?: number;
+    concept?: string;
+    subtitle?: string;
+    badgePrefix: string;
+    sourceRef: string;
+    isOfficialAssessment: boolean;
+  };
+
+  const normPrompt = (txt: string) =>
+    txt
+      .toLowerCase()
+      .replace(/[؟?!.,:؛«»"'\(\)\s]+/g, "")
+      .trim();
+
+  const seenMcq = new Set<string>();
+  const seenTf = new Set<string>();
+  const seenEssay = new Set<string>();
+  const unifiedMcq: UnifiedQ[] = [];
+  const unifiedTf: UnifiedQ[] = [];
+  const unifiedEssay: UnifiedQ[] = [];
+
+  // Official Ministry Assessments FIRST (classwork / homework / weekly_assessment A, B, C)
+  for (const a of assessmentRows) {
+    const catLabel = CATEGORY_LABELS_AR[a.assessment_category] || "تقييم رسمي";
+    const modelTag = a.model ? ` · نموذج ${a.model}` : a.period ? ` · حصة ${a.period}` : "";
+    const pageTag =
+      a.source_meta?.assessment_page_start
+        ? ` · ص ${a.source_meta.assessment_page_start}${a.source_meta.assessment_page_end ? `–${a.source_meta.assessment_page_end}` : ""}`
+        : "";
+    const srcRef = `تقييمات الوزارة (${a.external_id})${pageTag}`;
+    const key = normPrompt(a.prompt);
+
+    if (a.question_type === "mcq") {
+      if (seenMcq.has(key)) continue;
+      seenMcq.add(key);
+      unifiedMcq.push({
+        questionId: a.id,
+        questionType: "mcq",
+        prompt: a.prompt,
+        options: Array.isArray(a.options) ? a.options : [],
+        correctIndex: a.correct_index ?? undefined,
+        correctAnswer: a.correct_answer ?? undefined,
+        explanation: a.note || (a.correct_answer ? `الإجابة الصحيحة: ${a.correct_answer}` : undefined),
+        concept: `${catLabel}${modelTag}`,
+        subtitle: a.lesson,
+        badgePrefix: `${catLabel}${modelTag}`,
+        sourceRef: srcRef,
+        isOfficialAssessment: true,
+      });
+    } else if (a.question_type === "true_false") {
+      if (seenTf.has(key)) continue;
+      seenTf.add(key);
+      unifiedTf.push({
+        questionId: a.id,
+        questionType: "true_false",
+        prompt: a.prompt,
+        options: Array.isArray(a.options) && a.options.length === 2 ? a.options : ["صواب", "خطأ"],
+        correctIndex: a.correct_index ?? undefined,
+        correctAnswer: a.correct_answer ?? undefined,
+        explanation: a.note || (a.correct_answer ? `الإجابة الصحيحة: ${a.correct_answer}` : undefined),
+        concept: `${catLabel}${modelTag}`,
+        subtitle: a.lesson,
+        badgePrefix: `${catLabel}${modelTag}`,
+        sourceRef: srcRef,
+        isOfficialAssessment: true,
+      });
+    } else if (a.question_type === "essay") {
+      if (seenEssay.has(key)) continue;
+      seenEssay.add(key);
+      unifiedEssay.push({
+        questionId: a.id,
+        questionType: "essay",
+        prompt: a.prompt,
+        modelAnswer: a.model_answer || a.correct_answer || undefined,
+        explanation: a.note || undefined,
+        concept: `${catLabel}${modelTag}`,
+        subtitle: a.lesson,
+        badgePrefix: `${catLabel}${modelTag}`,
+        sourceRef: srcRef,
+        isOfficialAssessment: true,
+      });
+    }
+  }
+
+  // Platform Question Bank (MCQ + True/False) — deduplicated seamlessly
+  for (const row of qbRows) {
+    const q = row.question;
+    if (!q?.prompt) continue;
+    const key = normPrompt(q.prompt);
+    const optLen = Array.isArray(q.options) ? q.options.length : 0;
+    if (optLen === 2) {
+      if (seenTf.has(key)) continue;
+      seenTf.add(key);
+      unifiedTf.push({
+        questionId: row.id,
+        questionType: "true_false",
+        prompt: q.prompt,
+        options: q.options || ["صواب", "خطأ"],
+        correctIndex: q.correctIndex,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+        difficulty: row.difficulty,
+        points: row.points,
+        concept: row.concept || undefined,
+        subtitle: row.lesson || row.unit || undefined,
+        badgePrefix: "صواب أم خطأ",
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        isOfficialAssessment: false,
+      });
+    } else if (optLen >= 3) {
+      if (seenMcq.has(key)) continue;
+      seenMcq.add(key);
+      unifiedMcq.push({
+        questionId: row.id,
+        questionType: "mcq",
+        prompt: q.prompt,
+        options: q.options || [],
+        correctIndex: q.correctIndex,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+        difficulty: row.difficulty,
+        points: row.points,
+        concept: row.concept || undefined,
+        subtitle: row.lesson || row.unit || undefined,
+        badgePrefix: "اختيار من متعدد",
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        isOfficialAssessment: false,
+      });
+    }
+  }
+
+  // Platform Essay Question Bank — deduplicated seamlessly
+  for (const row of essayRows) {
+    if (!row.prompt) continue;
+    const key = normPrompt(row.prompt);
+    if (seenEssay.has(key)) continue;
+    seenEssay.add(key);
+    unifiedEssay.push({
+      questionId: row.id,
+      questionType: "essay",
+      prompt: row.prompt,
+      modelAnswer: row.modelAnswer,
+      explanation: row.explanation || undefined,
+      difficulty: row.difficulty,
+      points: row.points,
+      subtitle: row.lesson || row.unit || undefined,
+      badgePrefix: "سؤال مقالي",
+      sourceRef: `بنك المقالي #${row.id}`,
+      isOfficialAssessment: false,
+    });
+  }
+
+  // Compute BALANCED per-type quotas so MCQ NEVER starves True/False or Essay!
+  const hasExplicitLimits =
+    config.mcqLimit !== undefined || config.tfLimit !== undefined || config.essayLimit !== undefined;
+  let mcqQuota = config.includeMcq ? unifiedMcq.length : 0;
+  let tfQuota = config.includeTrueFalse ? unifiedTf.length : 0;
+  let essayQuota = config.includeEssay ? unifiedEssay.length : 0;
+
+  if (hasExplicitLimits) {
+    mcqQuota = config.includeMcq ? Math.min(unifiedMcq.length, config.mcqLimit ?? 10) : 0;
+    tfQuota = config.includeTrueFalse ? Math.min(unifiedTf.length, config.tfLimit ?? 8) : 0;
+    essayQuota = config.includeEssay ? Math.min(unifiedEssay.length, config.essayLimit ?? 10) : 0;
+  } else {
+    const totalBudget = config.maxQuestions === 0 ? 180 : Math.max(3, config.maxQuestions ?? 30);
+    const activeTypes = [
+      config.includeMcq && unifiedMcq.length > 0 ? "mcq" : null,
+      config.includeTrueFalse && unifiedTf.length > 0 ? "tf" : null,
+      config.includeEssay && unifiedEssay.length > 0 ? "essay" : null,
+    ].filter(Boolean) as Array<"mcq" | "tf" | "essay">;
+
+    if (activeTypes.length > 0) {
+      const baseShare = Math.max(1, Math.floor(totalBudget / activeTypes.length));
+      mcqQuota = activeTypes.includes("mcq") ? Math.min(unifiedMcq.length, baseShare) : 0;
+      tfQuota = activeTypes.includes("tf") ? Math.min(unifiedTf.length, baseShare) : 0;
+      essayQuota = activeTypes.includes("essay") ? Math.min(unifiedEssay.length, baseShare) : 0;
+
+      // Redistribute any leftover budget fairly across types with remaining questions
+      let remaining = totalBudget - (mcqQuota + tfQuota + essayQuota);
+      while (remaining > 0) {
+        let progressed = false;
+        if (activeTypes.includes("mcq") && mcqQuota < unifiedMcq.length && remaining > 0) {
+          mcqQuota++;
+          remaining--;
+          progressed = true;
+        }
+        if (activeTypes.includes("tf") && tfQuota < unifiedTf.length && remaining > 0) {
+          tfQuota++;
+          remaining--;
+          progressed = true;
+        }
+        if (activeTypes.includes("essay") && essayQuota < unifiedEssay.length && remaining > 0) {
+          essayQuota++;
+          remaining--;
+          progressed = true;
+        }
+        if (!progressed) break;
+      }
+    }
+  }
 
   // 1. Cover Slide
   slides.push({
@@ -261,12 +481,12 @@ export async function buildStrictDeckFromPlatform(
     subtitle: deckSubtitle,
     items: [
       { title: "دروس الشرح", body: `${materials.length}`, metric: String(materials.length) },
-      { title: "اختيار من متعدد", body: `${config.includeMcq ? mcqRows.length : 0}`, metric: String(config.includeMcq ? mcqRows.length : 0) },
-      { title: "صواب وخطأ", body: `${config.includeTrueFalse ? tfRows.length : 0}`, metric: String(config.includeTrueFalse ? tfRows.length : 0) },
-      { title: "أسئلة مقالية", body: `${config.includeEssay ? essayRows.length : 0}`, metric: String(config.includeEssay ? essayRows.length : 0) },
+      { title: "اختيار من متعدد", body: `${mcqQuota} من ${unifiedMcq.length}`, metric: String(mcqQuota) },
+      { title: "صواب وخطأ", body: `${tfQuota} من ${unifiedTf.length}`, metric: String(tfQuota) },
+      { title: "أسئلة مقالية", body: `${essayQuota} من ${unifiedEssay.length}`, metric: String(essayQuota) },
     ],
-    sourceRef: `المنهج المرفوع · ${deckTitle}`,
-    speakerNotes: `عرض تفاعلي مبني 100% من محتوى المنهج المرفوع وبنك الأسئلة المعتمد لـ: ${deckTitle}.`,
+    sourceRef: `المنهج والتقييمات الرسمية · ${deckTitle}`,
+    speakerNotes: `عرض تفاعلي مبني 100% من محتوى المنهج المرفوع وتقييمات الوزارة وبنك الأسئلة المعتمد لـ: ${deckTitle}.`,
   });
 
   // 2. Explanation & Definitions Slides from lesson_kholasa_materials
@@ -459,48 +679,51 @@ export async function buildStrictDeckFromPlatform(
     }
   }
 
-  // 3. Interactive Questions from question_bank + essay_question_bank
-  const maxQ = config.maxQuestions ?? 40;
+  // 3. Interactive Questions (Balanced across ALL 3 types: Official Assessments + Question Bank + Essay Bank!)
   let addedQ = 0;
 
-  if (config.includeMcq && mcqRows.length > 0 && addedQ < maxQ) {
-    sourceRefs.add(`بنك الأسئلة (اختياري) · ${mcqRows.length} سؤال`);
-    const slice = mcqRows.slice(0, maxQ - addedQ);
+  if (mcqQuota > 0) {
+    const slice = unifiedMcq.slice(0, mcqQuota);
+    const officialCnt = slice.filter((x) => x.isOfficialAssessment).length;
+    sourceRefs.add(
+      officialCnt > 0
+        ? `تقييمات الوزارة وبنك الاختياري · ${slice.length} سؤال`
+        : `بنك الأسئلة (اختياري) · ${slice.length} سؤال`,
+    );
     slides.push({
       id: nextId("sec-mcq"),
       layout: "section_divider",
       layoutVariant: 0,
       direction: defaultDir,
-      eyebrow: "التدريبات التفاعلية",
+      eyebrow: "التدريبات التفاعلية · الجزء الأول",
       title: "أسئلة الاختيار من متعدد (MCQ)",
-      subtitle: `${slice.length} سؤال من بنك أسئلة المنهج — ناقش ثم اكشف الإجابة والشرح`,
-      sourceRef: "بنك الأسئلة المعتمد",
+      subtitle: `${slice.length} سؤال (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك الأسئلة المعتمد"}) — ناقش ثم اكشف الإجابة`,
+      sourceRef: officialCnt > 0 ? "تقييمات الوزارة وبنك الأسئلة" : "بنك الأسئلة المعتمد",
     });
     for (let i = 0; i < slice.length; i++) {
-      const row = slice[i];
-      const q = row.question;
-      rawChunks.push(`MCQ #${row.id}: ${q.prompt}`);
+      const q = slice[i];
+      rawChunks.push(`MCQ ${i + 1}: ${q.prompt}`);
       slides.push({
         id: nextId("mcq"),
         layout: "mcq_question",
         layoutVariant: 0,
         direction: detectDirection(q.prompt, defaultDir),
-        eyebrow: `اختيار من متعدد · ${i + 1} من ${slice.length}`,
+        eyebrow: `${q.badgePrefix} · ${i + 1} من ${slice.length}`,
         title: q.prompt,
-        subtitle: row.lesson || row.unit || undefined,
-        sourceRef: `بنك الأسئلة #${row.id}`,
+        subtitle: q.subtitle,
+        sourceRef: q.sourceRef,
         speakerNotes: q.explanation || q.correctAnswer || undefined,
         questionData: {
-          questionId: row.id,
+          questionId: q.questionId,
           questionType: "mcq",
           prompt: q.prompt,
           options: q.options || [],
           correctIndex: q.correctIndex,
           correctAnswer: q.correctAnswer,
           explanation: q.explanation,
-          difficulty: row.difficulty,
-          points: row.points,
-          concept: row.concept || undefined,
+          difficulty: q.difficulty,
+          points: q.points,
+          concept: q.concept,
           timerSeconds: config.questionTimerSeconds || undefined,
         },
       });
@@ -508,44 +731,43 @@ export async function buildStrictDeckFromPlatform(
     }
   }
 
-  if (config.includeTrueFalse && tfRows.length > 0 && addedQ < maxQ) {
-    sourceRefs.add(`بنك الأسئلة (صواب وخطأ) · ${tfRows.length} سؤال`);
-    const slice = tfRows.slice(0, maxQ - addedQ);
+  if (tfQuota > 0) {
+    const slice = unifiedTf.slice(0, tfQuota);
+    sourceRefs.add(`أسئلة الصواب والخطأ · ${slice.length} سؤال`);
     slides.push({
       id: nextId("sec-tf"),
       layout: "section_divider",
       layoutVariant: 0,
       direction: defaultDir,
-      eyebrow: "التدريبات التفاعلية",
-      title: "أسئلة الصواب والخطأ",
-      subtitle: `${slice.length} سؤال من بنك أسئلة المنهج`,
+      eyebrow: "التدريبات التفاعلية · الجزء الثاني",
+      title: "أسئلة الصواب والخطأ (True / False)",
+      subtitle: `${slice.length} سؤال من بنك أسئلة المنهج المعتمد`,
       sourceRef: "بنك الأسئلة المعتمد",
     });
     for (let i = 0; i < slice.length; i++) {
-      const row = slice[i];
-      const q = row.question;
-      rawChunks.push(`TF #${row.id}: ${q.prompt}`);
+      const q = slice[i];
+      rawChunks.push(`TF ${i + 1}: ${q.prompt}`);
       slides.push({
         id: nextId("tf"),
         layout: "tf_question",
         layoutVariant: 0,
         direction: detectDirection(q.prompt, defaultDir),
-        eyebrow: `صواب أم خطأ · ${i + 1} من ${slice.length}`,
+        eyebrow: `${q.badgePrefix} · ${i + 1} من ${slice.length}`,
         title: q.prompt,
-        subtitle: row.lesson || row.unit || undefined,
-        sourceRef: `بنك الأسئلة #${row.id}`,
+        subtitle: q.subtitle,
+        sourceRef: q.sourceRef,
         speakerNotes: q.explanation || q.correctAnswer || undefined,
         questionData: {
-          questionId: row.id,
+          questionId: q.questionId,
           questionType: "true_false",
           prompt: q.prompt,
           options: q.options && q.options.length === 2 ? q.options : ["صواب", "خطأ"],
           correctIndex: q.correctIndex,
           correctAnswer: q.correctAnswer,
           explanation: q.explanation,
-          difficulty: row.difficulty,
-          points: row.points,
-          concept: row.concept || undefined,
+          difficulty: q.difficulty,
+          points: q.points,
+          concept: q.concept,
           timerSeconds: config.questionTimerSeconds || undefined,
         },
       });
@@ -553,40 +775,46 @@ export async function buildStrictDeckFromPlatform(
     }
   }
 
-  if (config.includeEssay && essayRows.length > 0 && addedQ < maxQ) {
-    sourceRefs.add(`بنك المقالي · ${essayRows.length} سؤال`);
-    const slice = essayRows.slice(0, maxQ - addedQ);
+  if (essayQuota > 0) {
+    const slice = unifiedEssay.slice(0, essayQuota);
+    const officialCnt = slice.filter((x) => x.isOfficialAssessment).length;
+    sourceRefs.add(
+      officialCnt > 0
+        ? `تقييمات الوزارة وبنك المقالي · ${slice.length} سؤال`
+        : `بنك المقالي · ${slice.length} سؤال`,
+    );
     slides.push({
       id: nextId("sec-essay"),
       layout: "section_divider",
       layoutVariant: 0,
       direction: defaultDir,
-      eyebrow: "التدريبات التفاعلية",
-      title: "الأسئلة المقالية والإجابات النموذجية",
-      subtitle: `${slice.length} سؤال مقالي من بنك المقالي المعتمد`,
-      sourceRef: "بنك المقالي المعتمد",
+      eyebrow: "التدريبات التفاعلية · الجزء الثالث",
+      title: "الأسئلة المقالية والإجابات النموذجية (Essay)",
+      subtitle: `${slice.length} سؤال مقالي (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك المقالي المعتمد"})`,
+      sourceRef: officialCnt > 0 ? "تقييمات الوزارة وبنك المقالي" : "بنك المقالي المعتمد",
     });
     for (let i = 0; i < slice.length; i++) {
-      const row = slice[i];
-      rawChunks.push(`Essay #${row.id}: ${row.prompt}`);
+      const q = slice[i];
+      rawChunks.push(`Essay ${i + 1}: ${q.prompt}`);
       slides.push({
         id: nextId("essay"),
         layout: "essay_question",
         layoutVariant: 0,
-        direction: detectDirection(row.prompt, defaultDir),
-        eyebrow: `سؤال مقالي · ${i + 1} من ${slice.length}`,
-        title: row.prompt,
-        subtitle: row.lesson || row.unit || undefined,
-        sourceRef: `بنك المقالي #${row.id}`,
-        speakerNotes: row.explanation || row.modelAnswer,
+        direction: detectDirection(q.prompt, defaultDir),
+        eyebrow: `${q.badgePrefix} · ${i + 1} من ${slice.length}`,
+        title: q.prompt,
+        subtitle: q.subtitle,
+        sourceRef: q.sourceRef,
+        speakerNotes: q.explanation || q.modelAnswer,
         questionData: {
-          questionId: row.id,
+          questionId: q.questionId,
           questionType: "essay",
-          prompt: row.prompt,
-          modelAnswer: row.modelAnswer,
-          explanation: row.explanation || undefined,
-          difficulty: row.difficulty,
-          points: row.points,
+          prompt: q.prompt,
+          modelAnswer: q.modelAnswer,
+          explanation: q.explanation,
+          difficulty: q.difficulty,
+          points: q.points,
+          concept: q.concept,
           timerSeconds: config.questionTimerSeconds || undefined,
         },
       });
