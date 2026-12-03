@@ -33,6 +33,7 @@ const ScrollProgress = safeLazy(() => import("@/components/ScrollProgress").then
 const AcademyHome = safeLazy(() => import("@/components/AcademyHome").then(m => ({ default: m.AcademyHome })));
 
 const AdminDashboard = safeLazy(() => import("@/components/AdminDashboard"));
+const PresentationStudioPage = safeLazy(() => import("@/pages/PresentationStudioPage"));
 const SubAdminDashboard = safeLazy(() => import("@/components/SubAdminDashboard").then(m => ({ default: m.SubAdminDashboard })));
 const BaccalaureatePage = safeLazy(() => import("@/pages/BaccalaureatePage"));
 const UniversityPage = safeLazy(() => import("@/pages/UniversityPage"));
@@ -82,7 +83,8 @@ function App() {
     location === "/" ||
     location.startsWith("/platform") ||
     location.startsWith("/honor-board") ||
-    location.startsWith("/leaderboard");
+    location.startsWith("/leaderboard") ||
+    location.startsWith("/admin/presentation");
 
   useEffect(() => {
     sessionStorage.removeItem("chunk_reload_retry");
@@ -95,6 +97,7 @@ function App() {
           <div className="font-sans min-h-screen text-foreground bg-background overflow-x-hidden selection:bg-accent selection:text-white">
             <Suspense fallback={<PageLoader />}>
               <Switch>
+                <Route path="/admin/presentation/:id?" component={PresentationStudioPage} />
                 <Route path="/admin/:rest*" component={AdminDashboard} />
                 <Route path="/admin" component={AdminDashboard} />
                 <Route path="/subadmin/:rest*" component={SubAdminDashboard} />

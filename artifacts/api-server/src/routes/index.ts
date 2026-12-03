@@ -13,6 +13,7 @@ import parentPortalRouter from "./parent-portal";
 import subscriptionsRouter from "./subscriptions";
 import attendanceRouter from "./attendance";
 import monitorAgentRouter from "./monitor-agent";
+import presentationStudioRouter from "./presentation-studio";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(parentPortalRouter);
 router.use(subscriptionsRouter);
 router.use(attendanceRouter);
 router.use(monitorAgentRouter);
+router.use(presentationStudioRouter);
 
 export default router;

@@ -1,0 +1,631 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import {
+  db,
+  lessonKholasaMaterialsTable,
+  questionBankTable,
+  essayQuestionBankTable,
+  quizzesTable,
+} from "@workspace/db";
+import type {
+  GenerationConfig,
+  OutlineItem,
+  PresentationSlide,
+  SlideLayoutFamily,
+} from "./schema";
+
+export interface CurriculumSelection {
+  stage?: string;
+  unit?: string;
+  lessons?: string[];
+  quizId?: number;
+}
+
+function detectDirection(text: string, fallback: "rtl" | "ltr" = "rtl"): "rtl" | "ltr" {
+  const arCount = (text.match(/[\u0600-\u06FF]/g) || []).length;
+  const enCount = (text.match(/[A-Za-z]/g) || []).length;
+  if (enCount > arCount * 1.4) return "ltr";
+  if (arCount > 0) return "rtl";
+  return fallback;
+}
+
+function inferSemanticLayoutFromKeyPoint(
+  tag: string,
+  title: string,
+  desc: string,
+): SlideLayoutFamily {
+  const combined = `${tag} ${title} ${desc}`.toLowerCase();
+  if (combined.includes("مقارن") || combined.includes("vs") || combined.includes("مقابل") || combined.includes("الفرق")) {
+    return "comparison";
+  }
+  if (combined.includes("فخ") || combined.includes("خطأ") || combined.includes("أخطاء") || combined.includes("mistake") || combined.includes("انتبه")) {
+    return "common_mistakes";
+  }
+  if (combined.includes("مراحل") || combined.includes("خطوات") || combined.includes("1)") || combined.includes("2)") || combined.includes("process") || combined.includes("step")) {
+    return "process";
+  }
+  if (combined.includes("معماري") || combined.includes("خادم") || combined.includes("client") || combined.includes("server") || combined.includes("database")) {
+    return "architecture";
+  }
+  if (combined.includes("```") || combined.includes("function ") || combined.includes("const ") || combined.includes("html") || combined.includes("sql")) {
+    return "code_explanation";
+  }
+  if (combined.includes("سبب") && combined.includes("نتيج")) {
+    return "cause_effect";
+  }
+  if (combined.includes("مميزات") || combined.includes("عيوب") || combined.includes("advantages")) {
+    return "pros_cons";
+  }
+  if (combined.includes("تعريف") || combined.includes("ما هو") || combined.includes("what is")) {
+    return "definition";
+  }
+  return "concept_explanation";
+}
+
+function splitNumberedSteps(text: string): string[] {
+  const parts = text
+    .split(/(?=(?:^|\s)\d+[\)\.\-]\s)/g)
+    .map((s) => s.replace(/^\s*\d+[\)\.\-]\s*/, "").trim())
+    .filter((s) => s.length > 4);
+  return parts.length >= 2 ? parts : [];
+}
+
+/**
+ * Fetches curriculum materials + question banks + optional quiz and builds a 100% Strict-Source
+ * semantic slide deck with zero external or hallucinated additions.
+ */
+export async function buildStrictDeckFromPlatform(
+  selection: CurriculumSelection,
+  config: GenerationConfig,
+): Promise<{
+  title: string;
+  subtitle: string;
+  slides: PresentationSlide[];
+  outline: OutlineItem[];
+  sourceRefs: string[];
+  rawSourceText: string;
+}> {
+  const isLanguagesStage = Boolean(
+    selection.stage &&
+      (selection.stage.includes("لغات") || selection.stage.toLowerCase().includes("languages")),
+  );
+  const defaultDir: "rtl" | "ltr" =
+    config.language === "en" ? "ltr" : config.language === "ar" ? "rtl" : isLanguagesStage ? "ltr" : "rtl";
+
+  const slides: PresentationSlide[] = [];
+  const sourceRefs = new Set<string>();
+  const rawChunks: string[] = [];
+  let slideIdx = 1;
+  const nextId = (prefix: string) => `${prefix}-${slideIdx++}`;
+
+  // Mode A: Build directly from a Published Quiz (for post-exam review!)
+  if (selection.quizId) {
+    const [quiz] = await db
+      .select()
+      .from(quizzesTable)
+      .where(eq(quizzesTable.id, selection.quizId))
+      .limit(1);
+    if (!quiz) throw new Error("الاختبار المحدد غير موجود");
+
+    const dir = detectDirection(quiz.title, defaultDir);
+    const quizRef = `اختبار #${quiz.id}: ${quiz.title}`;
+    sourceRefs.add(quizRef);
+    rawChunks.push(`# ${quiz.title}\nالمرحلة: ${quiz.stage || ""}\nالوحدة: ${quiz.unit || ""}`);
+
+    const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
+    const mcqCount = questions.filter((q) => (q.options?.length || 0) >= 3).length;
+    const tfCount = questions.filter((q) => (q.options?.length || 0) === 2).length;
+    const essayCount = questions.filter((q) => q.questionType === "essay" || !q.options?.length).length;
+
+    slides.push({
+      id: nextId("cover"),
+      layout: "cover",
+      layoutVariant: 0,
+      direction: dir,
+      eyebrow: quiz.stage || "مراجعة اختبار",
+      title: quiz.title,
+      subtitle: [quiz.unit, quiz.lesson].filter(Boolean).join(" · ") || "مراجعة تفاعلية لأسئلة الاختبار",
+      items: [
+        { title: "إجمالي الأسئلة", body: `${questions.length}`, metric: String(questions.length) },
+        { title: "اختيار من متعدد", body: `${mcqCount}`, metric: String(mcqCount) },
+        { title: "صواب وخطأ", body: `${tfCount}`, metric: String(tfCount) },
+        { title: "مقالي", body: `${essayCount}`, metric: String(essayCount) },
+      ],
+      sourceRef: quizRef,
+      speakerNotes: `شريحة غلاف مراجعة اختبار: ${quiz.title}. ابدأ بتوضيح عدد الأسئلة للطلاب ثم انتقل سؤالاً بسؤال.`,
+    });
+
+    const filteredQs = questions
+      .filter((q) => {
+        const isEssay = q.questionType === "essay" || !q.options || q.options.length === 0;
+        const isTf = !isEssay && q.options.length === 2;
+        if (isEssay) return config.includeEssay;
+        if (isTf) return config.includeTrueFalse;
+        return config.includeMcq;
+      })
+      .slice(0, config.maxQuestions || 150);
+
+    filteredQs.forEach((q, idx) => {
+      const isEssay = q.questionType === "essay" || !q.options || q.options.length === 0;
+      const isTf = !isEssay && q.options.length === 2;
+      const qDir = detectDirection(q.prompt, dir);
+      rawChunks.push(`سؤال ${idx + 1}: ${q.prompt}`);
+      slides.push({
+        id: nextId("q"),
+        layout: isEssay ? "essay_question" : isTf ? "tf_question" : "mcq_question",
+        layoutVariant: 0,
+        direction: qDir,
+        eyebrow: `${isEssay ? "سؤال مقالي" : isTf ? "صواب أم خطأ" : "اختيار من متعدد"} · ${idx + 1} من ${filteredQs.length}`,
+        title: q.prompt,
+        subtitle: q.lesson || q.unit || undefined,
+        sourceRef: `${quizRef} · س${idx + 1}`,
+        speakerNotes: q.explanation || `الإجابة الصحيحة: ${q.correctAnswer || (q.options && q.correctIndex !== undefined ? q.options[q.correctIndex] : "")}`,
+        questionData: {
+          questionType: isEssay ? "essay" : isTf ? "true_false" : "mcq",
+          prompt: q.prompt,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          correctAnswer: q.correctAnswer,
+          modelAnswer: isEssay ? q.correctAnswer || q.explanation : undefined,
+          explanation: q.explanation,
+          timerSeconds: config.questionTimerSeconds || undefined,
+        },
+      });
+    });
+
+    const outline: OutlineItem[] = slides.map((s) => ({
+      id: s.id,
+      title: s.title.slice(0, 90),
+      layout: s.layout,
+      summary: s.eyebrow || s.subtitle || "",
+      sourceRef: s.sourceRef,
+      questionType: s.questionData?.questionType,
+    }));
+
+    return {
+      title: quiz.title,
+      subtitle: quiz.stage || "",
+      slides,
+      outline,
+      sourceRefs: Array.from(sourceRefs),
+      rawSourceText: rawChunks.join("\n"),
+    };
+  }
+
+  // Mode B: Build from Platform Curriculum (lesson_kholasa_materials + question_bank + essay_question_bank)
+  const kholasaConds = [];
+  const qbConds = [];
+  const essayConds = [];
+
+  if (selection.stage) {
+    kholasaConds.push(eq(lessonKholasaMaterialsTable.stage, selection.stage));
+    qbConds.push(eq(questionBankTable.stage, selection.stage));
+    essayConds.push(eq(essayQuestionBankTable.stage, selection.stage));
+  }
+  if (selection.unit && selection.unit !== "all") {
+    kholasaConds.push(eq(lessonKholasaMaterialsTable.unit, selection.unit));
+    qbConds.push(eq(questionBankTable.unit, selection.unit));
+    essayConds.push(eq(essayQuestionBankTable.unit, selection.unit));
+  }
+  if (selection.lessons && selection.lessons.length > 0) {
+    kholasaConds.push(inArray(lessonKholasaMaterialsTable.lesson, selection.lessons));
+    qbConds.push(inArray(questionBankTable.lesson, selection.lessons));
+    essayConds.push(inArray(essayQuestionBankTable.lesson, selection.lessons));
+  }
+
+  const [materials, qbRows, essayRows] = await Promise.all([
+    config.includeExplanation || config.includeDefinitions
+      ? db
+          .select()
+          .from(lessonKholasaMaterialsTable)
+          .where(kholasaConds.length ? and(...kholasaConds) : undefined)
+          .orderBy(asc(lessonKholasaMaterialsTable.lessonOrder), asc(lessonKholasaMaterialsTable.id))
+      : Promise.resolve([] as (typeof lessonKholasaMaterialsTable.$inferSelect)[]),
+    config.includeMcq || config.includeTrueFalse
+      ? db
+          .select()
+          .from(questionBankTable)
+          .where(qbConds.length ? and(...qbConds) : undefined)
+          .orderBy(asc(questionBankTable.id))
+      : Promise.resolve([] as (typeof questionBankTable.$inferSelect)[]),
+    config.includeEssay
+      ? db
+          .select()
+          .from(essayQuestionBankTable)
+          .where(essayConds.length ? and(...essayConds) : undefined)
+          .orderBy(asc(essayQuestionBankTable.id))
+      : Promise.resolve([] as (typeof essayQuestionBankTable.$inferSelect)[]),
+  ]);
+
+  const deckTitle =
+    selection.lessons?.length === 1
+      ? selection.lessons[0]
+      : selection.unit && selection.unit !== "all"
+        ? selection.unit
+        : selection.stage || "عرض تفاعلي للمنهج";
+  const deckSubtitle =
+    selection.lessons?.length === 1
+      ? selection.unit || selection.stage || ""
+      : selection.stage || "";
+
+  const mcqRows = qbRows.filter((r) => (r.question?.options?.length || 0) >= 3);
+  const tfRows = qbRows.filter((r) => (r.question?.options?.length || 0) === 2);
+
+  // 1. Cover Slide
+  slides.push({
+    id: nextId("cover"),
+    layout: "cover",
+    layoutVariant: 0,
+    direction: detectDirection(deckTitle, defaultDir),
+    eyebrow: selection.stage || "المنصة التعليمية",
+    title: deckTitle,
+    subtitle: deckSubtitle,
+    items: [
+      { title: "دروس الشرح", body: `${materials.length}`, metric: String(materials.length) },
+      { title: "اختيار من متعدد", body: `${config.includeMcq ? mcqRows.length : 0}`, metric: String(config.includeMcq ? mcqRows.length : 0) },
+      { title: "صواب وخطأ", body: `${config.includeTrueFalse ? tfRows.length : 0}`, metric: String(config.includeTrueFalse ? tfRows.length : 0) },
+      { title: "أسئلة مقالية", body: `${config.includeEssay ? essayRows.length : 0}`, metric: String(config.includeEssay ? essayRows.length : 0) },
+    ],
+    sourceRef: `المنهج المرفوع · ${deckTitle}`,
+    speakerNotes: `عرض تفاعلي مبني 100% من محتوى المنهج المرفوع وبنك الأسئلة المعتمد لـ: ${deckTitle}.`,
+  });
+
+  // 2. Explanation & Definitions Slides from lesson_kholasa_materials
+  for (const mat of materials) {
+    const lessonRef = `الخلاصة · ${mat.lesson}`;
+    sourceRefs.add(lessonRef);
+    const matDir = detectDirection(`${mat.unit} ${mat.lesson}`, defaultDir);
+    const summary: any = mat.summaryData || {};
+
+    if (materials.length > 1) {
+      slides.push({
+        id: nextId("sec"),
+        layout: "section_divider",
+        layoutVariant: 0,
+        direction: matDir,
+        eyebrow: mat.unit,
+        title: mat.lesson,
+        subtitle: Array.isArray(mat.objectives) && mat.objectives.length ? mat.objectives[0] : undefined,
+        bullets: Array.isArray(mat.objectives) ? mat.objectives.slice(0, 4) : undefined,
+        sourceRef: lessonRef,
+      });
+    }
+
+    // Structured sections if populated
+    if (config.includeExplanation && Array.isArray(mat.structuredSections) && mat.structuredSections.length > 0) {
+      for (const sec of mat.structuredSections as any[]) {
+        const secTitle = String(sec.title || "").trim();
+        const secBody = String(sec.body || "").trim();
+        if (!secTitle && !secBody) continue;
+        rawChunks.push(`## ${secTitle}\n${secBody}`);
+        const layout = inferSemanticLayoutFromKeyPoint("", secTitle, secBody);
+        const steps = splitNumberedSteps(secBody);
+        slides.push({
+          id: nextId("exp"),
+          layout: steps.length >= 2 ? "process" : layout,
+          layoutVariant: 0,
+          direction: detectDirection(`${secTitle} ${secBody}`, matDir),
+          eyebrow: mat.lesson,
+          title: secTitle || mat.lesson,
+          body: steps.length >= 2 ? undefined : secBody,
+          bullets: steps.length >= 2 ? steps : undefined,
+          takeaway: sec.keyTakeaway || undefined,
+          sourceRef: lessonRef,
+          speakerNotes: sec.keyTakeaway ? `معلومة مهمة للتأكيد عليها: ${sec.keyTakeaway}` : undefined,
+        });
+      }
+    }
+
+    // Summary keyPoints -> intelligently choose semantic layout per point!
+    if (config.includeExplanation && Array.isArray(summary.keyPoints) && summary.keyPoints.length > 0) {
+      const commonMistakeItems: Array<{ title: string; body: string; tag?: string }> = [];
+      const coreMapNodes: Array<{ id: string; label: string; sublabel?: string }> = [];
+
+      for (const kp of summary.keyPoints) {
+        const tag = String(kp.tag || "").trim();
+        const title = String(kp.title || "").trim();
+        const desc = String(kp.description || kp.body || "").trim();
+        if (!title && !desc) continue;
+        rawChunks.push(`- [${tag}] ${title}: ${desc}`);
+
+        const semantic = inferSemanticLayoutFromKeyPoint(tag, title, desc);
+
+        if (semantic === "common_mistakes") {
+          commonMistakeItems.push({ title, body: desc, tag: tag || "فخ شائع" });
+          continue;
+        }
+
+        coreMapNodes.push({ id: `n-${coreMapNodes.length + 1}`, label: title, sublabel: tag || undefined });
+
+        const steps = splitNumberedSteps(desc);
+        if (steps.length >= 2) {
+          slides.push({
+            id: nextId("proc"),
+            layout: "process",
+            layoutVariant: 0,
+            direction: detectDirection(`${title} ${desc}`, matDir),
+            eyebrow: tag || mat.lesson,
+            title,
+            items: steps.map((s, i) => ({
+              title: `المرحلة ${i + 1}`,
+              body: s,
+              metric: String(i + 1),
+            })),
+            sourceRef: lessonRef,
+            speakerNotes: desc,
+          });
+        } else if (semantic === "comparison") {
+          const sentences = desc.split(/[\.\n؛]+/).map((x) => x.trim()).filter(Boolean);
+          const half = Math.max(1, Math.ceil(sentences.length / 2));
+          slides.push({
+            id: nextId("cmp"),
+            layout: "comparison",
+            layoutVariant: 0,
+            direction: detectDirection(`${title} ${desc}`, matDir),
+            eyebrow: tag || "مقارنة محورية",
+            title,
+            leftColumn: {
+              title: sentences[0]?.split(":")[0]?.slice(0, 42) || "الطرف الأول",
+              points: sentences.slice(0, half),
+            },
+            rightColumn: {
+              title: sentences[half]?.split(":")[0]?.slice(0, 42) || "الطرف الثاني",
+              points: sentences.slice(half).length ? sentences.slice(half) : sentences.slice(0, 1),
+            },
+            sourceRef: lessonRef,
+            speakerNotes: desc,
+          });
+        } else {
+          slides.push({
+            id: nextId("def"),
+            layout: "definition",
+            layoutVariant: 0,
+            direction: detectDirection(`${title} ${desc}`, matDir),
+            eyebrow: tag || mat.lesson,
+            title,
+            body: desc,
+            takeaway: kp.translation || undefined,
+            sourceRef: lessonRef,
+            speakerNotes: `اشرح فكرة "${title}" للطلاب وركز على الكلمات المفتاحية.`,
+          });
+        }
+      }
+
+      if (commonMistakeItems.length > 0) {
+        slides.push({
+          id: nextId("mistake"),
+          layout: "common_mistakes",
+          layoutVariant: 0,
+          direction: matDir,
+          eyebrow: "تنبيهات وفخاخ الامتحان",
+          title: `أهم النقاط والفخاخ الشائعة — ${mat.lesson}`,
+          items: commonMistakeItems,
+          sourceRef: lessonRef,
+        });
+      }
+
+      if (config.includeDiagrams && coreMapNodes.length >= 3) {
+        slides.push({
+          id: nextId("mindmap"),
+          layout: "mind_map",
+          layoutVariant: 0,
+          direction: matDir,
+          eyebrow: "خريطة مفاهيم الدرس",
+          title: mat.lesson,
+          diagramNodes: coreMapNodes.slice(0, 6),
+          sourceRef: lessonRef,
+          speakerNotes: "استعرض خريطة المفاهيم لربط كل أفكار الدرس في ذهن الطالب قبل الانتقال للأسئلة.",
+        });
+      }
+    }
+
+    // Definitions grouped neatly (3-4 per slide to stay scannable & clean!)
+    if (config.includeDefinitions && Array.isArray(summary.definitions) && summary.definitions.length > 0) {
+      const defs = summary.definitions.filter((d: any) => d?.term && (d?.meaning || d?.definition));
+      for (let i = 0; i < defs.length; i += 4) {
+        const chunk = defs.slice(i, i + 4);
+        chunk.forEach((d: any) => rawChunks.push(`تعريف ${d.term}: ${d.meaning || d.definition}`));
+        slides.push({
+          id: nextId("defs"),
+          layout: i === 0 && chunk.length === 1 ? "definition" : "concept_explanation",
+          layoutVariant: 0,
+          direction: detectDirection(chunk[0].term, matDir),
+          eyebrow: `المصطلحات والتعريفات · ${mat.lesson}`,
+          title:
+            defs.length <= 4
+              ? `التعريفات الأساسية — ${mat.lesson}`
+              : `التعريفات الأساسية (${i + 1}–${i + chunk.length} من ${defs.length})`,
+          items: chunk.map((d: any) => ({
+            title: String(d.term),
+            body: String(d.meaning || d.definition),
+            tag: d.id ? String(d.id) : undefined,
+          })),
+          sourceRef: lessonRef,
+        });
+      }
+    }
+
+    // Summary exam tips / checklist if present
+    if (Array.isArray(summary.examTips) && summary.examTips.length > 0) {
+      slides.push({
+        id: nextId("tips"),
+        layout: "summary",
+        layoutVariant: 0,
+        direction: matDir,
+        eyebrow: "نقاط امتحان هامة",
+        title: `خلاصة ونقاط الامتحان — ${mat.lesson}`,
+        bullets: summary.examTips.map((t: any) => (typeof t === "string" ? t : t?.text || t?.title || "")).filter(Boolean),
+        sourceRef: lessonRef,
+      });
+    }
+  }
+
+  // 3. Interactive Questions from question_bank + essay_question_bank
+  const maxQ = config.maxQuestions ?? 40;
+  let addedQ = 0;
+
+  if (config.includeMcq && mcqRows.length > 0 && addedQ < maxQ) {
+    sourceRefs.add(`بنك الأسئلة (اختياري) · ${mcqRows.length} سؤال`);
+    const slice = mcqRows.slice(0, maxQ - addedQ);
+    slides.push({
+      id: nextId("sec-mcq"),
+      layout: "section_divider",
+      layoutVariant: 0,
+      direction: defaultDir,
+      eyebrow: "التدريبات التفاعلية",
+      title: "أسئلة الاختيار من متعدد (MCQ)",
+      subtitle: `${slice.length} سؤال من بنك أسئلة المنهج — ناقش ثم اكشف الإجابة والشرح`,
+      sourceRef: "بنك الأسئلة المعتمد",
+    });
+    for (let i = 0; i < slice.length; i++) {
+      const row = slice[i];
+      const q = row.question;
+      rawChunks.push(`MCQ #${row.id}: ${q.prompt}`);
+      slides.push({
+        id: nextId("mcq"),
+        layout: "mcq_question",
+        layoutVariant: 0,
+        direction: detectDirection(q.prompt, defaultDir),
+        eyebrow: `اختيار من متعدد · ${i + 1} من ${slice.length}`,
+        title: q.prompt,
+        subtitle: row.lesson || row.unit || undefined,
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        speakerNotes: q.explanation || q.correctAnswer || undefined,
+        questionData: {
+          questionId: row.id,
+          questionType: "mcq",
+          prompt: q.prompt,
+          options: q.options || [],
+          correctIndex: q.correctIndex,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          difficulty: row.difficulty,
+          points: row.points,
+          concept: row.concept || undefined,
+          timerSeconds: config.questionTimerSeconds || undefined,
+        },
+      });
+      addedQ++;
+    }
+  }
+
+  if (config.includeTrueFalse && tfRows.length > 0 && addedQ < maxQ) {
+    sourceRefs.add(`بنك الأسئلة (صواب وخطأ) · ${tfRows.length} سؤال`);
+    const slice = tfRows.slice(0, maxQ - addedQ);
+    slides.push({
+      id: nextId("sec-tf"),
+      layout: "section_divider",
+      layoutVariant: 0,
+      direction: defaultDir,
+      eyebrow: "التدريبات التفاعلية",
+      title: "أسئلة الصواب والخطأ",
+      subtitle: `${slice.length} سؤال من بنك أسئلة المنهج`,
+      sourceRef: "بنك الأسئلة المعتمد",
+    });
+    for (let i = 0; i < slice.length; i++) {
+      const row = slice[i];
+      const q = row.question;
+      rawChunks.push(`TF #${row.id}: ${q.prompt}`);
+      slides.push({
+        id: nextId("tf"),
+        layout: "tf_question",
+        layoutVariant: 0,
+        direction: detectDirection(q.prompt, defaultDir),
+        eyebrow: `صواب أم خطأ · ${i + 1} من ${slice.length}`,
+        title: q.prompt,
+        subtitle: row.lesson || row.unit || undefined,
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        speakerNotes: q.explanation || q.correctAnswer || undefined,
+        questionData: {
+          questionId: row.id,
+          questionType: "true_false",
+          prompt: q.prompt,
+          options: q.options && q.options.length === 2 ? q.options : ["صواب", "خطأ"],
+          correctIndex: q.correctIndex,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          difficulty: row.difficulty,
+          points: row.points,
+          concept: row.concept || undefined,
+          timerSeconds: config.questionTimerSeconds || undefined,
+        },
+      });
+      addedQ++;
+    }
+  }
+
+  if (config.includeEssay && essayRows.length > 0 && addedQ < maxQ) {
+    sourceRefs.add(`بنك المقالي · ${essayRows.length} سؤال`);
+    const slice = essayRows.slice(0, maxQ - addedQ);
+    slides.push({
+      id: nextId("sec-essay"),
+      layout: "section_divider",
+      layoutVariant: 0,
+      direction: defaultDir,
+      eyebrow: "التدريبات التفاعلية",
+      title: "الأسئلة المقالية والإجابات النموذجية",
+      subtitle: `${slice.length} سؤال مقالي من بنك المقالي المعتمد`,
+      sourceRef: "بنك المقالي المعتمد",
+    });
+    for (let i = 0; i < slice.length; i++) {
+      const row = slice[i];
+      rawChunks.push(`Essay #${row.id}: ${row.prompt}`);
+      slides.push({
+        id: nextId("essay"),
+        layout: "essay_question",
+        layoutVariant: 0,
+        direction: detectDirection(row.prompt, defaultDir),
+        eyebrow: `سؤال مقالي · ${i + 1} من ${slice.length}`,
+        title: row.prompt,
+        subtitle: row.lesson || row.unit || undefined,
+        sourceRef: `بنك المقالي #${row.id}`,
+        speakerNotes: row.explanation || row.modelAnswer,
+        questionData: {
+          questionId: row.id,
+          questionType: "essay",
+          prompt: row.prompt,
+          modelAnswer: row.modelAnswer,
+          explanation: row.explanation || undefined,
+          difficulty: row.difficulty,
+          points: row.points,
+          timerSeconds: config.questionTimerSeconds || undefined,
+        },
+      });
+      addedQ++;
+    }
+  }
+
+  // Final References & Summary Slide
+  slides.push({
+    id: nextId("summary-end"),
+    layout: "summary",
+    layoutVariant: 0,
+    direction: defaultDir,
+    eyebrow: "ختام المحاضرة والمراجعة",
+    title: `ملخص جلسة المراجعة — ${deckTitle}`,
+    bullets: [
+      `تمت تغطية ${materials.length} درس من محتوى الخلاصة والمنهج المرفوع.`,
+      `تم التدريب على ${addedQ} سؤال تفاعلي (اختياري / صواب وخطأ / مقالي) من بنك الأسئلة.`,
+      "جميع الشرائح والإجابات النموذجية مطابقة للمنهج المعتمد بدون إضافات خارجية.",
+    ],
+    takeaway: "بالتوفيق لجميع طلاب د. محمود المهدي",
+    sourceRef: Array.from(sourceRefs).join(" · "),
+  });
+
+  const outline: OutlineItem[] = slides.map((s) => ({
+    id: s.id,
+    title: s.title.slice(0, 90),
+    layout: s.layout,
+    summary: s.eyebrow || s.subtitle || "",
+    sourceRef: s.sourceRef,
+    questionType: s.questionData?.questionType,
+  }));
+
+  return {
+    title: deckTitle,
+    subtitle: deckSubtitle,
+    slides,
+    outline,
+    sourceRefs: Array.from(sourceRefs),
+    rawSourceText: rawChunks.join("\n"),
+  };
+}

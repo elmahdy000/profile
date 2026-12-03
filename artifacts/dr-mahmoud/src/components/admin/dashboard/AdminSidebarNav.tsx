@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { useLocation } from "wouter";
 import {
   Calendar,
   BookOpen,
@@ -36,6 +37,7 @@ import {
   LayoutGrid,
   Search,
   Bot,
+  Presentation,
 } from "lucide-react";
 
 interface AdminSidebarNavProps {
@@ -76,6 +78,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   onOpenCommandPalette,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [, navigate] = useLocation();
 
   // The 4 Unified Pillars / Hubs
   const navGroups = useMemo(() => [
@@ -322,6 +325,15 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
           },
           active: activeTab === "learning" && learningSubTab === "kholasa",
         },
+        {
+          id: "presentation-studio",
+          label: "استوديو العروض التفاعلية",
+          icon: Presentation,
+          onClick: () => {
+            navigate("/admin/presentation");
+          },
+          active: false,
+        },
         ...(adminRole === "superadmin"
           ? [
               {
@@ -413,6 +425,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
     pendingReceiptsCount,
     setActiveTab,
     setLearningSubTab,
+    navigate,
   ]);
 
   const renderNavContent = () => (
