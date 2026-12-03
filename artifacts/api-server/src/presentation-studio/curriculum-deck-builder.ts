@@ -12,7 +12,7 @@ import type {
   PresentationSlide,
   SlideLayoutFamily,
 } from "./schema";
-import { CATEGORY_LABELS_AR, queryPresentationAssessments } from "./assessments-store";
+import { CATEGORY_LABELS_AR, CATEGORY_LABELS_EN, queryPresentationAssessments } from "./assessments-store";
 
 export interface CurriculumSelection {
   stage?: string;
@@ -292,13 +292,30 @@ export async function buildStrictDeckFromPlatform(
 
   // Official Ministry Assessments FIRST (classwork / homework / weekly_assessment A, B, C)
   for (const a of assessmentRows) {
-    const catLabel = CATEGORY_LABELS_AR[a.assessment_category] || "تقييم رسمي";
-    const modelTag = a.model ? ` · نموذج ${a.model}` : a.period ? ` · حصة ${a.period}` : "";
+    const isEnAssessment = a.external_id.startsWith("EN-");
+    const catLabel = isEnAssessment
+      ? CATEGORY_LABELS_EN[a.assessment_category] || "Official Assessment"
+      : CATEGORY_LABELS_AR[a.assessment_category] || "تقييم رسمي";
+    const modelTag = isEnAssessment
+      ? a.model
+        ? ` · Model ${a.model}`
+        : a.period
+          ? ` · Period ${a.period}`
+          : ""
+      : a.model
+        ? ` · نموذج ${a.model}`
+        : a.period
+          ? ` · حصة ${a.period}`
+          : "";
     const pageTag =
       a.source_meta?.assessment_page_start
-        ? ` · ص ${a.source_meta.assessment_page_start}${a.source_meta.assessment_page_end ? `–${a.source_meta.assessment_page_end}` : ""}`
+        ? isEnAssessment
+          ? ` · pp. ${a.source_meta.assessment_page_start}${a.source_meta.assessment_page_end ? `–${a.source_meta.assessment_page_end}` : ""}`
+          : ` · ص ${a.source_meta.assessment_page_start}${a.source_meta.assessment_page_end ? `–${a.source_meta.assessment_page_end}` : ""}`
         : "";
-    const srcRef = `تقييمات الوزارة (${a.external_id})${pageTag}`;
+    const srcRef = isEnAssessment
+      ? `Ministry Assessments (${a.external_id})${pageTag}`
+      : `تقييمات الوزارة (${a.external_id})${pageTag}`;
     const key = normPrompt(a.prompt);
 
     if (a.question_type === "mcq") {
@@ -311,7 +328,13 @@ export async function buildStrictDeckFromPlatform(
         options: Array.isArray(a.options) ? a.options : [],
         correctIndex: a.correct_index ?? undefined,
         correctAnswer: a.correct_answer ?? undefined,
-        explanation: a.note || (a.correct_answer ? `الإجابة الصحيحة: ${a.correct_answer}` : undefined),
+        explanation:
+          a.note ||
+          (a.correct_answer
+            ? isEnAssessment
+              ? `Correct Answer: ${a.correct_answer}`
+              : `الإجابة الصحيحة: ${a.correct_answer}`
+            : undefined),
         concept: `${catLabel}${modelTag}`,
         subtitle: a.lesson,
         badgePrefix: `${catLabel}${modelTag}`,
@@ -325,10 +348,21 @@ export async function buildStrictDeckFromPlatform(
         questionId: a.id,
         questionType: "true_false",
         prompt: a.prompt,
-        options: Array.isArray(a.options) && a.options.length === 2 ? a.options : ["صواب", "خطأ"],
+        options:
+          Array.isArray(a.options) && a.options.length === 2
+            ? a.options
+            : isEnAssessment
+              ? ["True", "False"]
+              : ["صواب", "خطأ"],
         correctIndex: a.correct_index ?? undefined,
         correctAnswer: a.correct_answer ?? undefined,
-        explanation: a.note || (a.correct_answer ? `الإجابة الصحيحة: ${a.correct_answer}` : undefined),
+        explanation:
+          a.note ||
+          (a.correct_answer
+            ? isEnAssessment
+              ? `Correct Answer: ${a.correct_answer}`
+              : `الإجابة الصحيحة: ${a.correct_answer}`
+            : undefined),
         concept: `${catLabel}${modelTag}`,
         subtitle: a.lesson,
         badgePrefix: `${catLabel}${modelTag}`,

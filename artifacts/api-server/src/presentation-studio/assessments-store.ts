@@ -1,12 +1,14 @@
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import rawAssessments from "./assessments-ar-unit1-4.json";
+import rawArAssessments from "./assessments-ar-unit1-4.json";
+import rawEnAssessments from "./assessments-en-unit1-4.json";
 import { ensurePresentationStudioTables } from "./schema";
 
 const AR_STAGE = "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس عربي";
+const EN_STAGE = "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس لغات (Languages)";
 
-// Exact canonical Stage / Unit / Lesson mapping matching lesson_kholasa_materials
-const LESSON_CODE_MAP: Record<string, { stage: string; unit: string; lesson: string }> = {
+// Exact canonical Stage / Unit / Lesson mapping matching lesson_kholasa_materials (Arabic Track)
+const AR_LESSON_CODE_MAP: Record<string, { stage: string; unit: string; lesson: string }> = {
   "1-1": {
     stage: AR_STAGE,
     unit: "الوحدة الأولى: الذكاء الاصطناعي والمجتمع",
@@ -79,10 +81,90 @@ const LESSON_CODE_MAP: Record<string, { stage: string; unit: string; lesson: str
   },
 };
 
+// Exact canonical Stage / Unit / Lesson mapping matching lesson_kholasa_materials (Languages Track)
+const EN_LESSON_CODE_MAP: Record<string, { stage: string; unit: string; lesson: string }> = {
+  "1-1": {
+    stage: EN_STAGE,
+    unit: "الوحدة الأولى: الذكاء الاصطناعي (Unit 1: Artificial Intelligence)",
+    lesson: "Lesson 1-1: Development of Information Technology and Social Transformation",
+  },
+  "1-2": {
+    stage: EN_STAGE,
+    unit: "الوحدة الأولى: الذكاء الاصطناعي (Unit 1: Artificial Intelligence)",
+    lesson: "Lesson 1-2: How AI Works",
+  },
+  "1-3": {
+    stage: EN_STAGE,
+    unit: "الوحدة الأولى: الذكاء الاصطناعي (Unit 1: Artificial Intelligence)",
+    lesson: "Lesson 1-3: AI in Daily Life and Industry",
+  },
+  "1-4": {
+    stage: EN_STAGE,
+    unit: "الوحدة الأولى: الذكاء الاصطناعي (Unit 1: Artificial Intelligence)",
+    lesson: "Lesson 1-4: Ethical Issues with AI",
+  },
+  "2-1": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثانية: الأمن السيبراني والتشفير (Unit 2: Cybersecurity & Encryption)",
+    lesson: "Lesson 2-1: Cryptographic Technologies and Authentication",
+  },
+  "2-2": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثانية: الأمن السيبراني والتشفير (Unit 2: Cybersecurity & Encryption)",
+    lesson: "Lesson 2-2: Network Security Design",
+  },
+  "2-3": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثانية: الأمن السيبراني والتشفير (Unit 2: Cybersecurity & Encryption)",
+    lesson: "Lesson 2-3: Incident Response and Risk Management",
+  },
+  "3-1": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثالثة: تطبيقات الويب (Unit 3: Web Applications)",
+    lesson: "Lesson 3-1: The Overall Structure of Web Applications",
+  },
+  "3-2": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثالثة: تطبيقات الويب (Unit 3: Web Applications)",
+    lesson: "Lesson 3-2: Web Application Communication Methods",
+  },
+  "3-3": {
+    stage: EN_STAGE,
+    unit: "الوحدة الثالثة: تطبيقات الويب (Unit 3: Web Applications)",
+    lesson: "Lesson 3-3: Fundamentals of Frontend Technology",
+  },
+  "4-1": {
+    stage: EN_STAGE,
+    unit: "الوحدة الرابعة: تصميم الويب والوسائط (Unit 4: Web Design and Media)",
+    lesson: "Lesson 4-1: Types and Characteristics of Media",
+  },
+  "4-2": {
+    stage: EN_STAGE,
+    unit: "الوحدة الرابعة: تصميم الويب والوسائط (Unit 4: Web Design and Media)",
+    lesson: "Lesson 4-2: Information Design and User Experience for Websites",
+  },
+  "4-3": {
+    stage: EN_STAGE,
+    unit: "الوحدة الرابعة: تصميم الويب والوسائط (Unit 4: Web Design and Media)",
+    lesson: "Lesson 4-3: Methods for Evaluating Websites",
+  },
+  "4-4": {
+    stage: EN_STAGE,
+    unit: "الوحدة الرابعة: تصميم الويب والوسائط (Unit 4: Web Design and Media)",
+    lesson: "Lesson 4-4: The Iterative Improvement Process for Websites",
+  },
+};
+
 export const CATEGORY_LABELS_AR: Record<string, string> = {
   classwork: "نشاط صفي",
   homework: "واجب منزلي",
   weekly_assessment: "تقييم أسبوعي",
+};
+
+export const CATEGORY_LABELS_EN: Record<string, string> = {
+  classwork: "Classwork",
+  homework: "Homework",
+  weekly_assessment: "Weekly Assessment",
 };
 
 export interface AssessmentQuestionRow {
@@ -118,7 +200,7 @@ function rowsOf<T = any>(res: any): T[] {
 let seedPromise: Promise<void> | null = null;
 
 /**
- * Idempotently seeds all 559 official Arabic assessment questions (Units 1–4)
+ * Idempotently seeds all 1,118 official assessment questions (559 Arabic + 559 English, Units 1–4)
  * into the isolated presentation_assessment_questions table without touching any student tables.
  */
 export async function ensureAssessmentsSeeded(): Promise<void> {
@@ -127,61 +209,74 @@ export async function ensureAssessmentsSeeded(): Promise<void> {
       await ensurePresentationStudioTables();
       const cntRes: any = await db.execute(sql`SELECT COUNT(*)::int AS cnt FROM presentation_assessment_questions;`);
       const existingCount = Number(rowsOf(cntRes)[0]?.cnt || 0);
-      if (existingCount >= 559) return;
+      if (existingCount >= 1118) return;
 
-      const units: any[] = (rawAssessments as any).units || [];
-      for (const u of units) {
-        for (const l of u.lessons || []) {
-          const code = String(l.lesson_code || "");
-          const mapped = LESSON_CODE_MAP[code] || {
-            stage: AR_STAGE,
-            unit: `الوحدة ${u.unit_number}: ${u.unit_title}`,
-            lesson: l.lesson_title,
-          };
+      const datasets: Array<{
+        raw: any;
+        codeMap: Record<string, { stage: string; unit: string; lesson: string }>;
+        fallbackStage: string;
+        isEn: boolean;
+      }> = [
+        { raw: rawArAssessments, codeMap: AR_LESSON_CODE_MAP, fallbackStage: AR_STAGE, isEn: false },
+        { raw: rawEnAssessments, codeMap: EN_LESSON_CODE_MAP, fallbackStage: EN_STAGE, isEn: true },
+      ];
 
-          for (const q of l.questions || []) {
-            const qType =
-              q.type === "essay"
-                ? "essay"
-                : Array.isArray(q.options) && q.options.length === 2
-                  ? "true_false"
-                  : "mcq";
-            const optionsArr = Array.isArray(q.options)
-              ? q.options.map((o: any) => (typeof o === "string" ? o : String(o?.text || "")))
-              : null;
-            const correctIdx =
-              typeof q.correct_answer_index === "number"
-                ? q.correct_answer_index
-                : typeof q.correct_option === "string"
-                  ? ["A", "B", "C", "D", "E", "F"].indexOf(q.correct_option.toUpperCase())
-                  : null;
+      for (const ds of datasets) {
+        const units: any[] = ds.raw?.units || [];
+        for (const u of units) {
+          for (const l of u.lessons || []) {
+            const code = String(l.lesson_code || "");
+            const mapped = ds.codeMap[code] || {
+              stage: ds.fallbackStage,
+              unit: ds.isEn ? `Unit ${u.unit_number}: ${u.unit_title}` : `الوحدة ${u.unit_number}: ${u.unit_title}`,
+              lesson: l.lesson_title,
+            };
 
-            await db.execute(sql`
-              INSERT INTO presentation_assessment_questions (
-                external_id, stage, unit, lesson, lesson_code, question_number,
-                question_type, assessment_category, period, model, prompt,
-                options, correct_index, correct_answer, model_answer, note, source_meta
-              ) VALUES (
-                ${String(q.id)},
-                ${mapped.stage},
-                ${mapped.unit},
-                ${mapped.lesson},
-                ${code},
-                ${Number(q.number) || 1},
-                ${qType},
-                ${String(q.assessment_category || "classwork")},
-                ${q.period != null ? Number(q.period) : null},
-                ${q.model ? String(q.model) : null},
-                ${String(q.question || "")},
-                ${optionsArr ? JSON.stringify(optionsArr) : null}::jsonb,
-                ${correctIdx != null && correctIdx >= 0 ? correctIdx : null},
-                ${qType !== "essay" && q.answer ? String(q.answer) : null},
-                ${qType === "essay" && q.answer ? String(q.answer) : null},
-                ${q.note ? String(q.note) : null},
-                ${q.source ? JSON.stringify(q.source) : null}::jsonb
-              )
-              ON CONFLICT (external_id) DO NOTHING;
-            `);
+            for (const q of l.questions || []) {
+              const qType =
+                q.type === "essay"
+                  ? "essay"
+                  : Array.isArray(q.options) && q.options.length === 2
+                    ? "true_false"
+                    : "mcq";
+              const optionsArr = Array.isArray(q.options)
+                ? q.options.map((o: any) => (typeof o === "string" ? o : String(o?.text || "")))
+                : null;
+              const correctIdx =
+                typeof q.correct_answer_index === "number"
+                  ? q.correct_answer_index
+                  : typeof q.correct_option === "string"
+                    ? ["A", "B", "C", "D", "E", "F"].indexOf(q.correct_option.toUpperCase())
+                    : null;
+              const noteText = q.note ? String(q.note) : q.review_note ? String(q.review_note) : null;
+
+              await db.execute(sql`
+                INSERT INTO presentation_assessment_questions (
+                  external_id, stage, unit, lesson, lesson_code, question_number,
+                  question_type, assessment_category, period, model, prompt,
+                  options, correct_index, correct_answer, model_answer, note, source_meta
+                ) VALUES (
+                  ${String(q.id)},
+                  ${mapped.stage},
+                  ${mapped.unit},
+                  ${mapped.lesson},
+                  ${code},
+                  ${Number(q.number) || 1},
+                  ${qType},
+                  ${String(q.assessment_category || "classwork")},
+                  ${q.period != null ? Number(q.period) : null},
+                  ${q.model ? String(q.model) : null},
+                  ${String(q.question || "")},
+                  ${optionsArr ? JSON.stringify(optionsArr) : null}::jsonb,
+                  ${correctIdx != null && correctIdx >= 0 ? correctIdx : null},
+                  ${qType !== "essay" && q.answer ? String(q.answer) : null},
+                  ${qType === "essay" && q.answer ? String(q.answer) : null},
+                  ${noteText},
+                  ${q.source ? JSON.stringify(q.source) : null}::jsonb
+                )
+                ON CONFLICT (external_id) DO NOTHING;
+              `);
+            }
           }
         }
       }
