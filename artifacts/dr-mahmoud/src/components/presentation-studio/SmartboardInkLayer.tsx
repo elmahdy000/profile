@@ -365,15 +365,25 @@ export const SmartboardInkLayer: React.FC<SmartboardInkLayerProps> = ({
     onPointerMoveNormalized?.(null);
   };
 
+  const usesCustomToolCursor =
+    tool === "pen" ||
+    tool === "highlighter" ||
+    tool === "eraser" ||
+    tool === "laser" ||
+    tool === "line" ||
+    tool === "arrow" ||
+    tool === "circle" ||
+    tool === "rectangle";
+
   const cursorClass =
     tool === "cursor"
       ? spotlightEnabled || magnifierEnabled
         ? "cursor-none"
         : "cursor-default"
-      : tool === "eraser"
-        ? "cursor-cell"
-        : tool === "text"
-          ? "cursor-text"
+      : tool === "text"
+        ? "cursor-text"
+        : usesCustomToolCursor
+          ? "cursor-none"
           : "cursor-crosshair";
 
   return (
@@ -396,6 +406,9 @@ export const SmartboardInkLayer: React.FC<SmartboardInkLayerProps> = ({
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
+          </filter>
+          <filter id="tool-shadow" x="-30%" y="-30%" width="180%" height="180%">
+            <feDropShadow dx="1.5" dy="3" stdDeviation="2.2" floodColor="#0F172A" floodOpacity="0.42" />
           </filter>
           {spotlightEnabled && pointerPos && (
             <mask id="studio-spotlight-mask">
@@ -454,6 +467,111 @@ export const SmartboardInkLayer: React.FC<SmartboardInkLayerProps> = ({
               stroke="rgba(56, 189, 248, 0.75)"
               strokeWidth="2.5"
             />
+          </g>
+        )}
+
+        {/* Realistic Live Pen / Highlighter / Eraser / Laser Cursor while Explaining */}
+        {usesCustomToolCursor && pointerPos && !magnifierEnabled && (
+          <g
+            transform={`translate(${pointerPos.x.toFixed(1)}, ${pointerPos.y.toFixed(1)})`}
+            className="pointer-events-none"
+          >
+            {tool === "pen" && (
+              <g filter="url(#tool-shadow)">
+                {/* Ink tip contact point (exact 0,0) */}
+                {activeStroke && (
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={Math.max(6, strokeWidth * 1.35)}
+                    fill={color}
+                    fillOpacity="0.22"
+                  />
+                )}
+                <circle
+                  cx="0"
+                  cy="0"
+                  r={Math.max(2.4, strokeWidth * 0.55)}
+                  fill={color}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.2"
+                />
+                {/* Realistic angled Smartboard Stylus / Pen */}
+                <g transform={`rotate(${activeStroke ? -38 : -44})`}>
+                  {/* Precision nib cone */}
+                  <polygon points="0,0 13,-4.2 13,4.2" fill="#E2E8F0" stroke="#334155" strokeWidth="0.9" />
+                  <polygon points="0,0 5,-1.6 5,1.6" fill={color} />
+                  {/* Colored ink collar band */}
+                  <rect x="13" y="-4.6" width="6.5" height="9.2" rx="1" fill={color} stroke="#0F172A" strokeWidth="0.7" />
+                  {/* Sleek ergonomic pen barrel */}
+                  <rect x="19.5" y="-5" width="34" height="10" rx="2.5" fill="#1E293B" stroke="#0F172A" strokeWidth="0.9" />
+                  {/* Specular light reflection along barrel */}
+                  <line x1="21" y1="-2.4" x2="51" y2="-2.4" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="1.4" strokeLinecap="round" />
+                  {/* Metallic tail cap with ink indicator */}
+                  <rect x="52" y="-4.6" width="7" height="9.2" rx="3" fill={color} stroke="#0F172A" strokeWidth="0.8" />
+                </g>
+              </g>
+            )}
+
+            {tool === "highlighter" && (
+              <g filter="url(#tool-shadow)">
+                {/* Translucent chisel highlight preview at tip */}
+                <rect
+                  x="-3"
+                  y={-Math.max(9, strokeWidth * 2)}
+                  width="6"
+                  height={Math.max(18, strokeWidth * 4)}
+                  rx="2"
+                  fill={color}
+                  fillOpacity="0.45"
+                  stroke={color}
+                  strokeWidth="0.9"
+                />
+                <g transform={`rotate(${activeStroke ? -36 : -42})`}>
+                  {/* Chisel felt tip */}
+                  <polygon points="0,-4 10,-6 10,6 0,4" fill={color} stroke="#0F172A" strokeWidth="0.8" />
+                  {/* Wide highlighter barrel */}
+                  <rect x="10" y="-7.5" width="38" height="15" rx="3.5" fill="#0F172A" stroke="#334155" strokeWidth="0.9" />
+                  <rect x="16" y="-5.2" width="24" height="10.4" rx="2" fill={color} fillOpacity="0.9" />
+                  <line x1="17" y1="-2.5" x2="39" y2="-2.5" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="1.5" strokeLinecap="round" />
+                  <rect x="47" y="-6.5" width="6.5" height="13" rx="2.5" fill="#334155" />
+                </g>
+              </g>
+            )}
+
+            {tool === "eraser" && (
+              <g filter="url(#tool-shadow)">
+                <circle
+                  cx="0"
+                  cy="0"
+                  r="16"
+                  fill="rgba(244, 63, 94, 0.1)"
+                  stroke="#F43F5E"
+                  strokeWidth="1.6"
+                  strokeDasharray="4 3"
+                />
+                <g transform="translate(8, -14) rotate(-32)">
+                  <rect x="0" y="-6" width="14" height="12" rx="2.5" fill="#FDA4AF" stroke="#881337" strokeWidth="0.9" />
+                  <rect x="12" y="-6" width="14" height="12" rx="2.5" fill="#F8FAFC" stroke="#334155" strokeWidth="0.9" />
+                  <rect x="10" y="-6" width="4" height="12" fill="#3B82F6" />
+                </g>
+              </g>
+            )}
+
+            {tool === "laser" && (
+              <g filter="url(#laser-glow)">
+                <circle cx="0" cy="0" r="11" fill="#EF4444" fillOpacity="0.28" />
+                <circle cx="0" cy="0" r="6" fill="#EF4444" stroke="#FFFFFF" strokeWidth="2" />
+              </g>
+            )}
+
+            {(tool === "line" || tool === "arrow" || tool === "circle" || tool === "rectangle") && (
+              <g>
+                <line x1="-10" y1="0" x2="10" y2="0" stroke={color} strokeWidth="1.6" />
+                <line x1="0" y1="-10" x2="0" y2="10" stroke={color} strokeWidth="1.6" />
+                <circle cx="0" cy="0" r="3" fill={color} stroke="#FFFFFF" strokeWidth="1.2" />
+              </g>
+            )}
           </g>
         )}
       </svg>
