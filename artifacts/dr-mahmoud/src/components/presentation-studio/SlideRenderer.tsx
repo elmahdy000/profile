@@ -1410,11 +1410,21 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           </div>
         )}
         {!slide.body && slide.imageUrl && (
-          <div className="flex justify-center">
+          <div
+            className={
+              items.length === 0 && bullets.length === 0
+                ? "flex-1 min-h-0 flex items-center justify-center overflow-hidden"
+                : "flex justify-center"
+            }
+          >
             <img
               src={slide.imageUrl}
               alt={slide.title}
-              className="max-h-56 rounded-2xl border object-contain shadow-sm"
+              className={
+                items.length === 0 && bullets.length === 0
+                  ? "max-h-full max-w-full rounded-2xl border object-contain shadow-md bg-white/95 p-1.5"
+                  : "max-h-56 rounded-2xl border object-contain shadow-sm"
+              }
               style={{ borderColor: hairline }}
             />
           </div>
@@ -1444,7 +1454,10 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="font-medium leading-relaxed" style={{ color: tokens.mutedTextColor, fontSize: smallSize }}>
+                <p
+                  className="font-medium leading-relaxed whitespace-pre-line"
+                  style={{ color: tokens.mutedTextColor, fontSize: smallSize }}
+                >
                   {item.body}
                 </p>
               </div>

@@ -13,6 +13,7 @@ import type {
   SlideLayoutFamily,
 } from "./schema";
 import { CATEGORY_LABELS_AR, CATEGORY_LABELS_EN, queryPresentationAssessments } from "./assessments-store";
+import { LESSON_DEFINITIONS_CATALOG, resolveLessonCodeFromMaterial } from "./lesson-definitions-catalog";
 
 export interface CurriculumSelection {
   stage?: string;
@@ -624,12 +625,40 @@ export async function buildStrictDeckFromPlatform(
     speakerNotes: `عرض تفاعلي مبني 100% من محتوى المنهج المرفوع وتقييمات الوزارة وبنك الأسئلة المعتمد لـ: ${deckTitle}.`,
   });
 
-  // 2. Explanation & Definitions Slides from lesson_kholasa_materials
+  // 2. Explanation, Key Concepts, Official Diagrams, Complete Audited Definitions & Exam Tips
+  const normTerm = (txt: string) =>
+    String(txt || "")
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/[؟?!.,:؛«»"'\(\)\[\]—–\-\s]+/g, "")
+      .trim();
+
   for (const mat of materials) {
-    const lessonRef = `الخلاصة · ${mat.lesson}`;
+    const lessonRef = isLanguagesStage ? `Kholasa · ${mat.lesson}` : `الخلاصة · ${mat.lesson}`;
     sourceRefs.add(lessonRef);
-    const matDir = detectDirection(`${mat.unit} ${mat.lesson}`, defaultDir);
+    const matDir: "rtl" | "ltr" = isLanguagesStage ? "ltr" : detectDirection(`${mat.unit} ${mat.lesson}`, defaultDir);
     const summary: any = mat.summaryData || {};
+    const lessonCode = resolveLessonCodeFromMaterial(mat.unit, mat.lesson);
+    const catalog = lessonCode ? LESSON_DEFINITIONS_CATALOG[lessonCode] : null;
+
+    // Resolve Learning Objectives (DB + Official Textbook Catalog)
+    const rawObjectives: string[] = [];
+    const seenObj = new Set<string>();
+    const addObj = (o: unknown) => {
+      const s = String(o || "").trim();
+      if (!s) return;
+      const k = normTerm(s);
+      if (seenObj.has(k)) return;
+      seenObj.add(k);
+      rawObjectives.push(s);
+    };
+    if (Array.isArray(mat.objectives)) mat.objectives.forEach(addObj);
+    if (catalog) {
+      (isLanguagesStage ? catalog.learningObjectivesEn : catalog.learningObjectivesAr).forEach(addObj);
+    }
 
     if (materials.length > 1) {
       slides.push({
@@ -639,9 +668,23 @@ export async function buildStrictDeckFromPlatform(
         direction: matDir,
         eyebrow: mat.unit,
         title: mat.lesson,
-        subtitle: Array.isArray(mat.objectives) && mat.objectives.length ? mat.objectives[0] : undefined,
-        bullets: Array.isArray(mat.objectives) ? mat.objectives.slice(0, 4) : undefined,
+        subtitle: rawObjectives[0] || undefined,
+        bullets: rawObjectives.length ? rawObjectives.slice(0, 4) : undefined,
         sourceRef: lessonRef,
+      });
+    } else if (config.includeExplanation && rawObjectives.length > 0) {
+      slides.push({
+        id: nextId("obj"),
+        layout: "concept_explanation",
+        layoutVariant: 0,
+        direction: matDir,
+        eyebrow: isLanguagesStage ? `Learning Objectives · ${mat.lesson}` : `أهداف التعلم · ${mat.lesson}`,
+        title: isLanguagesStage ? `Learning Objectives — ${mat.lesson}` : `أهداف التعلم — ${mat.lesson}`,
+        bullets: rawObjectives.slice(0, 5),
+        sourceRef: lessonRef,
+        speakerNotes: isLanguagesStage
+          ? `Review the official textbook learning objectives before explaining ${mat.lesson}.`
+          : `استعرض أهداف التعلم الرسمية من الكتاب الوزاري قبل بدء شرح ${mat.lesson}.`,
       });
     }
 
@@ -670,22 +713,27 @@ export async function buildStrictDeckFromPlatform(
       }
     }
 
-    // Summary keyPoints -> intelligently choose semantic layout per point!
-    if (config.includeExplanation && Array.isArray(summary.keyPoints) && summary.keyPoints.length > 0) {
+    // Summary keyConcepts & keyPoints -> intelligently choose semantic layout per concept!
+    const rawConcepts: any[] = [
+      ...(Array.isArray(summary.keyConcepts) ? summary.keyConcepts : []),
+      ...(Array.isArray(summary.keyPoints) ? summary.keyPoints : []),
+    ];
+    if (config.includeExplanation && rawConcepts.length > 0) {
       const commonMistakeItems: Array<{ title: string; body: string; tag?: string }> = [];
       const coreMapNodes: Array<{ id: string; label: string; sublabel?: string }> = [];
 
-      for (const kp of summary.keyPoints) {
+      for (const kp of rawConcepts) {
+        if (!kp || typeof kp !== "object") continue;
         const tag = String(kp.tag || "").trim();
-        const title = String(kp.title || "").trim();
-        const desc = String(kp.description || kp.body || "").trim();
+        const title = String(kp.title || kp.name || "").trim();
+        const desc = String(kp.description || kp.body || kp.summary || "").trim();
         if (!title && !desc) continue;
         rawChunks.push(`- [${tag}] ${title}: ${desc}`);
 
         const semantic = inferSemanticLayoutFromKeyPoint(tag, title, desc);
 
         if (semantic === "common_mistakes") {
-          commonMistakeItems.push({ title, body: desc, tag: tag || "فخ شائع" });
+          commonMistakeItems.push({ title, body: desc, tag: tag || (isLanguagesStage ? "Common Trap" : "فخ شائع") });
           continue;
         }
 
@@ -701,10 +749,11 @@ export async function buildStrictDeckFromPlatform(
             eyebrow: tag || mat.lesson,
             title,
             items: steps.map((s, i) => ({
-              title: `المرحلة ${i + 1}`,
+              title: isLanguagesStage ? `Step ${i + 1}` : `المرحلة ${i + 1}`,
               body: s,
               metric: String(i + 1),
             })),
+            takeaway: kp.translation || undefined,
             sourceRef: lessonRef,
             speakerNotes: desc,
           });
@@ -716,16 +765,17 @@ export async function buildStrictDeckFromPlatform(
             layout: "comparison",
             layoutVariant: 0,
             direction: detectDirection(`${title} ${desc}`, matDir),
-            eyebrow: tag || "مقارنة محورية",
+            eyebrow: tag || (isLanguagesStage ? "Key Comparison" : "مقارنة محورية"),
             title,
             leftColumn: {
-              title: sentences[0]?.split(":")[0]?.slice(0, 42) || "الطرف الأول",
+              title: sentences[0]?.split(":")[0]?.slice(0, 42) || (isLanguagesStage ? "Side A" : "الطرف الأول"),
               points: sentences.slice(0, half),
             },
             rightColumn: {
-              title: sentences[half]?.split(":")[0]?.slice(0, 42) || "الطرف الثاني",
+              title: sentences[half]?.split(":")[0]?.slice(0, 42) || (isLanguagesStage ? "Side B" : "الطرف الثاني"),
               points: sentences.slice(half).length ? sentences.slice(half) : sentences.slice(0, 1),
             },
+            takeaway: kp.translation || undefined,
             sourceRef: lessonRef,
             speakerNotes: desc,
           });
@@ -740,7 +790,9 @@ export async function buildStrictDeckFromPlatform(
             body: desc,
             takeaway: kp.translation || undefined,
             sourceRef: lessonRef,
-            speakerNotes: `اشرح فكرة "${title}" للطلاب وركز على الكلمات المفتاحية.`,
+            speakerNotes: isLanguagesStage
+              ? `Explain "${title}" and highlight key exam terms.`
+              : `اشرح فكرة "${title}" للطلاب وركز على الكلمات المفتاحية.`,
           });
         }
       }
@@ -751,8 +803,8 @@ export async function buildStrictDeckFromPlatform(
           layout: "common_mistakes",
           layoutVariant: 0,
           direction: matDir,
-          eyebrow: "تنبيهات وفخاخ الامتحان",
-          title: `أهم النقاط والفخاخ الشائعة — ${mat.lesson}`,
+          eyebrow: isLanguagesStage ? "Exam Traps & Common Mistakes" : "تنبيهات وفخاخ الامتحان",
+          title: isLanguagesStage ? `Common Traps — ${mat.lesson}` : `أهم النقاط والفخاخ الشائعة — ${mat.lesson}`,
           items: commonMistakeItems,
           sourceRef: lessonRef,
         });
@@ -764,53 +816,172 @@ export async function buildStrictDeckFromPlatform(
           layout: "mind_map",
           layoutVariant: 0,
           direction: matDir,
-          eyebrow: "خريطة مفاهيم الدرس",
+          eyebrow: isLanguagesStage ? "Lesson Concept Map" : "خريطة مفاهيم الدرس",
           title: mat.lesson,
           diagramNodes: coreMapNodes.slice(0, 6),
           sourceRef: lessonRef,
-          speakerNotes: "استعرض خريطة المفاهيم لربط كل أفكار الدرس في ذهن الطالب قبل الانتقال للأسئلة.",
+          speakerNotes: isLanguagesStage
+            ? "Use this concept map to connect all lesson pillars before practice questions."
+            : "استعرض خريطة المفاهيم لربط كل أفكار الدرس في ذهن الطالب قبل الانتقال للأسئلة.",
         });
       }
     }
 
-    // Definitions grouped neatly (3-4 per slide to stay scannable & clean!)
-    if (config.includeDefinitions && Array.isArray(summary.definitions) && summary.definitions.length > 0) {
-      const defs = summary.definitions.filter((d: any) => d?.term && (d?.meaning || d?.definition));
-      for (let i = 0; i < defs.length; i += 4) {
-        const chunk = defs.slice(i, i + 4);
-        chunk.forEach((d: any) => rawChunks.push(`تعريف ${d.term}: ${d.meaning || d.definition}`));
+    // Extra structured summary fields if populated (comparisons, commonMistakes, formulas)
+    if (config.includeExplanation && Array.isArray(summary.commonMistakes) && summary.commonMistakes.length > 0) {
+      const items = summary.commonMistakes
+        .map((m: any) =>
+          typeof m === "string"
+            ? { title: isLanguagesStage ? "Common Mistake" : "خطأ شائع", body: m }
+            : { title: String(m?.title || m?.mistake || ""), body: String(m?.description || m?.correction || m?.body || "") },
+        )
+        .filter((x: { title: string; body: string }) => x.title || x.body);
+      if (items.length > 0) {
+        slides.push({
+          id: nextId("cm"),
+          layout: "common_mistakes",
+          layoutVariant: 0,
+          direction: matDir,
+          eyebrow: isLanguagesStage ? "Common Mistakes" : "أخطاء شائعة",
+          title: isLanguagesStage ? `Watch Out — ${mat.lesson}` : `أخطاء شائعة — ${mat.lesson}`,
+          items,
+          sourceRef: lessonRef,
+        });
+      }
+    }
+
+    // Official Curriculum Mind-Map / Diagram Images (from lesson_kholasa_materials.mindmapImages)
+    if (config.includeExplanation && config.includeDiagrams && Array.isArray(mat.mindmapImages) && mat.mindmapImages.length > 0) {
+      const validImgs = (mat.mindmapImages as unknown[]).filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+      validImgs.forEach((imgUrl, idx) => {
+        slides.push({
+          id: nextId("img"),
+          layout: "concept_explanation",
+          layoutVariant: 0,
+          direction: matDir,
+          eyebrow: isLanguagesStage
+            ? `Visual Mind Map · ${idx + 1} of ${validImgs.length}`
+            : `خريطة ذهنية وشكل توضيحي · ${idx + 1} من ${validImgs.length}`,
+          title: mat.mindmapTitle || mat.lesson,
+          imageUrl: imgUrl,
+          sourceRef: `${lessonRef} · ${isLanguagesStage ? `Diagram ${idx + 1}` : `شكل ${idx + 1}`}`,
+          speakerNotes: isLanguagesStage
+            ? `Walk students through official lesson diagram #${idx + 1}.`
+            : `استخدم هذا الشكل التوضيحي الرسمي لشرح العلاقات بين مفاهيم الدرس.`,
+        });
+      });
+    }
+
+    // Complete Audited Definitions (DB definitions + extra non-duplicate flashcards + Official Textbook Supplement)
+    if (config.includeDefinitions) {
+      type MergedDef = { term: string; meaning: string; translation?: string; tag?: string };
+      const mergedDefs: MergedDef[] = [];
+      const seenDefTerms = new Set<string>();
+
+      const pushDef = (term: string, meaning: string, translation?: string, tag?: string) => {
+        const cleanTerm = String(term || "").trim();
+        const cleanMeaning = String(meaning || "").trim();
+        if (!cleanTerm || !cleanMeaning) return;
+        const k = normTerm(cleanTerm);
+        if (!k || seenDefTerms.has(k)) return;
+        seenDefTerms.add(k);
+        mergedDefs.push({
+          term: cleanTerm,
+          meaning: cleanMeaning,
+          translation: translation ? String(translation).trim() : undefined,
+          tag: tag ? String(tag).trim() : undefined,
+        });
+      };
+
+      // 1) Primary DB definitions
+      if (Array.isArray(summary.definitions)) {
+        for (const d of summary.definitions as any[]) {
+          if (!d) continue;
+          pushDef(d.term, d.meaning || d.definition, d.translation, d.id ? String(d.id) : undefined);
+        }
+      }
+
+      // 2) Any additional term definitions in mat.flashcards not already in definitions
+      if (Array.isArray(mat.flashcards)) {
+        for (const fc of mat.flashcards as any[]) {
+          if (!fc?.front || !fc?.back) continue;
+          const front = String(fc.front).trim();
+          // Skip question-phrased flashcards ("What is ...?") that restate an existing term
+          if (/^(what|how|why|which|ما\s|كيف|لماذا|اذكر)/i.test(front) || front.endsWith("?") || front.endsWith("؟")) {
+            continue;
+          }
+          pushDef(front, String(fc.back), fc.translation || undefined, fc.tag || undefined);
+        }
+      }
+
+      // 3) Audited Official Ministry Textbook supplement (fills every missing textbook definition!)
+      if (catalog && catalog.extraDefinitions.length > 0) {
+        for (const extra of catalog.extraDefinitions) {
+          if (isLanguagesStage) {
+            pushDef(extra.termEn, extra.meaningEn, extra.meaningAr, extra.page);
+          } else {
+            pushDef(extra.termAr, extra.meaningAr, undefined, extra.page.replace(/^p\./, "ص "));
+          }
+        }
+      }
+
+      // Group neatly (4 per slide for balanced 2x2 grid; auto-fit prevents any clipping)
+      for (let i = 0; i < mergedDefs.length; i += 4) {
+        const chunk = mergedDefs.slice(i, i + 4);
+        chunk.forEach((d) => rawChunks.push(`تعريف ${d.term}: ${d.meaning}`));
         slides.push({
           id: nextId("defs"),
           layout: i === 0 && chunk.length === 1 ? "definition" : "concept_explanation",
           layoutVariant: 0,
-          direction: detectDirection(chunk[0].term, matDir),
-          eyebrow: `المصطلحات والتعريفات · ${mat.lesson}`,
+          direction: isLanguagesStage ? "ltr" : detectDirection(chunk[0].term, matDir),
+          eyebrow: isLanguagesStage ? `Key Terms & Definitions · ${mat.lesson}` : `المصطلحات والتعريفات · ${mat.lesson}`,
           title:
-            defs.length <= 4
-              ? `التعريفات الأساسية — ${mat.lesson}`
-              : `التعريفات الأساسية (${i + 1}–${i + chunk.length} من ${defs.length})`,
-          items: chunk.map((d: any) => ({
-            title: String(d.term),
-            body: String(d.meaning || d.definition),
-            tag: d.id ? String(d.id) : undefined,
+            mergedDefs.length <= 4
+              ? isLanguagesStage
+                ? `Core Definitions — ${mat.lesson}`
+                : `التعريفات الأساسية — ${mat.lesson}`
+              : isLanguagesStage
+                ? `Core Definitions (${i + 1}–${i + chunk.length} of ${mergedDefs.length})`
+                : `التعريفات الأساسية (${i + 1}–${i + chunk.length} من ${mergedDefs.length})`,
+          items: chunk.map((d) => ({
+            title: d.term,
+            body: isLanguagesStage && d.translation ? `${d.meaning}\n${d.translation}` : d.meaning,
+            tag: d.tag,
           })),
           sourceRef: lessonRef,
         });
       }
     }
 
-    // Summary exam tips / checklist if present
-    if (Array.isArray(summary.examTips) && summary.examTips.length > 0) {
-      slides.push({
-        id: nextId("tips"),
-        layout: "summary",
-        layoutVariant: 0,
-        direction: matDir,
-        eyebrow: "نقاط امتحان هامة",
-        title: `خلاصة ونقاط الامتحان — ${mat.lesson}`,
-        bullets: summary.examTips.map((t: any) => (typeof t === "string" ? t : t?.text || t?.title || "")).filter(Boolean),
-        sourceRef: lessonRef,
-      });
+    // Official Exam Tips & Common Traps (DB examTips + Audited Official Textbook Exam Tips)
+    if (config.includeExplanation || config.includeDefinitions) {
+      const mergedTips: string[] = [];
+      const seenTips = new Set<string>();
+      const pushTip = (t: unknown) => {
+        const s = typeof t === "string" ? t.trim() : String((t as any)?.text || (t as any)?.title || "").trim();
+        if (!s) return;
+        const k = normTerm(s).slice(0, 60);
+        if (seenTips.has(k)) return;
+        seenTips.add(k);
+        mergedTips.push(s);
+      };
+      if (Array.isArray(summary.examTips)) summary.examTips.forEach(pushTip);
+      if (catalog) {
+        (isLanguagesStage ? catalog.examTipsEn : catalog.examTipsAr).forEach(pushTip);
+      }
+
+      if (mergedTips.length > 0) {
+        slides.push({
+          id: nextId("tips"),
+          layout: "summary",
+          layoutVariant: 0,
+          direction: matDir,
+          eyebrow: isLanguagesStage ? "Important Exam Points & Traps" : "نقاط وفخاخ امتحان هامة",
+          title: isLanguagesStage ? `Exam Review & Traps — ${mat.lesson}` : `خلاصة ونقاط الامتحان — ${mat.lesson}`,
+          bullets: mergedTips.slice(0, 6),
+          sourceRef: lessonRef,
+        });
+      }
     }
   }
 
