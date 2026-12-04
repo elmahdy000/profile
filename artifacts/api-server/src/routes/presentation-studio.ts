@@ -35,7 +35,12 @@ import {
   runMultiAgentDeckGeneration,
   updateJobProgress,
 } from "../presentation-studio/ai-pipeline";
-import { generatePptxBuffer } from "../presentation-studio/pptx-exporter";
+import {
+  generatePptxBuffer,
+  resolveBackendDesignTokens,
+  type PptxAnimationLevel,
+  type PptxTransitionStyle,
+} from "../presentation-studio/pptx-exporter";
 import { getAssessmentCountsByLesson } from "../presentation-studio/assessments-store";
 
 const router: IRouter = Router();
@@ -768,15 +773,31 @@ router.get("/admin/presentation-studio/decks/:id/export.pptx", requireAdmin, asy
       return;
     }
 
-    let tokens = brandTokensSchema.parse({});
+    let brandOverride: Partial<BrandTokens> | null = null;
     if (deck.brand_kit_id) {
       const bkRes: any = await db.execute(sql`SELECT tokens FROM presentation_brand_kits WHERE id = ${deck.brand_kit_id} LIMIT 1;`);
       const bk = rowsOf(bkRes)[0];
-      if (bk?.tokens) tokens = brandTokensSchema.parse(bk.tokens);
+      if (bk?.tokens) brandOverride = brandTokensSchema.parse(bk.tokens);
     }
+    const tokens = resolveBackendDesignTokens(deck.design_style, brandOverride);
 
     const includeAnnotations = req.query.annotated === "1" || req.query.annotated === "true";
     const includeTeacherAnswers = req.query.teacher !== "0";
+    const clickToRevealAnswers = req.query.clickReveal !== "0";
+
+    const rawTransition = String(req.query.transition || "slide");
+    const allowedTransitions: PptxTransitionStyle[] = ["slide", "morph", "fade", "wipe", "split", "flip", "none"];
+    const transitionStyle: PptxTransitionStyle = allowedTransitions.includes(rawTransition as PptxTransitionStyle)
+      ? (rawTransition as PptxTransitionStyle)
+      : "slide";
+
+    const deckAnim = (deck.config as any)?.animationLevel;
+    const rawAnim = String(req.query.animation || deckAnim || "dynamic");
+    const allowedAnims: PptxAnimationLevel[] = ["none", "subtle", "dynamic"];
+    const animationLevel: PptxAnimationLevel = allowedAnims.includes(rawAnim as PptxAnimationLevel)
+      ? (rawAnim as PptxAnimationLevel)
+      : "dynamic";
+
     let annotationsBySlide: Record<string, any[]> | undefined;
     if (includeAnnotations) {
       const sName = String(req.query.sessionName || "الجلسة الحالية").trim();
@@ -797,6 +818,9 @@ router.get("/admin/presentation-studio/decks/:id/export.pptx", requireAdmin, asy
       annotationsBySlide,
       includeAnnotations,
       includeTeacherAnswers,
+      transitionStyle,
+      animationLevel,
+      clickToRevealAnswers,
     });
 
     const safeFile = `presentation-${deckId}${includeAnnotations ? "-annotated" : ""}.pptx`;

@@ -1,4 +1,5 @@
 import React from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -125,9 +126,23 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   const headingSize = Math.round((compactThumbnail ? 15 : 28) * fontScale);
   const bodySize = Math.round((compactThumbnail ? 10 : 16) * fontScale);
   const smallSize = Math.round((compactThumbnail ? 9 : 13.5) * fontScale);
+  const shouldAnim = !compactThumbnail && animationLevel !== "none";
+  const isDynamic = animationLevel === "dynamic";
+  const baseDur = isDynamic ? 0.42 : 0.26;
+  const staggerGap = isDynamic ? 0.075 : 0.04;
+  const slideEase = [0.22, 1, 0.36, 1] as const;
+
+  const animProps = (order = 0, extraY = isDynamic ? 16 : 8) =>
+    shouldAnim
+      ? {
+          initial: { opacity: 0, y: extraY, scale: isDynamic ? 0.985 : 1 },
+          animate: { opacity: 1, y: 0, scale: 1 },
+          transition: { duration: baseDur, delay: order * staggerGap, ease: slideEase },
+        }
+      : {};
 
   const renderHeader = (customBadge?: string) => (
-    <div className="flex items-start justify-between gap-3 mb-4">
+    <motion.div {...animProps(0, 10)} className="flex items-start justify-between gap-3 mb-4">
       <div className="space-y-1.5 min-w-0 flex-1">
         {(customBadge || slide.eyebrow) && (
           <div className="flex items-center gap-2 flex-wrap">
@@ -181,14 +196,15 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           {slideIndex + 1} / {totalSlides}
         </span>
       )}
-    </div>
+    </motion.div>
   );
 
   const renderTakeawayBar = () => {
     if (!slide.takeaway && !slide.sourceRef) return null;
     if (compactThumbnail) return null;
     return (
-      <div
+      <motion.div
+        {...animProps(5, 10)}
         className={`mt-auto pt-3 flex items-center justify-between gap-3 ${slide.takeaway ? `px-4 py-2.5 ${radius}` : "border-t"}`}
         style={
           slide.takeaway
@@ -218,7 +234,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
             {slide.sourceRef}
           </span>
         )}
-      </div>
+      </motion.div>
     );
   };
 
@@ -227,15 +243,17 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     <div className="flex-1 flex flex-col justify-center gap-6 py-2">
       <div className="space-y-3 max-w-3xl">
         {slide.eyebrow && (
-          <span
+          <motion.span
+            {...animProps(0, 10)}
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold"
             style={{ backgroundColor: `${tokens.primaryColor}18`, color: tokens.primaryColor }}
           >
             <Target className="w-3.5 h-3.5" />
             <span>{slide.eyebrow}</span>
-          </span>
+          </motion.span>
         )}
-        <h1
+        <motion.h1
+          {...animProps(1, 18)}
           className="leading-tight tracking-tight"
           style={{
             color: tokens.textColor,
@@ -244,26 +262,34 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           }}
         >
           {slide.title}
-        </h1>
+        </motion.h1>
         {slide.subtitle && (
-          <p
+          <motion.p
+            {...animProps(2, 12)}
             className="font-semibold leading-relaxed"
             style={{ color: tokens.mutedTextColor, fontSize: Math.round((compactThumbnail ? 10 : 18) * fontScale) }}
           >
             {slide.subtitle}
-          </p>
+          </motion.p>
         )}
-        <div
+        <motion.div
+          initial={shouldAnim ? { scaleX: 0, opacity: 0 } : undefined}
+          animate={shouldAnim ? { scaleX: 1, opacity: 1 } : undefined}
+          transition={shouldAnim ? { duration: 0.45, delay: 0.22, ease: slideEase } : undefined}
+          style={{
+            background: `linear-gradient(90deg, ${tokens.primaryColor}, ${tokens.secondaryColor})`,
+            transformOrigin: isRtl ? "right center" : "left center",
+          }}
           className="h-1.5 w-24 rounded-full"
-          style={{ background: `linear-gradient(90deg, ${tokens.primaryColor}, ${tokens.secondaryColor})` }}
         />
       </div>
 
       {slide.items && slide.items.length > 0 && !compactThumbnail && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
           {slide.items.slice(0, 4).map((it, idx) => (
-            <div
+            <motion.div
               key={idx}
+              {...animProps(3 + idx, 18)}
               className={`${radius} ${shadow} p-4 border`}
               style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
             >
@@ -276,7 +302,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               >
                 {it.metric || it.body}
               </div>
-            </div>
+            </motion.div>
           ))}
         </div>
       )}
@@ -293,27 +319,28 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       }}
     >
       {slide.eyebrow && (
-        <span className="px-3.5 py-1 rounded-full bg-white/15 text-xs font-extrabold tracking-wide">
+        <motion.span {...animProps(0, 10)} className="px-3.5 py-1 rounded-full bg-white/15 text-xs font-extrabold tracking-wide">
           {slide.eyebrow}
-        </span>
+        </motion.span>
       )}
-      <h2
+      <motion.h2
+        {...animProps(1, 20)}
         className="font-black leading-snug max-w-2xl"
         style={{ fontSize: Math.round((compactThumbnail ? 14 : 34) * fontScale) }}
       >
         {slide.title}
-      </h2>
+      </motion.h2>
       {slide.subtitle && !compactThumbnail && (
-        <p className="text-white/85 font-medium max-w-xl" style={{ fontSize: bodySize }}>
+        <motion.p {...animProps(2, 12)} className="text-white/85 font-medium max-w-xl" style={{ fontSize: bodySize }}>
           {slide.subtitle}
-        </p>
+        </motion.p>
       )}
       {slide.bullets && slide.bullets.length > 0 && !compactThumbnail && (
         <div className="flex flex-wrap justify-center gap-2 pt-2">
           {slide.bullets.slice(0, stepLimit).map((b, i) => (
-            <span key={i} className="px-3 py-1 rounded-xl bg-white/15 text-xs font-bold">
+            <motion.span key={i} {...animProps(3 + i, 10)} className="px-3 py-1 rounded-xl bg-white/15 text-xs font-bold">
               {b}
-            </span>
+            </motion.span>
           ))}
         </div>
       )}
@@ -326,7 +353,8 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       {renderHeader(slide.eyebrow || "التعريف | Definition")}
 
       <div className={`grid grid-cols-1 ${variant === 0 ? "md:grid-cols-12" : "md:grid-cols-1"} gap-4 items-center`}>
-        <div
+        <motion.div
+          {...animProps(1, 14)}
           className={`${variant === 0 ? "md:col-span-8" : ""} ${radius} ${shadow} p-5 border-r-4 border`}
           style={{
             backgroundColor: tokens.cardColor,
@@ -340,10 +368,11 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           >
             {slide.body || slide.bullets?.join(" — ")}
           </p>
-        </div>
+        </motion.div>
 
         {variant === 0 && !compactThumbnail && (
-          <div
+          <motion.div
+            {...animProps(2, 16)}
             className={`md:col-span-4 ${radius} p-5 border flex flex-col items-center justify-center text-center gap-2.5`}
             style={{
               backgroundColor: `${tokens.primaryColor}10`,
@@ -359,24 +388,26 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
             <span className="text-xs font-black" style={{ color: tokens.primaryColor }}>
               {slide.eyebrow || slide.title.slice(0, 32)}
             </span>
-          </div>
+          </motion.div>
         )}
       </div>
 
       {slide.items && slide.items.length > 0 && (
         <div className="space-y-2">
           {!compactThumbnail && (
-            <span
+            <motion.span
+              {...animProps(2, 8)}
               className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-extrabold text-white"
               style={{ backgroundColor: tokens.secondaryColor }}
             >
               أمثلة وتطبيقات | Examples
-            </span>
+            </motion.span>
           )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {slide.items.slice(0, stepLimit).map((item, idx) => (
-              <div
+              <motion.div
                 key={idx}
+                {...animProps(3 + idx, 14)}
                 className={`${radius} ${shadow} p-3.5 border text-center space-y-1`}
                 style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
               >
@@ -388,7 +419,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     {item.body}
                   </p>
                 )}
-              </div>
+              </motion.div>
             ))}
           </div>
         </div>
@@ -419,8 +450,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
             { title: leftTitle, pts: leftPoints, accent: tokens.primaryColor },
             { title: rightTitle, pts: rightPoints, accent: slide.layout === "pros_cons" ? tokens.dangerColor : tokens.secondaryColor },
           ].map((col, ci) => (
-            <div
+            <motion.div
               key={ci}
+              {...animProps(1 + ci * 2, 16)}
               className={`${radius} ${shadow} border overflow-hidden flex flex-col`}
               style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
             >
@@ -432,15 +464,15 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               </div>
               <ul className="p-4 space-y-2.5 flex-1">
                 {col.pts.slice(0, stepLimit).map((pt, pi) => (
-                  <li key={pi} className="flex items-start gap-2.5">
+                  <motion.li key={pi} {...animProps(2 + ci + pi * 0.5, 10)} className="flex items-start gap-2.5">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-1" style={{ color: col.accent }} />
                     <span className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
                       {pt}
                     </span>
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
-            </div>
+            </motion.div>
           ))}
         </div>
         {renderTakeawayBar()}
@@ -471,8 +503,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           } gap-3.5 items-stretch my-auto`}
         >
           {steps.slice(0, stepLimit).map((st, idx) => (
-            <div
+            <motion.div
               key={idx}
+              {...animProps(1 + idx, 18)}
               className={`relative ${radius} ${shadow} p-4 border flex flex-col gap-2`}
               style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
             >
@@ -497,7 +530,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               <p className="leading-relaxed font-medium" style={{ color: tokens.mutedTextColor, fontSize: smallSize }}>
                 {st.body}
               </p>
-            </div>
+            </motion.div>
           ))}
         </div>
         {renderTakeawayBar()}
@@ -804,7 +837,8 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           )}
         </div>
 
-        <h2
+        <motion.h2
+          {...animProps(1, 14)}
           className="leading-relaxed tracking-tight"
           style={{
             color: tokens.textColor,
@@ -813,56 +847,70 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           }}
         >
           {prompt}
-        </h2>
+        </motion.h2>
 
         {qType === "essay" ? (
           <div className="flex-1 flex flex-col gap-3">
-            {!answerRevealed ? (
-              <div className="flex-1 flex flex-col gap-2">
-                {!teacherView && onStudentEssayChange && !compactThumbnail ? (
-                  <textarea
-                    value={studentEssayDraft}
-                    onChange={(e) => onStudentEssayChange(e.target.value)}
-                    placeholder="مساحة كتابة إجابة الطالب..."
-                    className={`w-full flex-1 min-h-[140px] p-4 ${radius} border font-semibold resize-none focus:outline-none`}
-                    style={{
-                      backgroundColor: tokens.cardColor,
-                      borderColor: hairline,
-                      color: tokens.textColor,
-                      fontSize: smallSize,
-                    }}
-                  />
-                ) : (
-                  <div
-                    className={`flex-1 min-h-[130px] ${radius} border-2 border-dashed flex flex-col items-center justify-center text-center p-6 gap-2`}
-                    style={{ borderColor: `${tokens.primaryColor}35`, backgroundColor: `${tokens.primaryColor}06` }}
-                  >
-                    <p className="text-sm font-bold" style={{ color: tokens.mutedTextColor }}>
-                      مساحة الشرح والمناقشة — اضغط «إظهار الإجابة» أو Enter لكشف الإجابة النموذجية
-                    </p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div
-                className={`${radius} p-5 border-2 space-y-2.5`}
-                style={{
-                  backgroundColor: `${tokens.successColor}12`,
-                  borderColor: tokens.successColor,
-                }}
-              >
-                <div className="flex items-center gap-2 text-xs font-black" style={{ color: tokens.successColor }}>
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>الإجابة النموذجية المعتمدة</span>
-                </div>
-                <p
-                  className="font-bold whitespace-pre-line leading-loose"
-                  style={{ color: tokens.textColor, fontSize: bodySize }}
+            <AnimatePresence mode="wait">
+              {!answerRevealed ? (
+                <motion.div
+                  key="essay-prompt-area"
+                  initial={shouldAnim ? { opacity: 0, y: 10 } : undefined}
+                  animate={shouldAnim ? { opacity: 1, y: 0 } : undefined}
+                  exit={shouldAnim ? { opacity: 0, y: -8 } : undefined}
+                  transition={{ duration: 0.25 }}
+                  className="flex-1 flex flex-col gap-2"
                 >
-                  {q?.modelAnswer || q?.correctAnswer || q?.explanation || "—"}
-                </p>
-              </div>
-            )}
+                  {!teacherView && onStudentEssayChange && !compactThumbnail ? (
+                    <textarea
+                      value={studentEssayDraft}
+                      onChange={(e) => onStudentEssayChange(e.target.value)}
+                      placeholder="مساحة كتابة إجابة الطالب..."
+                      className={`w-full flex-1 min-h-[140px] p-4 ${radius} border font-semibold resize-none focus:outline-none`}
+                      style={{
+                        backgroundColor: tokens.cardColor,
+                        borderColor: hairline,
+                        color: tokens.textColor,
+                        fontSize: smallSize,
+                      }}
+                    />
+                  ) : (
+                    <div
+                      className={`flex-1 min-h-[130px] ${radius} border-2 border-dashed flex flex-col items-center justify-center text-center p-6 gap-2`}
+                      style={{ borderColor: `${tokens.primaryColor}35`, backgroundColor: `${tokens.primaryColor}06` }}
+                    >
+                      <p className="text-sm font-bold" style={{ color: tokens.mutedTextColor }}>
+                        مساحة الشرح والمناقشة — اضغط «إظهار الإجابة» أو Enter لكشف الإجابة النموذجية
+                      </p>
+                    </div>
+                  )}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="essay-model-answer"
+                  initial={shouldAnim ? { opacity: 0, y: 18, scale: 0.97 } : undefined}
+                  animate={shouldAnim ? { opacity: 1, y: 0, scale: 1 } : undefined}
+                  exit={shouldAnim ? { opacity: 0, y: -8 } : undefined}
+                  transition={{ duration: 0.36, ease: slideEase }}
+                  className={`${radius} p-5 border-2 space-y-2.5`}
+                  style={{
+                    backgroundColor: `${tokens.successColor}12`,
+                    borderColor: tokens.successColor,
+                  }}
+                >
+                  <div className="flex items-center gap-2 text-xs font-black" style={{ color: tokens.successColor }}>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{isRtl ? "الإجابة النموذجية المعتمدة" : "Model Answer"}</span>
+                  </div>
+                  <p
+                    className="font-bold whitespace-pre-line leading-loose"
+                    style={{ color: tokens.textColor, fontSize: bodySize }}
+                  >
+                    {q?.modelAnswer || q?.correctAnswer || q?.explanation || "—"}
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         ) : (
           <div
@@ -901,15 +949,32 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               }
 
               return (
-                <button
+                <motion.button
                   key={idx}
                   type="button"
                   disabled={compactThumbnail}
                   onClick={() => onSelectOption?.(idx)}
-                  className={`${radius} ${shadow} p-3.5 sm:p-4 border-2 flex items-center gap-3 transition cursor-pointer ${
+                  initial={shouldAnim ? { opacity: 0, y: 14, scale: 0.98 } : undefined}
+                  animate={
+                    shouldAnim
+                      ? {
+                          opacity,
+                          y: 0,
+                          scale: answerRevealed && isCorrect ? [1, 1.025, 1] : 1,
+                        }
+                      : undefined
+                  }
+                  whileHover={!compactThumbnail && !answerRevealed ? { y: -2, scale: 1.008 } : undefined}
+                  whileTap={!compactThumbnail ? { scale: 0.988 } : undefined}
+                  transition={{
+                    duration: answerRevealed && isCorrect ? 0.42 : baseDur,
+                    delay: answerRevealed ? 0 : (1.6 + idx * 0.85) * staggerGap,
+                    ease: slideEase,
+                  }}
+                  className={`${radius} ${shadow} p-3.5 sm:p-4 border-2 flex items-center gap-3 transition-colors cursor-pointer ${
                     isRtl ? "text-right" : "text-left"
                   }`}
-                  style={{ backgroundColor: bg, borderColor: borderCol, opacity }}
+                  style={{ backgroundColor: bg, borderColor: borderCol, opacity: shouldAnim ? undefined : opacity }}
                 >
                   <span
                     className="w-8 h-8 rounded-xl shrink-0 grid place-items-center font-black text-xs sm:text-sm"
@@ -921,33 +986,46 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     {opt}
                   </span>
                   {answerRevealed && isCorrect && (
-                    <CheckCircle2 className="w-5 h-5 shrink-0" style={{ color: tokens.successColor }} />
+                    <motion.span
+                      initial={shouldAnim ? { scale: 0, rotate: -25 } : undefined}
+                      animate={shouldAnim ? { scale: 1, rotate: 0 } : undefined}
+                      transition={{ type: "spring", stiffness: 360, damping: 20 }}
+                    >
+                      <CheckCircle2 className="w-5 h-5 shrink-0" style={{ color: tokens.successColor }} />
+                    </motion.span>
                   )}
                   {answerRevealed && isPicked && !isCorrect && (
                     <XCircle className="w-5 h-5 shrink-0" style={{ color: tokens.dangerColor }} />
                   )}
-                </button>
+                </motion.button>
               );
             })}
           </div>
         )}
 
-        {(explanationRevealed || (answerRevealed && q?.explanation)) && q?.explanation && !compactThumbnail && (
-          <div
-            className={`${radius} px-4 py-3 border flex items-start gap-2.5`}
-            style={{ backgroundColor: `${tokens.primaryColor}0D`, borderColor: `${tokens.primaryColor}30` }}
-          >
-            <Lightbulb className="w-4 h-4 shrink-0 mt-1" style={{ color: tokens.primaryColor }} />
-            <div className="space-y-0.5">
-              <div className="text-xs font-black" style={{ color: tokens.primaryColor }}>
-                التفسير والشرح:
+        <AnimatePresence>
+          {(explanationRevealed || (answerRevealed && q?.explanation)) && q?.explanation && !compactThumbnail && (
+            <motion.div
+              key="explanation-banner"
+              initial={shouldAnim ? { opacity: 0, y: 12, scale: 0.98 } : undefined}
+              animate={shouldAnim ? { opacity: 1, y: 0, scale: 1 } : undefined}
+              exit={shouldAnim ? { opacity: 0, y: 8 } : undefined}
+              transition={{ duration: 0.3, ease: slideEase }}
+              className={`${radius} px-4 py-3 border flex items-start gap-2.5`}
+              style={{ backgroundColor: `${tokens.primaryColor}0D`, borderColor: `${tokens.primaryColor}30` }}
+            >
+              <Lightbulb className="w-4 h-4 shrink-0 mt-1" style={{ color: tokens.primaryColor }} />
+              <div className="space-y-0.5">
+                <div className="text-xs font-black" style={{ color: tokens.primaryColor }}>
+                  {isRtl ? "التفسير والشرح:" : "Explanation:"}
+                </div>
+                <p className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
+                  {q.explanation}
+                </p>
               </div>
-              <p className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
-                {q.explanation}
-              </p>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {renderTakeawayBar()}
       </div>
@@ -1308,8 +1386,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {bullets.length > 0 && (
           <ul className="space-y-2.5">
             {bullets.slice(0, stepLimit).map((b, i) => (
-              <li
+              <motion.li
                 key={i}
+                {...animProps(1 + i, 12)}
                 className={`${radius} px-4 py-3 border flex items-start gap-2.5`}
                 style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
               >
@@ -1322,7 +1401,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                 <span className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: bodySize }}>
                   {b}
                 </span>
-              </li>
+              </motion.li>
             ))}
           </ul>
         )}
@@ -1380,13 +1459,6 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     }
   };
 
-  const animClass =
-    compactThumbnail || animationLevel === "none"
-      ? ""
-      : animationLevel === "dynamic"
-        ? "animate-in fade-in slide-in-from-bottom-3 duration-300"
-        : "animate-in fade-in duration-200";
-
   const logoPosClass =
     tokens.logoPlacement === "top-left"
       ? "top-4 left-5"
@@ -1400,7 +1472,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       dir={dir}
       className={`relative w-full h-full flex flex-col justify-between select-none overflow-hidden ${
         compactThumbnail ? "p-3" : "p-6 sm:p-9"
-      } ${animClass}`}
+      }`}
       style={getBackgroundStyle(tokens)}
     >
       {!compactThumbnail && tokens.logoDataUrl && tokens.logoPlacement !== "none" && (

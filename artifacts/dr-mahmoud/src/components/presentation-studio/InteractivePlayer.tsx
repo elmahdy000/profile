@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
@@ -141,8 +142,24 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const [slideSearch, setSlideSearch] = useState("");
   const [showOverviewModal, setShowOverviewModal] = useState(false);
   const [showThemePopover, setShowThemePopover] = useState(false);
+  const [showMotionPopover, setShowMotionPopover] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Live Presentation Motion & PowerPoint Animation Controls
+  type TransitionStyle = "slide" | "morph" | "fade" | "flip" | "split" | "none";
+  const [transitionStyle, setTransitionStyle] = useState<TransitionStyle>("slide");
+  const [animLevel, setAnimLevel] = useState<"none" | "subtle" | "dynamic">(
+    deck.config?.animationLevel || "dynamic",
+  );
+  const [clickRevealPptx, setClickRevealPptx] = useState(true);
+  const [animReplaySeed, setAnimReplaySeed] = useState(0);
+  const [prevIdxState, setPrevIdxState] = useState(currentIdx);
+  const [navDir, setNavDir] = useState<1 | -1>(1);
+  if (prevIdxState !== currentIdx) {
+    setNavDir(currentIdx > prevIdxState ? 1 : -1);
+    setPrevIdxState(currentIdx);
+  }
 
   // Zoom, Pan & Font Scale
   const [zoom, setZoom] = useState(100);
@@ -570,13 +587,13 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const handleExportPptx = useCallback(
     (annotated: boolean) => {
       setShowExportMenu(false);
-      const url = `/api/admin/presentation-studio/decks/${deck.id}/export.pptx?annotated=${annotated ? "1" : "0"}&teacher=${teacherView ? "1" : "0"}&sessionName=${encodeURIComponent(sessionName)}`;
+      const url = `/api/admin/presentation-studio/decks/${deck.id}/export.pptx?annotated=${annotated ? "1" : "0"}&teacher=${teacherView ? "1" : "0"}&sessionName=${encodeURIComponent(sessionName)}&transition=${encodeURIComponent(transitionStyle)}&animation=${encodeURIComponent(animLevel)}&clickReveal=${clickRevealPptx ? "1" : "0"}`;
       const a = document.createElement("a");
       a.href = url;
       a.download = `presentation-${deck.id}${annotated ? "-annotated" : ""}.pptx`;
       a.click();
     },
-    [deck.id, teacherView, sessionName],
+    [deck.id, teacherView, sessionName, transitionStyle, animLevel, clickRevealPptx],
   );
 
   const questionSlides = useMemo(
@@ -963,6 +980,117 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
             )}
           </div>
 
+          {/* Motion & Transitions Studio Popover */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowMotionPopover((v) => !v);
+                setShowExportMenu(false);
+                setShowThemePopover(false);
+              }}
+              className={`h-9 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                showMotionPopover || transitionStyle !== "none"
+                  ? "bg-indigo-600/25 border-indigo-400/50 text-indigo-200 hover:bg-indigo-600/35"
+                  : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+              }`}
+              title="حركات الانتقال والأنيميشن للعرض وملف PowerPoint"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden lg:inline">الحركة</span>
+            </button>
+            {showMotionPopover && (
+              <div className="absolute left-0 top-11 w-72 rounded-2xl bg-[#131C31] border border-slate-700 shadow-2xl p-3 z-50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-white flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    حركات العرض و PowerPoint
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAnimReplaySeed((s) => s + 1)}
+                    className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[10px] font-black text-white flex items-center gap-1"
+                    title="إعادة تشغيل أنيميشن الشريحة الحالية"
+                  >
+                    <Play className="w-2.5 h-2.5" />
+                    معاينة
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-400">حركة الانتقال بين الشرائح (Slide Transition)</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "slide", label: "انزلاق" },
+                        { id: "morph", label: "مورف / زوم" },
+                        { id: "fade", label: "تلاشي" },
+                        { id: "flip", label: "قلب 3D" },
+                        { id: "split", label: "ستارة" },
+                        { id: "none", label: "بدون" },
+                      ] as Array<{ id: TransitionStyle; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setTransitionStyle(opt.id);
+                          setAnimReplaySeed((s) => s + 1);
+                        }}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                          transitionStyle === opt.id
+                            ? "bg-blue-600 border-blue-400 text-white"
+                            : "bg-slate-900/80 border-slate-700/80 text-slate-300 hover:bg-slate-800"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-400">أنيميشن العناصر (العناوين، الكروت، الأسئلة)</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "dynamic", label: "ديناميكي" },
+                        { id: "subtle", label: "ناعم" },
+                        { id: "none", label: "بدون" },
+                      ] as Array<{ id: "none" | "subtle" | "dynamic"; label: string }>
+                    ).map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => {
+                          setAnimLevel(lvl.id);
+                          setAnimReplaySeed((s) => s + 1);
+                        }}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                          animLevel === lvl.id
+                            ? "bg-emerald-600 border-emerald-400 text-white"
+                            : "bg-slate-900/80 border-slate-700/80 text-slate-300 hover:bg-slate-800"
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800 cursor-pointer">
+                  <span className="text-[11px] font-bold text-slate-300">إظهار الإجابة بالنقر في PowerPoint</span>
+                  <input
+                    type="checkbox"
+                    checked={clickRevealPptx}
+                    onChange={(e) => setClickRevealPptx(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-500 rounded"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
           {/* Inline Slide Editor Toggle */}
           <button
             type="button"
@@ -1050,8 +1178,10 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                 >
                   <Presentation className="w-4 h-4 text-orange-400 shrink-0" />
                   <div>
-                    <div>ملف PowerPoint أصلي (.pptx)</div>
-                    <div className="text-[10px] text-slate-400 font-normal">قابل للتعديل في PowerPoint</div>
+                    <div>ملف PowerPoint احترافي + حركات (.pptx)</div>
+                    <div className="text-[10px] text-slate-400 font-normal">
+                      تصميم كامل + انتقالات + إظهار الإجابة بالنقر
+                    </div>
                   </div>
                 </button>
                 <button
@@ -1462,26 +1592,66 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                 </div>
               ) : (
                 currentSlide && (
-                  <SlideRenderer
-                    slide={currentSlide}
-                    tokens={slideTokens}
-                    slideIndex={currentIdx}
-                    totalSlides={slides.length}
-                    fontScale={fontScale}
-                    revealedSteps={currentSteps}
-                    answerRevealed={isAnswerRevealed}
-                    explanationRevealed={isExplanationRevealed}
-                    selectedOption={selectedOptionBySlide[currentSlide.id] ?? null}
-                    onSelectOption={(optIdx) =>
-                      setSelectedOptionBySlide((prev) => ({ ...prev, [currentSlide.id]: optIdx }))
-                    }
-                    teacherView={teacherView}
-                    animationLevel={deck.config?.animationLevel || "subtle"}
-                    studentEssayDraft={essayDraftBySlide[currentSlide.id] || ""}
-                    onStudentEssayChange={(val) =>
-                      setEssayDraftBySlide((prev) => ({ ...prev, [currentSlide.id]: val }))
-                    }
-                  />
+                  <div className="w-full h-full relative overflow-hidden" style={{ perspective: 1400 }}>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={`${currentSlide.id}-${animReplaySeed}`}
+                        className="w-full h-full"
+                        initial={
+                          transitionStyle === "none"
+                            ? false
+                            : transitionStyle === "slide"
+                              ? { opacity: 0, x: (currentSlide.direction === "ltr" ? 1 : -1) * navDir * 72, scale: 0.985 }
+                              : transitionStyle === "morph"
+                                ? { opacity: 0, scale: 0.92, filter: "blur(6px)" }
+                                : transitionStyle === "flip"
+                                  ? { opacity: 0, rotateY: navDir * 24, scale: 0.94 }
+                                  : transitionStyle === "split"
+                                    ? { opacity: 0, y: navDir * 44, scale: 0.96 }
+                                    : { opacity: 0 }
+                        }
+                        animate={{ opacity: 1, x: 0, y: 0, scale: 1, rotateY: 0, filter: "blur(0px)" }}
+                        exit={
+                          transitionStyle === "none"
+                            ? undefined
+                            : transitionStyle === "slide"
+                              ? { opacity: 0, x: (currentSlide.direction === "ltr" ? -1 : 1) * navDir * 56, scale: 0.985 }
+                              : transitionStyle === "morph"
+                                ? { opacity: 0, scale: 1.04, filter: "blur(4px)" }
+                                : transitionStyle === "flip"
+                                  ? { opacity: 0, rotateY: -navDir * 24, scale: 0.94 }
+                                  : transitionStyle === "split"
+                                    ? { opacity: 0, y: -navDir * 36, scale: 0.97 }
+                                    : { opacity: 0 }
+                        }
+                        transition={{
+                          duration: transitionStyle === "none" ? 0 : transitionStyle === "fade" ? 0.24 : 0.36,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                      >
+                        <SlideRenderer
+                          slide={currentSlide}
+                          tokens={slideTokens}
+                          slideIndex={currentIdx}
+                          totalSlides={slides.length}
+                          fontScale={fontScale}
+                          revealedSteps={currentSteps}
+                          answerRevealed={isAnswerRevealed}
+                          explanationRevealed={isExplanationRevealed}
+                          selectedOption={selectedOptionBySlide[currentSlide.id] ?? null}
+                          onSelectOption={(optIdx) =>
+                            setSelectedOptionBySlide((prev) => ({ ...prev, [currentSlide.id]: optIdx }))
+                          }
+                          teacherView={teacherView}
+                          animationLevel={animLevel}
+                          studentEssayDraft={essayDraftBySlide[currentSlide.id] || ""}
+                          onStudentEssayChange={(val) =>
+                            setEssayDraftBySlide((prev) => ({ ...prev, [currentSlide.id]: val }))
+                          }
+                        />
+                      </motion.div>
+                    </AnimatePresence>
+                  </div>
                 )
               )}
 
