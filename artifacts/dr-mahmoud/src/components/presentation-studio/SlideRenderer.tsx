@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   AlertTriangle,
@@ -123,9 +123,72 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   const stepLimit = compactThumbnail ? 999 : (revealedSteps ?? 999);
   const variant = (slide.layoutVariant || 0) % 2;
 
-  const headingSize = Math.round((compactThumbnail ? 15 : 28) * fontScale);
-  const bodySize = Math.round((compactThumbnail ? 10 : 16) * fontScale);
-  const smallSize = Math.round((compactThumbnail ? 9 : 13.5) * fontScale);
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const [autoFitScale, setAutoFitScale] = useState(1);
+
+  // Reset auto-fit whenever slide content or visibility state changes
+  useLayoutEffect(() => {
+    if (compactThumbnail) return;
+    setAutoFitScale(1);
+  }, [
+    compactThumbnail,
+    slide.id,
+    slide.layoutVariant,
+    fontScale,
+    answerRevealed,
+    explanationRevealed,
+    revealedSteps,
+    teacherView,
+  ]);
+
+  // Automatically shrink typography & spacing slightly if content overflows slide height (zero clipping!)
+  useLayoutEffect(() => {
+    if (compactThumbnail) return;
+    const el = outerRef.current;
+    if (!el) return;
+
+    const measureAndFit = () => {
+      const clientH = el.clientHeight;
+      const scrollH = el.scrollHeight;
+      if (clientH <= 0 || scrollH <= clientH + 2) return;
+      setAutoFitScale((prev) => {
+        if (prev <= 0.64) return prev;
+        const ratio = clientH / scrollH;
+        const next = Math.max(0.64, Number((prev * Math.pow(ratio, 0.72) * 0.97).toFixed(3)));
+        return next < prev - 0.005 ? next : prev;
+      });
+    };
+
+    measureAndFit();
+    const rafId = window.requestAnimationFrame(measureAndFit);
+
+    if (typeof ResizeObserver === "undefined") {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    const ro = new ResizeObserver(() => measureAndFit());
+    ro.observe(el);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [
+    compactThumbnail,
+    autoFitScale,
+    slide.id,
+    slide.layoutVariant,
+    fontScale,
+    answerRevealed,
+    explanationRevealed,
+    revealedSteps,
+    teacherView,
+  ]);
+
+  const effectiveScale = compactThumbnail ? fontScale : Number((fontScale * autoFitScale).toFixed(3));
+  const isDense = !compactThumbnail && autoFitScale < 0.92;
+
+  const headingSize = Math.round((compactThumbnail ? 15 : 28) * effectiveScale);
+  const bodySize = Math.round((compactThumbnail ? 10 : 16) * effectiveScale);
+  const smallSize = Math.round((compactThumbnail ? 9 : 13.5) * effectiveScale);
   const shouldAnim = !compactThumbnail && animationLevel !== "none";
   const isDynamic = animationLevel === "dynamic";
   const baseDur = isDynamic ? 0.42 : 0.26;
@@ -205,7 +268,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     return (
       <motion.div
         {...animProps(5, 10)}
-        className={`mt-auto pt-3 flex items-center justify-between gap-3 ${slide.takeaway ? `px-4 py-2.5 ${radius}` : "border-t"}`}
+        className={`mt-auto ${isDense ? "pt-2" : "pt-2.5"} flex items-center justify-between gap-3 shrink-0 ${slide.takeaway ? `px-3.5 py-2 ${radius}` : "border-t"}`}
         style={
           slide.takeaway
             ? { backgroundColor: tokens.footerBgColor, color: "#FFFFFF" }
@@ -221,7 +284,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               <Lightbulb className="w-3.5 h-3.5" />
               <span>معلومة مهمة</span>
             </span>
-            <p className="text-xs sm:text-sm font-bold leading-snug truncate">{slide.takeaway}</p>
+            <p className="text-xs sm:text-sm font-bold leading-snug">{slide.takeaway}</p>
           </div>
         ) : (
           <span />
@@ -258,7 +321,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           style={{
             color: tokens.textColor,
             fontWeight: "900",
-            fontSize: Math.round((compactThumbnail ? 16 : 38) * fontScale),
+            fontSize: Math.round((compactThumbnail ? 16 : 38) * effectiveScale),
           }}
         >
           {slide.title}
@@ -267,7 +330,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           <motion.p
             {...animProps(2, 12)}
             className="font-semibold leading-relaxed"
-            style={{ color: tokens.mutedTextColor, fontSize: Math.round((compactThumbnail ? 10 : 18) * fontScale) }}
+            style={{ color: tokens.mutedTextColor, fontSize: Math.round((compactThumbnail ? 10 : 18) * effectiveScale) }}
           >
             {slide.subtitle}
           </motion.p>
@@ -326,7 +389,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       <motion.h2
         {...animProps(1, 20)}
         className="font-black leading-snug max-w-2xl"
-        style={{ fontSize: Math.round((compactThumbnail ? 14 : 34) * fontScale) }}
+        style={{ fontSize: Math.round((compactThumbnail ? 14 : 34) * effectiveScale) }}
       >
         {slide.title}
       </motion.h2>
@@ -364,7 +427,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         >
           <p
             className="font-bold leading-loose"
-            style={{ color: tokens.textColor, fontSize: Math.round((compactThumbnail ? 10 : 18) * fontScale) }}
+            style={{ color: tokens.textColor, fontSize: Math.round((compactThumbnail ? 10 : 18) * effectiveScale) }}
           >
             {slide.body || slide.bullets?.join(" — ")}
           </p>
@@ -524,7 +587,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                   )
                 )}
               </div>
-              <h3 className="font-black" style={{ color: tokens.textColor, fontSize: Math.round(15 * fontScale) }}>
+              <h3 className="font-black" style={{ color: tokens.textColor, fontSize: Math.round(15 * effectiveScale) }}>
                 {st.title}
               </h3>
               <p className="leading-relaxed font-medium" style={{ color: tokens.mutedTextColor, fontSize: smallSize }}>
@@ -561,7 +624,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               className="px-6 py-3.5 rounded-2xl text-white font-black text-center shadow-md"
               style={{
                 background: `linear-gradient(135deg, ${tokens.primaryColor}, ${tokens.secondaryColor})`,
-                fontSize: Math.round(18 * fontScale),
+                fontSize: Math.round(18 * effectiveScale),
               }}
             >
               {slide.title}
@@ -807,9 +870,12 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           : [];
     const letters = isRtl ? AR_LETTERS : EN_LETTERS;
 
+    const showingExplanation = Boolean((explanationRevealed || (answerRevealed && q?.explanation)) && q?.explanation && !compactThumbnail);
+    const compactQuestionSpacing = isDense || showingExplanation;
+
     return (
-      <div className="flex-1 flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className={`flex-1 flex flex-col ${compactQuestionSpacing ? "gap-2.5 sm:gap-3" : "gap-3.5 sm:gap-4"}`}>
+        <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div className="flex items-center gap-2">
             <span
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold text-white"
@@ -839,11 +905,11 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
         <motion.h2
           {...animProps(1, 14)}
-          className="leading-relaxed tracking-tight"
+          className={`${compactQuestionSpacing ? "leading-snug" : "leading-relaxed"} tracking-tight shrink-0`}
           style={{
             color: tokens.textColor,
             fontWeight: "900",
-            fontSize: Math.round((compactThumbnail ? 12 : 24) * fontScale),
+            fontSize: Math.round((compactThumbnail ? 12 : showingExplanation ? 21 : 23) * effectiveScale),
           }}
         >
           {prompt}
@@ -892,7 +958,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                   animate={shouldAnim ? { opacity: 1, y: 0, scale: 1 } : undefined}
                   exit={shouldAnim ? { opacity: 0, y: -8 } : undefined}
                   transition={{ duration: 0.36, ease: slideEase }}
-                  className={`${radius} p-5 border-2 space-y-2.5`}
+                  className={`${radius} ${isDense ? "p-3.5 space-y-1.5" : "p-4 sm:p-5 space-y-2"} border-2`}
                   style={{
                     backgroundColor: `${tokens.successColor}12`,
                     borderColor: tokens.successColor,
@@ -903,7 +969,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     <span>{isRtl ? "الإجابة النموذجية المعتمدة" : "Model Answer"}</span>
                   </div>
                   <p
-                    className="font-bold whitespace-pre-line leading-loose"
+                    className="font-bold whitespace-pre-line leading-relaxed"
                     style={{ color: tokens.textColor, fontSize: bodySize }}
                   >
                     {q?.modelAnswer || q?.correctAnswer || q?.explanation || "—"}
@@ -916,7 +982,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           <div
             className={`grid grid-cols-1 ${
               qType === "true_false" || variant === 0 ? "sm:grid-cols-2" : "sm:grid-cols-1"
-            } gap-3`}
+            } ${compactQuestionSpacing ? "gap-2.5" : "gap-3"}`}
           >
             {options.map((opt, idx) => {
               const isCorrect = q?.correctIndex === idx;
@@ -971,7 +1037,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     delay: answerRevealed ? 0 : (1.6 + idx * 0.85) * staggerGap,
                     ease: slideEase,
                   }}
-                  className={`${radius} ${shadow} p-3.5 sm:p-4 border-2 flex items-center gap-3 transition-colors cursor-pointer ${
+                  className={`${radius} ${shadow} ${
+                    compactQuestionSpacing ? "p-2.5 sm:p-3" : "p-3 sm:p-3.5"
+                  } border-2 flex items-center gap-2.5 sm:gap-3 transition-colors cursor-pointer ${
                     isRtl ? "text-right" : "text-left"
                   }`}
                   style={{ backgroundColor: bg, borderColor: borderCol, opacity: shouldAnim ? undefined : opacity }}
@@ -1004,22 +1072,22 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         )}
 
         <AnimatePresence>
-          {(explanationRevealed || (answerRevealed && q?.explanation)) && q?.explanation && !compactThumbnail && (
+          {showingExplanation && q?.explanation && (
             <motion.div
               key="explanation-banner"
               initial={shouldAnim ? { opacity: 0, y: 12, scale: 0.98 } : undefined}
               animate={shouldAnim ? { opacity: 1, y: 0, scale: 1 } : undefined}
               exit={shouldAnim ? { opacity: 0, y: 8 } : undefined}
               transition={{ duration: 0.3, ease: slideEase }}
-              className={`${radius} px-4 py-3 border flex items-start gap-2.5`}
+              className={`${radius} ${isDense ? "px-3.5 py-2" : "px-4 py-2.5"} border flex items-start gap-2.5 shrink-0`}
               style={{ backgroundColor: `${tokens.primaryColor}0D`, borderColor: `${tokens.primaryColor}30` }}
             >
-              <Lightbulb className="w-4 h-4 shrink-0 mt-1" style={{ color: tokens.primaryColor }} />
-              <div className="space-y-0.5">
+              <Lightbulb className="w-4 h-4 shrink-0 mt-0.5" style={{ color: tokens.primaryColor }} />
+              <div className="space-y-0.5 min-w-0 flex-1">
                 <div className="text-xs font-black" style={{ color: tokens.primaryColor }}>
                   {isRtl ? "التفسير والشرح:" : "Explanation:"}
                 </div>
-                <p className="font-semibold leading-relaxed" style={{ color: tokens.textColor, fontSize: smallSize }}>
+                <p className="font-semibold leading-snug" style={{ color: tokens.textColor, fontSize: smallSize }}>
                   {q.explanation}
                 </p>
               </div>
@@ -1364,7 +1432,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                 style={{ backgroundColor: tokens.cardColor, borderColor: hairline }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-black" style={{ color: tokens.primaryColor, fontSize: Math.round(16 * fontScale) }}>
+                  <h3 className="font-black" style={{ color: tokens.primaryColor, fontSize: Math.round(16 * effectiveScale) }}>
                     {item.title}
                   </h3>
                   {item.tag && (
@@ -1468,10 +1536,13 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   return (
     <div
+      ref={outerRef}
       key={compactThumbnail ? undefined : slide.id}
       dir={dir}
-      className={`relative w-full h-full flex flex-col justify-between select-none overflow-hidden ${
-        compactThumbnail ? "p-3" : "p-6 sm:p-9"
+      className={`relative w-full h-full flex flex-col justify-between select-none ${
+        compactThumbnail
+          ? "p-3 overflow-hidden"
+          : `${isDense ? "p-4 sm:p-5" : "p-5 sm:p-7"} overflow-y-auto overflow-x-hidden`
       }`}
       style={getBackgroundStyle(tokens)}
     >

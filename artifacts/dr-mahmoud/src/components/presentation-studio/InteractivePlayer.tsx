@@ -296,7 +296,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   }, [focusMode]);
 
   const effectiveFontScale = useMemo(() => {
-    const autoScale = stageWidth > 1080 ? Math.min(1.32, Math.max(1, stageWidth / 1060)) : 1;
+    const autoScale = stageWidth > 1100 ? Math.min(1.18, Math.max(1, stageWidth / 1100)) : 1;
     return Number((fontScale * autoScale).toFixed(2));
   }, [fontScale, stageWidth]);
 
