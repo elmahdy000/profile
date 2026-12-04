@@ -213,6 +213,7 @@ export async function buildStrictDeckFromPlatform(
     essayConds.push(inArray(essayQuestionBankTable.lesson, selection.lessons));
   }
 
+  const hasManualPickEarly = Array.isArray(config.selectedQuestionKeys) && config.selectedQuestionKeys.length > 0;
   const wantAssessments = config.questionSource !== "bank_only";
   const wantBank = config.questionSource !== "assessments_only";
 
@@ -224,21 +225,21 @@ export async function buildStrictDeckFromPlatform(
           .where(kholasaConds.length ? and(...kholasaConds) : undefined)
           .orderBy(asc(lessonKholasaMaterialsTable.lessonOrder), asc(lessonKholasaMaterialsTable.id))
       : Promise.resolve([] as (typeof lessonKholasaMaterialsTable.$inferSelect)[]),
-    wantBank && (config.includeMcq || config.includeTrueFalse)
+    wantBank && (hasManualPickEarly || config.includeMcq || config.includeTrueFalse)
       ? db
           .select()
           .from(questionBankTable)
           .where(qbConds.length ? and(...qbConds) : undefined)
           .orderBy(asc(questionBankTable.id))
       : Promise.resolve([] as (typeof questionBankTable.$inferSelect)[]),
-    wantBank && config.includeEssay
+    wantBank && (hasManualPickEarly || config.includeEssay)
       ? db
           .select()
           .from(essayQuestionBankTable)
           .where(essayConds.length ? and(...essayConds) : undefined)
           .orderBy(asc(essayQuestionBankTable.id))
       : Promise.resolve([] as (typeof essayQuestionBankTable.$inferSelect)[]),
-    wantAssessments && (config.includeMcq || config.includeTrueFalse || config.includeEssay)
+    wantAssessments && (hasManualPickEarly || config.includeMcq || config.includeTrueFalse || config.includeEssay)
       ? queryPresentationAssessments({
           stage: selection.stage,
           unit: selection.unit,
@@ -288,6 +289,7 @@ export async function buildStrictDeckFromPlatform(
   const deckSubtitle = deckSubtitleParts.join(" · ");
 
   type UnifiedQ = {
+    qKey: string;
     questionId?: number;
     questionType: "mcq" | "true_false" | "essay";
     prompt: string;
@@ -350,6 +352,7 @@ export async function buildStrictDeckFromPlatform(
       if (!isPureAssessments && seenMcq.has(key)) continue;
       seenMcq.add(key);
       unifiedMcq.push({
+        qKey: `assess:${a.external_id}`,
         questionId: a.id,
         questionType: "mcq",
         prompt: a.prompt,
@@ -373,6 +376,7 @@ export async function buildStrictDeckFromPlatform(
       if (!isPureAssessments && seenTf.has(key)) continue;
       seenTf.add(key);
       unifiedTf.push({
+        qKey: `assess:${a.external_id}`,
         questionId: a.id,
         questionType: "true_false",
         prompt: a.prompt,
@@ -401,6 +405,7 @@ export async function buildStrictDeckFromPlatform(
       if (!isPureAssessments && seenEssay.has(key)) continue;
       seenEssay.add(key);
       unifiedEssay.push({
+        qKey: `assess:${a.external_id}`,
         questionId: a.id,
         questionType: "essay",
         prompt: a.prompt,
@@ -425,6 +430,7 @@ export async function buildStrictDeckFromPlatform(
       if (seenTf.has(key)) continue;
       seenTf.add(key);
       unifiedTf.push({
+        qKey: `qb:${row.id}`,
         questionId: row.id,
         questionType: "true_false",
         prompt: q.prompt,
@@ -444,6 +450,7 @@ export async function buildStrictDeckFromPlatform(
       if (seenMcq.has(key)) continue;
       seenMcq.add(key);
       unifiedMcq.push({
+        qKey: `qb:${row.id}`,
         questionId: row.id,
         questionType: "mcq",
         prompt: q.prompt,
@@ -469,6 +476,7 @@ export async function buildStrictDeckFromPlatform(
     if (seenEssay.has(key)) continue;
     seenEssay.add(key);
     unifiedEssay.push({
+      qKey: `essay:${row.id}`,
       questionId: row.id,
       questionType: "essay",
       prompt: row.prompt,
@@ -483,46 +491,81 @@ export async function buildStrictDeckFromPlatform(
     });
   }
 
-  // Compute BALANCED per-type quotas so MCQ NEVER starves True/False or Essay!
-  const hasExplicitLimits =
-    config.mcqLimit !== undefined || config.tfLimit !== undefined || config.essayLimit !== undefined;
-  let mcqQuota = config.includeMcq ? unifiedMcq.length : 0;
-  let tfQuota = config.includeTrueFalse ? unifiedTf.length : 0;
-  let essayQuota = config.includeEssay ? unifiedEssay.length : 0;
+  // Optional hand-picked individual question filter ("اختار براحتى")
+  const hasManualSelection = Array.isArray(config.selectedQuestionKeys) && config.selectedQuestionKeys.length > 0;
+  let finalMcqPool = unifiedMcq;
+  let finalTfPool = unifiedTf;
+  let finalEssayPool = unifiedEssay;
 
-  if (hasExplicitLimits) {
-    mcqQuota = config.includeMcq ? Math.min(unifiedMcq.length, config.mcqLimit ?? 10) : 0;
-    tfQuota = config.includeTrueFalse ? Math.min(unifiedTf.length, config.tfLimit ?? 8) : 0;
-    essayQuota = config.includeEssay ? Math.min(unifiedEssay.length, config.essayLimit ?? 10) : 0;
+  if (hasManualSelection) {
+    const pickedSet = new Set(config.selectedQuestionKeys);
+    finalMcqPool = unifiedMcq.filter((q) => pickedSet.has(q.qKey));
+    finalTfPool = unifiedTf.filter((q) => pickedSet.has(q.qKey));
+    finalEssayPool = unifiedEssay.filter((q) => pickedSet.has(q.qKey));
+  }
+
+  // Compute BALANCED per-type quotas (or unlimited ALL when requested!)
+  const hasExplicitLimits =
+    config.mcqLimit !== undefined ||
+    config.tfLimit !== undefined ||
+    config.essayLimit !== undefined ||
+    Boolean(config.includeAllMcq) ||
+    Boolean(config.includeAllTf) ||
+    Boolean(config.includeAllEssay);
+  let mcqQuota = config.includeMcq ? finalMcqPool.length : 0;
+  let tfQuota = config.includeTrueFalse ? finalTfPool.length : 0;
+  let essayQuota = config.includeEssay ? finalEssayPool.length : 0;
+
+  if (hasManualSelection) {
+    // Respect exact hand-picked questions with zero truncation!
+    mcqQuota = finalMcqPool.length;
+    tfQuota = finalTfPool.length;
+    essayQuota = finalEssayPool.length;
+  } else if (hasExplicitLimits) {
+    mcqQuota = config.includeMcq
+      ? config.includeAllMcq
+        ? finalMcqPool.length
+        : Math.min(finalMcqPool.length, config.mcqLimit ?? 10)
+      : 0;
+    tfQuota = config.includeTrueFalse
+      ? config.includeAllTf
+        ? finalTfPool.length
+        : Math.min(finalTfPool.length, config.tfLimit ?? 8)
+      : 0;
+    essayQuota = config.includeEssay
+      ? config.includeAllEssay
+        ? finalEssayPool.length
+        : Math.min(finalEssayPool.length, config.essayLimit ?? 10)
+      : 0;
   } else {
-    const totalBudget = config.maxQuestions === 0 ? 180 : Math.max(3, config.maxQuestions ?? 30);
+    const totalBudget = config.maxQuestions === 0 ? 2000 : Math.max(3, config.maxQuestions ?? 30);
     const activeTypes = [
-      config.includeMcq && unifiedMcq.length > 0 ? "mcq" : null,
-      config.includeTrueFalse && unifiedTf.length > 0 ? "tf" : null,
-      config.includeEssay && unifiedEssay.length > 0 ? "essay" : null,
+      config.includeMcq && finalMcqPool.length > 0 ? "mcq" : null,
+      config.includeTrueFalse && finalTfPool.length > 0 ? "tf" : null,
+      config.includeEssay && finalEssayPool.length > 0 ? "essay" : null,
     ].filter(Boolean) as Array<"mcq" | "tf" | "essay">;
 
     if (activeTypes.length > 0) {
       const baseShare = Math.max(1, Math.floor(totalBudget / activeTypes.length));
-      mcqQuota = activeTypes.includes("mcq") ? Math.min(unifiedMcq.length, baseShare) : 0;
-      tfQuota = activeTypes.includes("tf") ? Math.min(unifiedTf.length, baseShare) : 0;
-      essayQuota = activeTypes.includes("essay") ? Math.min(unifiedEssay.length, baseShare) : 0;
+      mcqQuota = activeTypes.includes("mcq") ? Math.min(finalMcqPool.length, baseShare) : 0;
+      tfQuota = activeTypes.includes("tf") ? Math.min(finalTfPool.length, baseShare) : 0;
+      essayQuota = activeTypes.includes("essay") ? Math.min(finalEssayPool.length, baseShare) : 0;
 
       // Redistribute any leftover budget fairly across types with remaining questions
       let remaining = totalBudget - (mcqQuota + tfQuota + essayQuota);
       while (remaining > 0) {
         let progressed = false;
-        if (activeTypes.includes("mcq") && mcqQuota < unifiedMcq.length && remaining > 0) {
+        if (activeTypes.includes("mcq") && mcqQuota < finalMcqPool.length && remaining > 0) {
           mcqQuota++;
           remaining--;
           progressed = true;
         }
-        if (activeTypes.includes("tf") && tfQuota < unifiedTf.length && remaining > 0) {
+        if (activeTypes.includes("tf") && tfQuota < finalTfPool.length && remaining > 0) {
           tfQuota++;
           remaining--;
           progressed = true;
         }
-        if (activeTypes.includes("essay") && essayQuota < unifiedEssay.length && remaining > 0) {
+        if (activeTypes.includes("essay") && essayQuota < finalEssayPool.length && remaining > 0) {
           essayQuota++;
           remaining--;
           progressed = true;
@@ -775,7 +818,7 @@ export async function buildStrictDeckFromPlatform(
   let addedQ = 0;
 
   if (mcqQuota > 0) {
-    const slice = unifiedMcq.slice(0, mcqQuota);
+    const slice = finalMcqPool.slice(0, mcqQuota);
     const officialCnt = slice.filter((x) => x.isOfficialAssessment).length;
     sourceRefs.add(
       officialCnt > 0
@@ -839,7 +882,7 @@ export async function buildStrictDeckFromPlatform(
   }
 
   if (tfQuota > 0) {
-    const slice = unifiedTf.slice(0, tfQuota);
+    const slice = finalTfPool.slice(0, tfQuota);
     sourceRefs.add(`أسئلة الصواب والخطأ · ${slice.length} سؤال`);
     slides.push({
       id: nextId("sec-tf"),
@@ -883,7 +926,7 @@ export async function buildStrictDeckFromPlatform(
   }
 
   if (essayQuota > 0) {
-    const slice = unifiedEssay.slice(0, essayQuota);
+    const slice = finalEssayPool.slice(0, essayQuota);
     const officialCnt = slice.filter((x) => x.isOfficialAssessment).length;
     sourceRefs.add(
       officialCnt > 0
@@ -993,5 +1036,190 @@ export async function buildStrictDeckFromPlatform(
     outline,
     sourceRefs: Array.from(sourceRefs),
     rawSourceText: rawChunks.join("\n"),
+  };
+}
+
+export interface PreviewQuestionItem {
+  qKey: string;
+  questionType: "mcq" | "true_false" | "essay";
+  prompt: string;
+  lesson: string;
+  badge: string;
+  sourceRef: string;
+  isOfficialAssessment: boolean;
+  answerPreview?: string;
+}
+
+/**
+ * Returns the exact list of questions available for a curriculum / assessments selection
+ * with the exact same `qKey` values accepted by `config.selectedQuestionKeys`,
+ * enabling the teacher to browse and hand-pick any individual questions freely.
+ */
+export async function listPlatformQuestionsForSelection(
+  selection: CurriculumSelection,
+  opts: {
+    questionSource?: "all" | "assessments_only" | "bank_only";
+    assessmentCategory?: "all" | "classwork" | "homework" | "weekly_assessment";
+    assessmentModel?: "all" | "A" | "B" | "C";
+  } = {},
+): Promise<{
+  questions: PreviewQuestionItem[];
+  counts: { total: number; mcq: number; tf: number; essay: number };
+}> {
+  const qbConds = [];
+  const essayConds = [];
+  if (selection.stage) {
+    qbConds.push(eq(questionBankTable.stage, selection.stage));
+    essayConds.push(eq(essayQuestionBankTable.stage, selection.stage));
+  }
+  if (selection.unit && selection.unit !== "all") {
+    qbConds.push(eq(questionBankTable.unit, selection.unit));
+    essayConds.push(eq(essayQuestionBankTable.unit, selection.unit));
+  }
+  if (selection.lessons && selection.lessons.length > 0) {
+    qbConds.push(inArray(questionBankTable.lesson, selection.lessons));
+    essayConds.push(inArray(essayQuestionBankTable.lesson, selection.lessons));
+  }
+
+  const questionSource = opts.questionSource || "all";
+  const wantAssessments = questionSource !== "bank_only";
+  const wantBank = questionSource !== "assessments_only";
+  const isPureAssessments = questionSource === "assessments_only";
+
+  const [qbRows, essayRows, assessmentRows] = await Promise.all([
+    wantBank
+      ? db
+          .select()
+          .from(questionBankTable)
+          .where(qbConds.length ? and(...qbConds) : undefined)
+          .orderBy(asc(questionBankTable.id))
+      : Promise.resolve([] as (typeof questionBankTable.$inferSelect)[]),
+    wantBank
+      ? db
+          .select()
+          .from(essayQuestionBankTable)
+          .where(essayConds.length ? and(...essayConds) : undefined)
+          .orderBy(asc(essayQuestionBankTable.id))
+      : Promise.resolve([] as (typeof essayQuestionBankTable.$inferSelect)[]),
+    wantAssessments
+      ? queryPresentationAssessments({
+          stage: selection.stage,
+          unit: selection.unit,
+          lessons: selection.lessons,
+          category: opts.assessmentCategory || "all",
+          model: opts.assessmentModel || "all",
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const normPrompt = (txt: string) =>
+    txt
+      .toLowerCase()
+      .replace(/[؟?!.,:؛«»"'\(\)\s]+/g, "")
+      .trim();
+
+  const seenMcq = new Set<string>();
+  const seenTf = new Set<string>();
+  const seenEssay = new Set<string>();
+  const questions: PreviewQuestionItem[] = [];
+
+  for (const a of assessmentRows) {
+    const isEn = a.external_id.startsWith("EN-");
+    const catLabel = isEn
+      ? CATEGORY_LABELS_EN[a.assessment_category] || "Assessment"
+      : CATEGORY_LABELS_AR[a.assessment_category] || "تقييم رسمي";
+    const modelTag = isEn
+      ? a.model
+        ? ` · Model ${a.model}`
+        : a.period
+          ? ` · Period ${a.period}`
+          : ""
+      : a.model
+        ? ` · نموذج ${a.model}`
+        : a.period
+          ? ` · حصة ${a.period}`
+          : "";
+    const key = normPrompt(a.prompt);
+
+    if (a.question_type === "mcq") {
+      if (!isPureAssessments && seenMcq.has(key)) continue;
+      seenMcq.add(key);
+    } else if (a.question_type === "true_false") {
+      if (!isPureAssessments && seenTf.has(key)) continue;
+      seenTf.add(key);
+    } else {
+      if (!isPureAssessments && seenEssay.has(key)) continue;
+      seenEssay.add(key);
+    }
+
+    questions.push({
+      qKey: `assess:${a.external_id}`,
+      questionType: a.question_type,
+      prompt: a.prompt,
+      lesson: a.lesson,
+      badge: `${catLabel}${modelTag}`,
+      sourceRef: isEn ? `Ministry (${a.external_id})` : `تقييمات الوزارة (${a.external_id})`,
+      isOfficialAssessment: true,
+      answerPreview: (a.model_answer || a.correct_answer || "").slice(0, 140),
+    });
+  }
+
+  for (const row of qbRows) {
+    const q = row.question;
+    if (!q?.prompt) continue;
+    const key = normPrompt(q.prompt);
+    const optLen = Array.isArray(q.options) ? q.options.length : 0;
+    if (optLen === 2) {
+      if (seenTf.has(key)) continue;
+      seenTf.add(key);
+      questions.push({
+        qKey: `qb:${row.id}`,
+        questionType: "true_false",
+        prompt: q.prompt,
+        lesson: row.lesson || row.unit || "",
+        badge: "صواب أم خطأ",
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        isOfficialAssessment: false,
+        answerPreview: (q.correctAnswer || (q.correctIndex !== undefined && q.options ? q.options[q.correctIndex] : "") || "").slice(0, 120),
+      });
+    } else if (optLen >= 3) {
+      if (seenMcq.has(key)) continue;
+      seenMcq.add(key);
+      questions.push({
+        qKey: `qb:${row.id}`,
+        questionType: "mcq",
+        prompt: q.prompt,
+        lesson: row.lesson || row.unit || "",
+        badge: "اختيار من متعدد",
+        sourceRef: `بنك الأسئلة #${row.id}`,
+        isOfficialAssessment: false,
+        answerPreview: (q.correctAnswer || (q.correctIndex !== undefined && q.options ? q.options[q.correctIndex] : "") || "").slice(0, 120),
+      });
+    }
+  }
+
+  for (const row of essayRows) {
+    if (!row.prompt) continue;
+    const key = normPrompt(row.prompt);
+    if (seenEssay.has(key)) continue;
+    seenEssay.add(key);
+    questions.push({
+      qKey: `essay:${row.id}`,
+      questionType: "essay",
+      prompt: row.prompt,
+      lesson: row.lesson || row.unit || "",
+      badge: "سؤال مقالي",
+      sourceRef: `بنك المقالي #${row.id}`,
+      isOfficialAssessment: false,
+      answerPreview: (row.modelAnswer || "").slice(0, 140),
+    });
+  }
+
+  const mcq = questions.filter((q) => q.questionType === "mcq").length;
+  const tf = questions.filter((q) => q.questionType === "true_false").length;
+  const essay = questions.filter((q) => q.questionType === "essay").length;
+  return {
+    questions,
+    counts: { total: questions.length, mcq, tf, essay },
   };
 }

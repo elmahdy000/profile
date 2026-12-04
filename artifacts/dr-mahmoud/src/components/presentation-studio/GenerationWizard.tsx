@@ -147,6 +147,26 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
   const [assessLessons, setAssessLessons] = useState<string[]>([]);
   const [assessPureMode, setAssessPureMode] = useState<boolean>(true);
 
+  // Free Manual Question Picker Modal ("اختار الأسئلة براحتك")
+  interface PreviewQ {
+    qKey: string;
+    questionType: "mcq" | "true_false" | "essay";
+    prompt: string;
+    lesson: string;
+    badge: string;
+    sourceRef: string;
+    isOfficialAssessment: boolean;
+    answerPreview?: string;
+  }
+  const [showManualPicker, setShowManualPicker] = useState(false);
+  const [loadingManualQs, setLoadingManualQs] = useState(false);
+  const [manualQuestions, setManualQuestions] = useState<PreviewQ[]>([]);
+  const [manualCounts, setManualCounts] = useState({ total: 0, mcq: 0, tf: 0, essay: 0 });
+  const [manualPickedKeys, setManualPickedKeys] = useState<string[]>([]);
+  const [manualTypeFilter, setManualTypeFilter] = useState<"all" | "mcq" | "true_false" | "essay">("all");
+  const [manualSourceFilter, setManualSourceFilter] = useState<"all" | "official" | "bank">("all");
+  const [manualSearch, setManualSearch] = useState("");
+
   // Platform Curriculum Data
   const [loadingSources, setLoadingSources] = useState(true);
   const [stages, setStages] = useState<CurriculumStage[]>([]);
@@ -315,6 +335,7 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
 
   const handleSelectSourceTab = (tabId: "curriculum" | "assessments" | "quiz" | "external") => {
     setSourceTab(tabId);
+    setManualPickedKeys([]);
     if (tabId === "assessments") {
       const targetSt = currentAssessStageObj?.stage || assessStage;
       const isEn = targetSt.includes("لغات") || targetSt.toLowerCase().includes("languages");
@@ -328,10 +349,14 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
         includeMcq: true,
         includeTrueFalse: false,
         includeEssay: true,
-        mcqLimit: 350,
+        includeAllMcq: true,
+        includeAllTf: false,
+        includeAllEssay: true,
+        mcqLimit: 2000,
         tfLimit: 0,
-        essayLimit: 350,
-        maxQuestions: 600,
+        essayLimit: 2000,
+        maxQuestions: 2000,
+        selectedQuestionKeys: undefined,
       }));
     } else if (tabId === "curriculum") {
       const isEn = selectedStage.includes("لغات") || selectedStage.toLowerCase().includes("languages");
@@ -346,13 +371,164 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
         includeMcq: true,
         includeTrueFalse: true,
         includeEssay: true,
+        includeAllMcq: false,
+        includeAllTf: false,
+        includeAllEssay: false,
         mcqLimit: 10,
         tfLimit: 8,
         essayLimit: 10,
         maxQuestions: 30,
+        selectedQuestionKeys: undefined,
       }));
     }
   };
+
+  const applyQuickQuestionPreset = (preset: "all_questions" | "all_essay" | "all_mcq" | "all_tf" | "balanced") => {
+    setManualPickedKeys([]);
+    if (preset === "all_questions") {
+      const isAssessTab = sourceTab === "assessments";
+      setConfig((c) => ({
+        ...c,
+        includeMcq: true,
+        includeTrueFalse: !isAssessTab,
+        includeEssay: true,
+        includeAllMcq: true,
+        includeAllTf: !isAssessTab,
+        includeAllEssay: true,
+        mcqLimit: 2000,
+        tfLimit: isAssessTab ? 0 : 2000,
+        essayLimit: 2000,
+        maxQuestions: 2000,
+        selectedQuestionKeys: undefined,
+      }));
+    } else if (preset === "all_essay") {
+      if (sourceTab === "assessments") setAssessPureMode(true);
+      setConfig((c) => ({
+        ...c,
+        includeExplanation: false,
+        includeDefinitions: false,
+        includeMcq: false,
+        includeTrueFalse: false,
+        includeEssay: true,
+        includeAllMcq: false,
+        includeAllTf: false,
+        includeAllEssay: true,
+        mcqLimit: 0,
+        tfLimit: 0,
+        essayLimit: 2000,
+        maxQuestions: 2000,
+        selectedQuestionKeys: undefined,
+      }));
+    } else if (preset === "all_mcq") {
+      if (sourceTab === "assessments") setAssessPureMode(true);
+      setConfig((c) => ({
+        ...c,
+        includeExplanation: false,
+        includeDefinitions: false,
+        includeMcq: true,
+        includeTrueFalse: false,
+        includeEssay: false,
+        includeAllMcq: true,
+        includeAllTf: false,
+        includeAllEssay: false,
+        mcqLimit: 2000,
+        tfLimit: 0,
+        essayLimit: 0,
+        maxQuestions: 2000,
+        selectedQuestionKeys: undefined,
+      }));
+    } else if (preset === "all_tf") {
+      setConfig((c) => ({
+        ...c,
+        includeExplanation: false,
+        includeDefinitions: false,
+        includeMcq: false,
+        includeTrueFalse: true,
+        includeEssay: false,
+        includeAllMcq: false,
+        includeAllTf: true,
+        includeAllEssay: false,
+        mcqLimit: 0,
+        tfLimit: 2000,
+        essayLimit: 0,
+        maxQuestions: 2000,
+        selectedQuestionKeys: undefined,
+      }));
+    } else {
+      setConfig((c) => ({
+        ...c,
+        includeExplanation: true,
+        includeDefinitions: true,
+        includeMcq: true,
+        includeTrueFalse: true,
+        includeEssay: true,
+        includeAllMcq: false,
+        includeAllTf: false,
+        includeAllEssay: false,
+        mcqLimit: 10,
+        tfLimit: 8,
+        essayLimit: 10,
+        maxQuestions: 30,
+        selectedQuestionKeys: undefined,
+      }));
+    }
+  };
+
+  const openManualQuestionPicker = async () => {
+    setShowManualPicker(true);
+    setLoadingManualQs(true);
+    setManualTypeFilter("all");
+    setManualSourceFilter("all");
+    setManualSearch("");
+    try {
+      const curriculum =
+        sourceTab === "assessments"
+          ? {
+              stage: currentAssessStageObj?.stage || assessStage,
+              unit: assessmentScope === "all_units" ? "all" : currentAssessUnitObj?.unit || assessUnit || undefined,
+              lessons: assessmentScope === "lesson" ? assessLessons : [],
+            }
+          : {
+              stage: selectedStage,
+              unit: selectedUnit || undefined,
+              lessons: selectedLessons,
+            };
+      const res = await fetch("/api/admin/presentation-studio/preview-questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          curriculum,
+          questionSource: sourceTab === "assessments" ? "assessments_only" : config.questionSource || "all",
+          assessmentCategory: config.assessmentCategory || "all",
+          assessmentModel: config.assessmentModel || "all",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر تحميل الأسئلة");
+      setManualQuestions(data.questions || []);
+      setManualCounts(data.counts || { total: 0, mcq: 0, tf: 0, essay: 0 });
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setShowManualPicker(false);
+    } finally {
+      setLoadingManualQs(false);
+    }
+  };
+
+  const filteredManualQuestions = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase();
+    return manualQuestions.filter((item) => {
+      if (manualTypeFilter !== "all" && item.questionType !== manualTypeFilter) return false;
+      if (manualSourceFilter === "official" && !item.isOfficialAssessment) return false;
+      if (manualSourceFilter === "bank" && item.isOfficialAssessment) return false;
+      if (q) {
+        const hay = `${item.prompt} ${item.lesson} ${item.badge} ${item.sourceRef}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [manualQuestions, manualTypeFilter, manualSourceFilter, manualSearch]);
 
   const toggleLesson = (lessonName: string) => {
     setSelectedLessons((prev) =>
@@ -492,11 +668,17 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
           questionSource: "assessments_only" as const,
           includeExplanation: !assessPureMode,
           includeDefinitions: !assessPureMode,
+          includeMcq: manualPickedKeys.length > 0 ? true : config.includeMcq,
           includeTrueFalse: false,
-          mcqLimit: config.includeMcq ? 350 : 0,
+          includeEssay: manualPickedKeys.length > 0 ? true : config.includeEssay,
+          includeAllMcq: config.includeMcq,
+          includeAllTf: false,
+          includeAllEssay: config.includeEssay,
+          mcqLimit: config.includeMcq ? 2000 : 0,
           tfLimit: 0,
-          essayLimit: config.includeEssay ? 350 : 0,
-          maxQuestions: 600,
+          essayLimit: config.includeEssay ? 2000 : 0,
+          maxQuestions: 2000,
+          selectedQuestionKeys: manualPickedKeys.length > 0 ? manualPickedKeys : undefined,
         },
         curriculum: {
           stage: activeStage,
@@ -521,7 +703,10 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
               : undefined;
 
     return {
-      config,
+      config: {
+        ...config,
+        selectedQuestionKeys: manualPickedKeys.length > 0 ? manualPickedKeys : undefined,
+      },
       curriculum,
       sources: extractedSources,
       prompt: prompt.trim(),
@@ -1166,13 +1351,66 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                       </div>
                     </div>
 
+                    {/* Quick Free-Choice Presets + Manual Picker in Assessments Tab */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => applyQuickQuestionPreset("all_questions")}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-xs font-extrabold text-emerald-200"
+                      >
+                        كل الأسئلة كاملة (اختياري + مقالي)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyQuickQuestionPreset("all_essay")}
+                        className="px-3 py-1.5 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 border border-purple-500/40 text-xs font-extrabold text-purple-200"
+                      >
+                        المقالي كامل فقط
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyQuickQuestionPreset("all_mcq")}
+                        className="px-3 py-1.5 rounded-xl bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-xs font-extrabold text-sky-200"
+                      >
+                        الاختياري كامل فقط (MCQ)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openManualQuestionPicker()}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-xs font-black text-amber-200 flex items-center gap-1.5"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5" />
+                        <span>
+                          اختار أسئلة بعينها (براحتك)
+                          {manualPickedKeys.length > 0 ? ` — ${manualPickedKeys.length} محدد` : ""}
+                        </span>
+                      </button>
+                      {manualPickedKeys.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setManualPickedKeys([])}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-[11px] font-bold"
+                        >
+                          مسح الاختيار اليدوي
+                        </button>
+                      )}
+                    </div>
+
                     {/* Live Selection Summary Banner */}
                     <div className="p-3.5 rounded-xl bg-emerald-950/50 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-3">
                       <div className="text-xs font-bold text-emerald-200">
                         <span className="font-black text-white">المحدد حالياً: </span>
-                        {selectedAssessmentSummary.lessonsCount} درس ·{" "}
-                        <span className="text-emerald-300 font-black">{selectedAssessmentSummary.total} سؤال تقييم وزاري</span>{" "}
-                        ({selectedAssessmentSummary.mcq} اختياري + {selectedAssessmentSummary.essay} مقالي) — التزام حرفي 100% بالملفات المرفوعة
+                        {manualPickedKeys.length > 0 ? (
+                          <span className="text-amber-300 font-black">
+                            {manualPickedKeys.length} سؤال مختار يدوياً بعناية من تقييمات الوزارة
+                          </span>
+                        ) : (
+                          <>
+                            {selectedAssessmentSummary.lessonsCount} درس ·{" "}
+                            <span className="text-emerald-300 font-black">{selectedAssessmentSummary.total} سؤال تقييم وزاري</span>{" "}
+                            ({selectedAssessmentSummary.mcq} اختياري + {selectedAssessmentSummary.essay} مقالي) — التزام حرفي 100% بالملفات المرفوعة
+                          </>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -1325,6 +1563,86 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                             </button>
                           );
                         })}
+                      </div>
+                    </div>
+
+                    {/* Quick Free-Choice Question Mode Bar in Curriculum Tab too! */}
+                    <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                      <div className="text-xs font-extrabold text-sky-300">
+                        اختيار سريع للأسئلة (اختر الكل أو نوعاً محدداً كاملاً أو اختار أسئلة بعينها براحتك):
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => applyQuickQuestionPreset("all_questions")}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                            config.includeAllMcq && config.includeAllTf && config.includeAllEssay && manualPickedKeys.length === 0
+                              ? "bg-emerald-600 border-emerald-400 text-white"
+                              : "bg-emerald-600/20 hover:bg-emerald-600/35 border-emerald-500/40 text-emerald-200"
+                          }`}
+                        >
+                          كل الأسئلة كاملة (الكل بدون حد)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyQuickQuestionPreset("all_essay")}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                            config.includeAllEssay && !config.includeMcq && !config.includeTrueFalse && manualPickedKeys.length === 0
+                              ? "bg-purple-600 border-purple-400 text-white"
+                              : "bg-purple-600/20 hover:bg-purple-600/35 border-purple-500/40 text-purple-200"
+                          }`}
+                        >
+                          المقالي كامل فقط
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyQuickQuestionPreset("all_mcq")}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                            config.includeAllMcq && !config.includeEssay && !config.includeTrueFalse && manualPickedKeys.length === 0
+                              ? "bg-blue-600 border-blue-400 text-white"
+                              : "bg-blue-600/20 hover:bg-blue-600/35 border-blue-500/40 text-sky-200"
+                          }`}
+                        >
+                          الاختياري كامل فقط (MCQ)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyQuickQuestionPreset("all_tf")}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                            config.includeAllTf && !config.includeMcq && !config.includeEssay && manualPickedKeys.length === 0
+                              ? "bg-amber-600 border-amber-400 text-white"
+                              : "bg-amber-600/20 hover:bg-amber-600/35 border-amber-500/40 text-amber-200"
+                          }`}
+                        >
+                          صح وخطأ كامل فقط (T/F)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyQuickQuestionPreset("balanced")}
+                          className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                        >
+                          شرح + متوازن (10/8/10)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openManualQuestionPicker()}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-xs font-black text-amber-200 flex items-center gap-1.5"
+                        >
+                          <ClipboardList className="w-3.5 h-3.5" />
+                          <span>
+                            تصفح واختيار أسئلة بعينها (براحتك)
+                            {manualPickedKeys.length > 0 ? ` — ${manualPickedKeys.length} محدد` : ""}
+                          </span>
+                        </button>
+                        {manualPickedKeys.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setManualPickedKeys([])}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-[11px] font-bold"
+                          >
+                            مسح الاختيار اليدوي
+                          </button>
+                        )}
                       </div>
                     </div>
                   </>
@@ -1632,7 +1950,7 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    max={150}
+                    max={2000}
                     value={config.maxQuestions}
                     onChange={(e) => setConfig((c) => ({ ...c, maxQuestions: Math.max(0, Number(e.target.value) || 0) }))}
                     className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-white"
@@ -1729,26 +2047,45 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
               <div className="p-4 rounded-2xl bg-slate-900/80 border border-blue-500/30 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-black text-sky-300">
-                    توزيع أنواع الأسئلة وتقييمات الوزارة (اختياري + صح/خطأ + مقالي)
+                    توزيع أنواع الأسئلة وتقييمات الوزارة (اختر الكل أو حدد العدد بحرية أو اختار أسئلة بعينها)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setConfig((c) => ({
-                        ...c,
-                        includeMcq: true,
-                        includeTrueFalse: true,
-                        includeEssay: true,
-                        mcqLimit: 60,
-                        tfLimit: 60,
-                        essayLimit: 60,
-                        maxQuestions: 180,
-                      }))
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-[11px] font-extrabold text-sky-200"
-                  >
-                    تضمين كل أسئلة الدرس (MCQ + صح/خطأ + مقالي)
-                  </button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyQuickQuestionPreset("all_questions")}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-[11px] font-extrabold text-emerald-200"
+                    >
+                      كل الأسئلة (الكل بدون حد)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickQuestionPreset("all_essay")}
+                      className="px-2.5 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-500/40 text-[11px] font-extrabold text-purple-200"
+                    >
+                      المقالي كامل فقط
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickQuestionPreset("all_mcq")}
+                      className="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-[11px] font-extrabold text-sky-200"
+                    >
+                      الاختياري كامل فقط
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickQuestionPreset("all_tf")}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/40 text-[11px] font-extrabold text-amber-200"
+                    >
+                      صح/خطأ كامل فقط
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openManualQuestionPicker()}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-[11px] font-black text-amber-200"
+                    >
+                      اختار براحتك ({manualPickedKeys.length > 0 ? `${manualPickedKeys.length} محدد` : "تصفح"})
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -1788,45 +2125,105 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-sky-300 mb-1">عدد الاختياري (MCQ)</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-bold text-sky-300">عدد الاختياري (MCQ)</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfig((c) => ({
+                            ...c,
+                            includeMcq: true,
+                            includeAllMcq: !c.includeAllMcq,
+                            mcqLimit: !c.includeAllMcq ? 2000 : 10,
+                          }))
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                          config.includeAllMcq ? "bg-sky-500 text-slate-950" : "bg-slate-800 text-sky-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        الكل
+                      </button>
+                    </div>
                     <input
                       type="number"
                       min={0}
-                      max={150}
-                      value={config.mcqLimit ?? 10}
+                      max={2000}
+                      disabled={Boolean(config.includeAllMcq)}
+                      value={config.includeAllMcq ? "" : (config.mcqLimit ?? 10)}
+                      placeholder={config.includeAllMcq ? "الكل بدون حد" : "10"}
                       onChange={(e) => {
                         const v = Math.max(0, Number(e.target.value) || 0);
-                        setConfig((c) => ({ ...c, mcqLimit: v, includeMcq: v > 0 }));
+                        setConfig((c) => ({ ...c, mcqLimit: v, includeMcq: v > 0, includeAllMcq: false }));
                       }}
-                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono disabled:opacity-60"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-amber-300 mb-1">عدد صح وخطأ (T/F)</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-bold text-amber-300">عدد صح وخطأ (T/F)</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfig((c) => ({
+                            ...c,
+                            includeTrueFalse: true,
+                            includeAllTf: !c.includeAllTf,
+                            tfLimit: !c.includeAllTf ? 2000 : 8,
+                          }))
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                          config.includeAllTf ? "bg-amber-400 text-slate-950" : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        الكل
+                      </button>
+                    </div>
                     <input
                       type="number"
                       min={0}
-                      max={150}
-                      value={config.tfLimit ?? 8}
+                      max={2000}
+                      disabled={Boolean(config.includeAllTf)}
+                      value={config.includeAllTf ? "" : (config.tfLimit ?? 8)}
+                      placeholder={config.includeAllTf ? "الكل بدون حد" : "8"}
                       onChange={(e) => {
                         const v = Math.max(0, Number(e.target.value) || 0);
-                        setConfig((c) => ({ ...c, tfLimit: v, includeTrueFalse: v > 0 }));
+                        setConfig((c) => ({ ...c, tfLimit: v, includeTrueFalse: v > 0, includeAllTf: false }));
                       }}
-                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono disabled:opacity-60"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-purple-300 mb-1">عدد المقالي (Essay)</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-bold text-purple-300">عدد المقالي (Essay)</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfig((c) => ({
+                            ...c,
+                            includeEssay: true,
+                            includeAllEssay: !c.includeAllEssay,
+                            essayLimit: !c.includeAllEssay ? 2000 : 10,
+                          }))
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                          config.includeAllEssay ? "bg-purple-400 text-slate-950" : "bg-slate-800 text-purple-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        الكل
+                      </button>
+                    </div>
                     <input
                       type="number"
                       min={0}
-                      max={150}
-                      value={config.essayLimit ?? 10}
+                      max={2000}
+                      disabled={Boolean(config.includeAllEssay)}
+                      value={config.includeAllEssay ? "" : (config.essayLimit ?? 10)}
+                      placeholder={config.includeAllEssay ? "الكل بدون حد" : "10"}
                       onChange={(e) => {
                         const v = Math.max(0, Number(e.target.value) || 0);
-                        setConfig((c) => ({ ...c, essayLimit: v, includeEssay: v > 0 }));
+                        setConfig((c) => ({ ...c, essayLimit: v, includeEssay: v > 0, includeAllEssay: false }));
                       }}
-                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono"
+                      className="w-full h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-black text-white font-mono disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -2343,6 +2740,234 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
           </div>
         )}
       </main>
+
+      {/* Interactive Manual Question Picker Modal ("اختار الأسئلة براحتك") */}
+      {showManualPicker && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+        >
+          <div className="w-full max-w-4xl max-h-[88vh] rounded-3xl bg-[#0F172A] border border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                  <ClipboardList className="w-4 h-4 text-amber-400" />
+                  تصفح واختيار الأسئلة بحرية ({manualPickedKeys.length} محدد من {manualCounts.total})
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  اختر أي مجموعة أسئلة يدوياً أو حدد نوعاً كاملاً (مثلاً كل المقالي أو كل الاختياري) بضغطة واحدة
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManualPicker(false)}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filters + Quick Select Bar */}
+            <div className="px-5 py-3 border-b border-slate-800 bg-slate-900/60 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={manualSearch}
+                  onChange={(e) => setManualSearch(e.target.value)}
+                  placeholder="ابحث داخل نص السؤال أو الدرس أو رقم التقييم..."
+                  className="flex-1 min-w-[200px] h-9 px-3 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white outline-none focus:border-blue-500"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "all", label: `الكل (${manualCounts.total})` },
+                      { id: "mcq", label: `اختياري (${manualCounts.mcq})` },
+                      { id: "true_false", label: `صح/خطأ (${manualCounts.tf})` },
+                      { id: "essay", label: `مقالي (${manualCounts.essay})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setManualTypeFilter(f.id)}
+                      className={`px-2.5 h-9 rounded-xl text-[11px] font-extrabold border transition ${
+                        manualTypeFilter === f.id
+                          ? "bg-blue-600 border-blue-400 text-white"
+                          : "bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {sourceTab !== "assessments" && (
+                  <select
+                    value={manualSourceFilter}
+                    onChange={(e) => setManualSourceFilter(e.target.value as "all" | "official" | "bank")}
+                    className="h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-700 text-[11px] font-bold text-white"
+                  >
+                    <option value="all">كل المصادر</option>
+                    <option value="official">تقييمات الوزارة فقط</option>
+                    <option value="bank">بنك المنصة فقط</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-bold text-slate-400">تحديد سريع:</span>
+                <button
+                  type="button"
+                  onClick={() => setManualPickedKeys(filteredManualQuestions.map((q) => q.qKey))}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 font-extrabold"
+                >
+                  تحديد كل الظاهر ({filteredManualQuestions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualPickedKeys(manualQuestions.filter((q) => q.questionType === "essay").map((q) => q.qKey))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 font-extrabold"
+                >
+                  كل المقالي كامل ({manualCounts.essay})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualPickedKeys(manualQuestions.filter((q) => q.questionType === "mcq").map((q) => q.qKey))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 text-sky-200 font-extrabold"
+                >
+                  كل الاختياري كامل ({manualCounts.mcq})
+                </button>
+                {manualCounts.tf > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualPickedKeys(
+                        manualQuestions.filter((q) => q.questionType === "true_false").map((q) => q.qKey),
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 font-extrabold"
+                  >
+                    كل صح/خطأ كامل ({manualCounts.tf})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setManualPickedKeys([])}
+                  className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-bold"
+                >
+                  مسح التحديد
+                </button>
+              </div>
+            </div>
+
+            {/* Question List */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {loadingManualQs ? (
+                <div className="py-16 flex items-center justify-center gap-3 text-slate-400">
+                  <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
+                  <span className="text-sm font-bold">جاري تحميل جميع الأسئلة المتاحة...</span>
+                </div>
+              ) : filteredManualQuestions.length === 0 ? (
+                <div className="py-12 text-center text-sm font-bold text-slate-400">
+                  لا توجد أسئلة مطابقة للفلتر الحالي.
+                </div>
+              ) : (
+                filteredManualQuestions.map((item, idx) => {
+                  const checked = manualPickedKeys.includes(item.qKey);
+                  return (
+                    <button
+                      key={item.qKey}
+                      type="button"
+                      onClick={() =>
+                        setManualPickedKeys((prev) =>
+                          prev.includes(item.qKey) ? prev.filter((k) => k !== item.qKey) : [...prev, item.qKey],
+                        )
+                      }
+                      className={`w-full p-3 rounded-xl border text-right transition flex items-start justify-between gap-3 ${
+                        checked
+                          ? "bg-emerald-600/20 border-emerald-400 text-white"
+                          : "bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                            #{idx + 1}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full ${
+                              item.questionType === "essay"
+                                ? "bg-purple-500/20 text-purple-300"
+                                : item.questionType === "true_false"
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-blue-500/20 text-sky-300"
+                            }`}
+                          >
+                            {item.questionType === "essay"
+                              ? "مقالي"
+                              : item.questionType === "true_false"
+                                ? "صح/خطأ"
+                                : "اختياري"}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                            {item.badge}
+                          </span>
+                          <span className="text-slate-400 truncate max-w-[260px]">{item.sourceRef}</span>
+                        </div>
+                        <div className="text-xs font-bold text-white leading-relaxed">{item.prompt}</div>
+                        {item.answerPreview && (
+                          <div className="text-[11px] text-emerald-300/85 truncate">
+                            الإجابة: {item.answerPreview}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-1 ${
+                          checked ? "bg-emerald-500 border-emerald-400 text-slate-950" : "border-slate-600"
+                        }`}
+                      >
+                        {checked && <Check className="w-3.5 h-3.5" />}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-900/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs font-bold text-slate-300">
+                المختار حالياً:{" "}
+                <span className="text-emerald-400 font-black">{manualPickedKeys.length} سؤال</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualPicker(false)}
+                  className="h-10 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-slate-200"
+                >
+                  حفظ الاختيار والعودة
+                </button>
+                <button
+                  type="button"
+                  disabled={manualPickedKeys.length === 0 || generating}
+                  onClick={() => {
+                    setShowManualPicker(false);
+                    void handleGenerateDeck(false);
+                  }}
+                  className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>توليد العرض بهذه الأسئلة ({manualPickedKeys.length})</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

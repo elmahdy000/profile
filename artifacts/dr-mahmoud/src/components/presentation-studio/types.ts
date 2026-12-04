@@ -169,6 +169,10 @@ export interface GenerationConfig {
   mcqLimit?: number;
   tfLimit?: number;
   essayLimit?: number;
+  includeAllMcq?: boolean;
+  includeAllTf?: boolean;
+  includeAllEssay?: boolean;
+  selectedQuestionKeys?: string[];
   questionSource?: "all" | "assessments_only" | "bank_only";
   assessmentCategory?: "all" | "classwork" | "homework" | "weekly_assessment";
   assessmentModel?: "all" | "A" | "B" | "C";

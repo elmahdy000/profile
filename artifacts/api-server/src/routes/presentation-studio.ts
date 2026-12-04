@@ -26,6 +26,7 @@ import {
 } from "../presentation-studio/document-extractor";
 import {
   buildStrictDeckFromPlatform,
+  listPlatformQuestionsForSelection,
   type CurriculumSelection,
 } from "../presentation-studio/curriculum-deck-builder";
 import {
@@ -198,6 +199,31 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
       }));
 
     res.json({ stages, quizzes: quizList });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1.5 POST /api/admin/presentation-studio/preview-questions
+// Lists every available question (Assessments + Question Bank + Essay Bank) for free manual picking ("اختار براحتى")
+router.post("/admin/presentation-studio/preview-questions", requireAdmin, async (req, res, next) => {
+  try {
+    await ensurePresentationStudioTables();
+    const curriculum: CurriculumSelection = req.body?.curriculum || {};
+    const questionSource = (req.body?.questionSource || "all") as "all" | "assessments_only" | "bank_only";
+    const assessmentCategory = (req.body?.assessmentCategory || "all") as
+      | "all"
+      | "classwork"
+      | "homework"
+      | "weekly_assessment";
+    const assessmentModel = (req.body?.assessmentModel || "all") as "all" | "A" | "B" | "C";
+
+    const result = await listPlatformQuestionsForSelection(curriculum, {
+      questionSource,
+      assessmentCategory,
+      assessmentModel,
+    });
+    res.json({ success: true, ...result });
   } catch (err) {
     next(err);
   }
