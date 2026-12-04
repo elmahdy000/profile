@@ -171,6 +171,7 @@ export interface GenerationConfig {
   essayLimit?: number;
   questionSource?: "all" | "assessments_only" | "bank_only";
   assessmentCategory?: "all" | "classwork" | "homework" | "weekly_assessment";
+  assessmentModel?: "all" | "A" | "B" | "C";
   questionTimerSeconds: number;
   generateImages?: boolean;
   enableWebResearch?: boolean;

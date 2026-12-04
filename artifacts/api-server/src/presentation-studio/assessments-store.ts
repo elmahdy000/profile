@@ -293,6 +293,7 @@ export async function queryPresentationAssessments(params: {
   unit?: string;
   lessons?: string[];
   category?: "all" | "classwork" | "homework" | "weekly_assessment";
+  model?: "all" | "A" | "B" | "C";
 }): Promise<AssessmentQuestionRow[]> {
   await ensureAssessmentsSeeded();
   const conds: ReturnType<typeof sql>[] = [];
@@ -300,6 +301,9 @@ export async function queryPresentationAssessments(params: {
   if (params.unit && params.unit !== "all") conds.push(sql`unit = ${params.unit}`);
   if (params.category && params.category !== "all") {
     conds.push(sql`assessment_category = ${params.category}`);
+  }
+  if (params.model && params.model !== "all") {
+    conds.push(sql`model = ${params.model}`);
   }
 
   let whereSql = sql`TRUE`;
@@ -321,24 +325,52 @@ export async function queryPresentationAssessments(params: {
 }
 
 export async function getAssessmentCountsByLesson(): Promise<
-  Array<{ stage: string; unit: string; lesson: string; mcqCount: number; tfCount: number; essayCount: number }>
+  Array<{
+    stage: string;
+    unit: string;
+    lesson: string;
+    lessonCode: string;
+    mcqCount: number;
+    tfCount: number;
+    essayCount: number;
+    classworkCount: number;
+    homeworkCount: number;
+    weeklyCount: number;
+    modelACount: number;
+    modelBCount: number;
+    modelCCount: number;
+  }>
 > {
   await ensureAssessmentsSeeded();
   const resDb: any = await db.execute(sql`
     SELECT
-      stage, unit, lesson,
+      stage, unit, lesson, MIN(lesson_code) AS lesson_code,
       COUNT(*) FILTER (WHERE question_type = 'mcq')::int AS mcq_count,
       COUNT(*) FILTER (WHERE question_type = 'true_false')::int AS tf_count,
-      COUNT(*) FILTER (WHERE question_type = 'essay')::int AS essay_count
+      COUNT(*) FILTER (WHERE question_type = 'essay')::int AS essay_count,
+      COUNT(*) FILTER (WHERE assessment_category = 'classwork')::int AS classwork_count,
+      COUNT(*) FILTER (WHERE assessment_category = 'homework')::int AS homework_count,
+      COUNT(*) FILTER (WHERE assessment_category = 'weekly_assessment')::int AS weekly_count,
+      COUNT(*) FILTER (WHERE model = 'A')::int AS model_a_count,
+      COUNT(*) FILTER (WHERE model = 'B')::int AS model_b_count,
+      COUNT(*) FILTER (WHERE model = 'C')::int AS model_c_count
     FROM presentation_assessment_questions
-    GROUP BY stage, unit, lesson;
+    GROUP BY stage, unit, lesson
+    ORDER BY MIN(lesson_code) ASC;
   `);
   return rowsOf(resDb).map((r) => ({
     stage: r.stage,
     unit: r.unit,
     lesson: r.lesson,
+    lessonCode: String(r.lesson_code || ""),
     mcqCount: Number(r.mcq_count || 0),
     tfCount: Number(r.tf_count || 0),
     essayCount: Number(r.essay_count || 0),
+    classworkCount: Number(r.classwork_count || 0),
+    homeworkCount: Number(r.homework_count || 0),
+    weeklyCount: Number(r.weekly_count || 0),
+    modelACount: Number(r.model_a_count || 0),
+    modelBCount: Number(r.model_b_count || 0),
+    modelCCount: Number(r.model_c_count || 0),
   }));
 }

@@ -111,6 +111,13 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
       assessmentCount: number;
       assessmentMcqCount: number;
       assessmentEssayCount: number;
+      assessmentLessonCode?: string;
+      assessmentClassworkCount: number;
+      assessmentHomeworkCount: number;
+      assessmentWeeklyCount: number;
+      assessmentModelACount: number;
+      assessmentModelBCount: number;
+      assessmentModelCCount: number;
     };
     const tree = new Map<string, Map<string, Map<string, LessonInfo>>>();
     const ensureNode = (stage: string, unit: string, lesson: string): LessonInfo => {
@@ -128,6 +135,12 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
           assessmentCount: 0,
           assessmentMcqCount: 0,
           assessmentEssayCount: 0,
+          assessmentClassworkCount: 0,
+          assessmentHomeworkCount: 0,
+          assessmentWeeklyCount: 0,
+          assessmentModelACount: 0,
+          assessmentModelBCount: 0,
+          assessmentModelCCount: 0,
         });
       }
       return lMap.get(lesson)!;
@@ -151,9 +164,16 @@ router.get("/admin/presentation-studio/curriculum-sources", requireAdmin, async 
     for (const a of assessmentCounts) {
       if (!a.stage || !a.unit || !a.lesson) continue;
       const node = ensureNode(a.stage, a.unit, a.lesson);
+      node.assessmentLessonCode = a.lessonCode || node.assessmentLessonCode;
       node.assessmentMcqCount += a.mcqCount;
       node.assessmentEssayCount += a.essayCount;
       node.assessmentCount += a.mcqCount + a.tfCount + a.essayCount;
+      node.assessmentClassworkCount += a.classworkCount;
+      node.assessmentHomeworkCount += a.homeworkCount;
+      node.assessmentWeeklyCount += a.weeklyCount;
+      node.assessmentModelACount += a.modelACount;
+      node.assessmentModelBCount += a.modelBCount;
+      node.assessmentModelCCount += a.modelCCount;
     }
 
     const stages = Array.from(tree.entries()).map(([stage, uMap]) => ({

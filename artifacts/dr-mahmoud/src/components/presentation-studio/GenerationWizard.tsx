@@ -52,6 +52,13 @@ interface CurriculumStage {
       assessmentCount?: number;
       assessmentMcqCount?: number;
       assessmentEssayCount?: number;
+      assessmentLessonCode?: string;
+      assessmentClassworkCount?: number;
+      assessmentHomeworkCount?: number;
+      assessmentWeeklyCount?: number;
+      assessmentModelACount?: number;
+      assessmentModelBCount?: number;
+      assessmentModelCCount?: number;
     }>;
   }>;
 }
@@ -121,6 +128,7 @@ const DEFAULT_CONFIG: GenerationConfig = {
   essayLimit: 10,
   questionSource: "all",
   assessmentCategory: "all",
+  assessmentModel: "all",
   questionTimerSeconds: 0,
 };
 
@@ -131,7 +139,13 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
   onDeckReady,
 }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [sourceTab, setSourceTab] = useState<"curriculum" | "quiz" | "external">("curriculum");
+  const [sourceTab, setSourceTab] = useState<"curriculum" | "assessments" | "quiz" | "external">("curriculum");
+  // Dedicated Ministry Assessments Selector State (unit-level OR lesson-level!)
+  const [assessmentScope, setAssessmentScope] = useState<"lesson" | "unit" | "all_units">("lesson");
+  const [assessStage, setAssessStage] = useState<string>("");
+  const [assessUnit, setAssessUnit] = useState<string>("");
+  const [assessLessons, setAssessLessons] = useState<string[]>([]);
+  const [assessPureMode, setAssessPureMode] = useState<boolean>(true);
 
   // Platform Curriculum Data
   const [loadingSources, setLoadingSources] = useState(true);
@@ -180,10 +194,13 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
         setQuizzes(data.quizzes || []);
         if (stList.length > 0) {
           setSelectedStage(stList[0].stage);
+          setAssessStage(stList[0].stage);
           if (stList[0].units.length > 0) {
             setSelectedUnit(stList[0].units[0].unit);
+            setAssessUnit(stList[0].units[0].unit);
             if (stList[0].units[0].lessons.length > 0) {
               setSelectedLessons([stList[0].units[0].lessons[0].lesson]);
+              setAssessLessons([stList[0].units[0].lessons[0].lesson]);
             }
           }
         }
@@ -204,6 +221,138 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
     () => currentStageObj?.units.find((u) => u.unit === selectedUnit),
     [currentStageObj, selectedUnit],
   );
+
+  // Dedicated Assessments Stage / Unit memos (only stages & units that have official Ministry assessments)
+  const assessmentStages = useMemo(
+    () =>
+      stages
+        .map((st) => ({
+          stage: st.stage,
+          units: st.units
+            .map((u) => ({
+              unit: u.unit,
+              lessons: u.lessons.filter((l) => (l.assessmentCount || 0) > 0),
+            }))
+            .filter((u) => u.lessons.length > 0),
+        }))
+        .filter((st) => st.units.length > 0),
+    [stages],
+  );
+  const totalAllAssessments = useMemo(
+    () =>
+      assessmentStages.reduce(
+        (sum, st) =>
+          sum +
+          st.units.reduce(
+            (uSum, u) => uSum + u.lessons.reduce((lSum, l) => lSum + (l.assessmentCount || 0), 0),
+            0,
+          ),
+        0,
+      ),
+    [assessmentStages],
+  );
+  const currentAssessStageObj = useMemo(
+    () => assessmentStages.find((s) => s.stage === assessStage) || assessmentStages[0],
+    [assessmentStages, assessStage],
+  );
+  const currentAssessUnitObj = useMemo(
+    () => currentAssessStageObj?.units.find((u) => u.unit === assessUnit) || currentAssessStageObj?.units[0],
+    [currentAssessStageObj, assessUnit],
+  );
+
+  const toggleAssessLesson = (lessonName: string) => {
+    setAssessLessons((prev) =>
+      prev.includes(lessonName) ? prev.filter((l) => l !== lessonName) : [...prev, lessonName],
+    );
+  };
+
+  // Compute exact selected assessments count for live preview banner
+  const selectedAssessmentSummary = useMemo(() => {
+    const targetLessons =
+      assessmentScope === "all_units"
+        ? (currentAssessStageObj?.units || []).flatMap((u) => u.lessons)
+        : assessmentScope === "unit"
+          ? currentAssessUnitObj?.lessons || []
+          : (currentAssessUnitObj?.lessons || []).filter((l) => assessLessons.includes(l.lesson));
+
+    let total = 0;
+    let mcq = 0;
+    let essay = 0;
+    const cat = config.assessmentCategory || "all";
+    const mdl = config.assessmentModel || "all";
+    for (const l of targetLessons) {
+      let lTotal = l.assessmentCount || 0;
+      if (cat === "classwork") lTotal = l.assessmentClassworkCount || 0;
+      else if (cat === "homework") lTotal = l.assessmentHomeworkCount || 0;
+      else if (cat === "weekly_assessment") {
+        if (mdl === "A") lTotal = l.assessmentModelACount || 0;
+        else if (mdl === "B") lTotal = l.assessmentModelBCount || 0;
+        else if (mdl === "C") lTotal = l.assessmentModelCCount || 0;
+        else lTotal = l.assessmentWeeklyCount || 0;
+      } else if (mdl !== "all") {
+        if (mdl === "A") lTotal = l.assessmentModelACount || 0;
+        else if (mdl === "B") lTotal = l.assessmentModelBCount || 0;
+        else if (mdl === "C") lTotal = l.assessmentModelCCount || 0;
+      }
+      // Half MCQ / half Essay in every official Ministry assessment category & model
+      const estMcq = cat === "all" && mdl === "all" ? l.assessmentMcqCount || 0 : Math.ceil(lTotal / 2);
+      const estEssay = cat === "all" && mdl === "all" ? l.assessmentEssayCount || 0 : Math.floor(lTotal / 2);
+      if (config.includeMcq) mcq += estMcq;
+      if (config.includeEssay) essay += estEssay;
+      total += (config.includeMcq ? estMcq : 0) + (config.includeEssay ? estEssay : 0);
+    }
+    return { lessonsCount: targetLessons.length, total, mcq, essay };
+  }, [
+    assessmentScope,
+    currentAssessStageObj,
+    currentAssessUnitObj,
+    assessLessons,
+    config.assessmentCategory,
+    config.assessmentModel,
+    config.includeMcq,
+    config.includeEssay,
+  ]);
+
+  const handleSelectSourceTab = (tabId: "curriculum" | "assessments" | "quiz" | "external") => {
+    setSourceTab(tabId);
+    if (tabId === "assessments") {
+      const targetSt = currentAssessStageObj?.stage || assessStage;
+      const isEn = targetSt.includes("لغات") || targetSt.toLowerCase().includes("languages");
+      setConfig((prev) => ({
+        ...prev,
+        contentMode: "strict",
+        language: isEn ? "en" : "ar",
+        questionSource: "assessments_only",
+        includeExplanation: !assessPureMode,
+        includeDefinitions: !assessPureMode,
+        includeMcq: true,
+        includeTrueFalse: false,
+        includeEssay: true,
+        mcqLimit: 350,
+        tfLimit: 0,
+        essayLimit: 350,
+        maxQuestions: 600,
+      }));
+    } else if (tabId === "curriculum") {
+      const isEn = selectedStage.includes("لغات") || selectedStage.toLowerCase().includes("languages");
+      setConfig((prev) => ({
+        ...prev,
+        language: isEn ? "en" : "ar",
+        questionSource: "all",
+        assessmentCategory: "all",
+        assessmentModel: "all",
+        includeExplanation: true,
+        includeDefinitions: true,
+        includeMcq: true,
+        includeTrueFalse: true,
+        includeEssay: true,
+        mcqLimit: 10,
+        tfLimit: 8,
+        essayLimit: 10,
+        maxQuestions: 30,
+      }));
+    }
+  };
 
   const toggleLesson = (lessonName: string) => {
     setSelectedLessons((prev) =>
@@ -325,6 +474,40 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
   };
 
   const buildPayload = () => {
+    if (sourceTab === "assessments") {
+      const activeStage = currentAssessStageObj?.stage || assessStage;
+      const activeUnit =
+        assessmentScope === "all_units"
+          ? "all"
+          : currentAssessUnitObj?.unit || assessUnit || undefined;
+      const activeLessons =
+        assessmentScope === "lesson" ? assessLessons : [];
+      const isEn = activeStage.includes("لغات") || activeStage.toLowerCase().includes("languages");
+
+      return {
+        config: {
+          ...config,
+          contentMode: "strict" as ContentMode,
+          language: isEn ? ("en" as const) : ("ar" as const),
+          questionSource: "assessments_only" as const,
+          includeExplanation: !assessPureMode,
+          includeDefinitions: !assessPureMode,
+          includeTrueFalse: false,
+          mcqLimit: config.includeMcq ? 350 : 0,
+          tfLimit: 0,
+          essayLimit: config.includeEssay ? 350 : 0,
+          maxQuestions: 600,
+        },
+        curriculum: {
+          stage: activeStage,
+          unit: activeUnit,
+          lessons: activeLessons,
+        },
+        sources: [],
+        prompt: "",
+      };
+    }
+
     // Allow combining Platform Curriculum / Quiz WITH external uploaded files & prompt simultaneously!
     const curriculum =
       selectedQuizId && sourceTab === "quiz"
@@ -346,11 +529,15 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
   };
 
   const hasValidSource =
-    selectedLessons.length > 0 ||
-    (sourceTab === "curriculum" && Boolean(selectedStage)) ||
-    Boolean(selectedQuizId) ||
-    extractedSources.length > 0 ||
-    prompt.trim().length >= 5;
+    sourceTab === "assessments"
+      ? Boolean(currentAssessStageObj?.stage) &&
+        (assessmentScope !== "lesson" || assessLessons.length > 0) &&
+        (config.includeMcq || config.includeEssay)
+      : selectedLessons.length > 0 ||
+        (sourceTab === "curriculum" && Boolean(selectedStage)) ||
+        Boolean(selectedQuizId) ||
+        extractedSources.length > 0 ||
+        prompt.trim().length >= 5;
 
   const startPollingJob = (jobId: string) => {
     if (pollRef.current) window.clearInterval(pollRef.current);
@@ -568,47 +755,83 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
         {step === 1 && (
           <div className="space-y-6">
             {/* Source Type Tabs */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 {
                   id: "curriculum",
                   title: "منهج المنصة وبنك الأسئلة",
                   desc: "دروسك المرفوعة + أسئلة الاختياري وصح/خطأ والمقالي (التزام حرفي 100%)",
                   icon: BookOpen,
+                  badge: null as string | null,
+                },
+                {
+                  id: "assessments",
+                  title: "تقييمات الوزارة المحلولة",
+                  desc: "اختيار منفصل لتقييمات أي درس أو أي وحدة كاملة (عربي + لغات · صفي + واجب + أسبوعي A/B/C)",
+                  icon: ShieldCheck,
+                  badge: totalAllAssessments > 0 ? `${totalAllAssessments} سؤال` : "الوحدات 1–4",
                 },
                 {
                   id: "quiz",
                   title: "مراجعة امتحان منشور",
                   desc: "حوّل أي امتحان منشور على المنصة لعرض تفاعلي سؤال بسؤال مع الشرح",
                   icon: ClipboardList,
+                  badge: null as string | null,
                 },
                 {
                   id: "external",
                   title: "ملفات ومصادر متعددة",
                   desc: "PDF, Word, PowerPoint, Excel, CSV, JSON, Markdown, صور, روابط, نص",
                   icon: Upload,
+                  badge: null as string | null,
                 },
               ].map((t) => {
                 const Icon = t.icon;
                 const active = sourceTab === t.id;
+                const isAssess = t.id === "assessments";
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setSourceTab(t.id as "curriculum" | "quiz" | "external")}
+                    onClick={() => handleSelectSourceTab(t.id as "curriculum" | "assessments" | "quiz" | "external")}
                     className={`p-4 rounded-2xl text-right border transition flex flex-col gap-2 ${
                       active
-                        ? "bg-blue-600/15 border-blue-500 ring-2 ring-blue-500/30"
-                        : "bg-[#131C31] border-slate-800 hover:border-slate-600"
+                        ? isAssess
+                          ? "bg-emerald-600/15 border-emerald-500 ring-2 ring-emerald-500/30"
+                          : "bg-blue-600/15 border-blue-500 ring-2 ring-blue-500/30"
+                        : isAssess
+                          ? "bg-[#131C31] border-emerald-500/35 hover:border-emerald-400"
+                          : "bg-[#131C31] border-slate-800 hover:border-slate-600"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <Icon className={`w-5 h-5 ${active ? "text-sky-400" : "text-slate-400"}`} />
-                      {active && (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-600 text-[10px] font-extrabold text-white">
-                          محدد
-                        </span>
-                      )}
+                    <div className="flex items-center justify-between gap-2">
+                      <Icon
+                        className={`w-5 h-5 ${
+                          active
+                            ? isAssess
+                              ? "text-emerald-400"
+                              : "text-sky-400"
+                            : isAssess
+                              ? "text-emerald-400/80"
+                              : "text-slate-400"
+                        }`}
+                      />
+                      <div className="flex items-center gap-1.5">
+                        {t.badge && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-[10px] font-extrabold text-emerald-300">
+                            {t.badge}
+                          </span>
+                        )}
+                        {active && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white ${
+                              isAssess ? "bg-emerald-600" : "bg-blue-600"
+                            }`}
+                          >
+                            محدد
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="text-sm font-black text-white">{t.title}</div>
                     <div className="text-xs text-slate-400 leading-relaxed">{t.desc}</div>
@@ -616,6 +839,355 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                 );
               })}
             </div>
+
+            {/* Dedicated Tab: Official Ministry Assessments (By Lesson OR Full Unit!) */}
+            {sourceTab === "assessments" && (
+              <div className="rounded-2xl bg-[#131C31] border border-emerald-500/35 p-5 space-y-5">
+                {loadingSources ? (
+                  <div className="py-12 flex items-center justify-center gap-3 text-slate-400">
+                    <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                    <span className="text-sm font-bold">جاري تحميل تقييمات الوزارة المحلولة...</span>
+                  </div>
+                ) : (
+                  <>
+                    {/* 1. Track Selector (Arabic vs Languages) */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-extrabold text-emerald-300">
+                        1. اختر الشعبة (مدارس عربي / مدارس لغات Languages)
+                      </label>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {assessmentStages.map((st) => {
+                          const isSelected = (currentAssessStageObj?.stage || "") === st.stage;
+                          const stTotal = st.units.reduce(
+                            (acc, u) => acc + u.lessons.reduce((la, l) => la + (l.assessmentCount || 0), 0),
+                            0,
+                          );
+                          const stLessons = st.units.reduce((acc, u) => acc + u.lessons.length, 0);
+                          return (
+                            <button
+                              key={st.stage}
+                              type="button"
+                              onClick={() => {
+                                setAssessStage(st.stage);
+                                const firstU = st.units[0]?.unit || "";
+                                setAssessUnit(firstU);
+                                setAssessLessons(st.units[0]?.lessons[0] ? [st.units[0].lessons[0].lesson] : []);
+                                const isEn = st.stage.includes("لغات") || st.stage.toLowerCase().includes("languages");
+                                setConfig((c) => ({ ...c, language: isEn ? "en" : "ar" }));
+                              }}
+                              className={`p-3.5 rounded-xl border text-right transition flex items-center justify-between gap-3 ${
+                                isSelected
+                                  ? "bg-emerald-600/20 border-emerald-400 text-white ring-1 ring-emerald-400/40"
+                                  : "bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                              }`}
+                            >
+                              <div className="space-y-1">
+                                <div className="text-xs sm:text-sm font-black">{st.stage}</div>
+                                <div className="text-[11px] text-slate-400 font-bold">
+                                  {st.units.length} وحدات · {stLessons} درساً · {stTotal} سؤال محلول بالإجابة النموذجية
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2.5 py-1 rounded-lg text-xs font-black shrink-0 ${
+                                  isSelected ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-emerald-300"
+                                }`}
+                              >
+                                {stTotal}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 2. Scope Switcher: Specific Lesson(s) vs Full Unit vs All Units */}
+                    <div className="space-y-2.5">
+                      <label className="block text-xs font-extrabold text-emerald-300">
+                        2. اختر نطاق التقييمات (درس محدد · وحدة كاملة · كل الوحدات)
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {[
+                          {
+                            id: "lesson" as const,
+                            title: "تقييمات درس أو دروس محددة",
+                            sub: "اختر درساً واحداً أو أكثر من داخل أي وحدة",
+                          },
+                          {
+                            id: "unit" as const,
+                            title: "تقييمات وحدة كاملة",
+                            sub: "جميع تقييمات دروس الوحدة المختارة دفعة واحدة",
+                          },
+                          {
+                            id: "all_units" as const,
+                            title: "تقييمات جميع الوحدات (1–4)",
+                            sub: "بنك التقييمات الكامل للشعبة (559 سؤالاً)",
+                          },
+                        ].map((sc) => {
+                          const active = assessmentScope === sc.id;
+                          return (
+                            <button
+                              key={sc.id}
+                              type="button"
+                              onClick={() => setAssessmentScope(sc.id)}
+                              className={`p-3 rounded-xl border text-right transition ${
+                                active
+                                  ? "bg-blue-600/20 border-blue-400 text-white"
+                                  : "bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                              }`}
+                            >
+                              <div className="text-xs font-black flex items-center justify-between">
+                                <span>{sc.title}</span>
+                                {active && <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />}
+                              </div>
+                              <div className="text-[10px] text-slate-400 mt-1">{sc.sub}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 3. Unit Picker Cards (shown for "unit" and "lesson" scopes) */}
+                    {assessmentScope !== "all_units" && (
+                      <div className="space-y-2">
+                        <label className="block text-xs font-extrabold text-slate-300">
+                          {assessmentScope === "unit" ? "3. اختر الوحدة المطلوبة:" : "3. اختر الوحدة ثم حدد الدروس:"}
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {(currentAssessStageObj?.units || []).map((u) => {
+                            const active = (currentAssessUnitObj?.unit || "") === u.unit;
+                            const uTotal = u.lessons.reduce((acc, l) => acc + (l.assessmentCount || 0), 0);
+                            const uMcq = u.lessons.reduce((acc, l) => acc + (l.assessmentMcqCount || 0), 0);
+                            const uEssay = u.lessons.reduce((acc, l) => acc + (l.assessmentEssayCount || 0), 0);
+                            return (
+                              <button
+                                key={u.unit}
+                                type="button"
+                                onClick={() => {
+                                  setAssessUnit(u.unit);
+                                  setAssessLessons(u.lessons[0] ? [u.lessons[0].lesson] : []);
+                                }}
+                                className={`p-3 rounded-xl border text-right transition flex items-start justify-between gap-2 ${
+                                  active
+                                    ? "bg-emerald-600/20 border-emerald-400 text-white"
+                                    : "bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                                }`}
+                              >
+                                <div className="space-y-1">
+                                  <div className="text-xs font-black leading-snug">{u.unit}</div>
+                                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                                      {u.lessons.length} دروس · {uTotal} سؤال
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300">
+                                      {uMcq} اختياري
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">
+                                      {uEssay} مقالي
+                                    </span>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                                    active ? "bg-emerald-500 border-emerald-400 text-slate-950" : "border-slate-600"
+                                  }`}
+                                >
+                                  {active && <Check className="w-3.5 h-3.5" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. Lesson Checkboxes (when scope === "lesson") */}
+                    {assessmentScope === "lesson" && currentAssessUnitObj && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-extrabold text-slate-300">
+                            اختر درساً واحداً أو عدة دروس ({assessLessons.length} محدد من {currentAssessUnitObj.lessons.length})
+                          </label>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setAssessLessons(currentAssessUnitObj.lessons.map((l) => l.lesson))}
+                              className="text-xs font-bold text-emerald-400 hover:underline"
+                            >
+                              تحديد كل دروس الوحدة
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAssessLessons([])}
+                              className="text-xs font-bold text-slate-400 hover:underline"
+                            >
+                              إلغاء التحديد
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {currentAssessUnitObj.lessons.map((l) => {
+                            const checked = assessLessons.includes(l.lesson);
+                            return (
+                              <button
+                                key={l.lesson}
+                                type="button"
+                                onClick={() => toggleAssessLesson(l.lesson)}
+                                className={`p-3 rounded-xl border text-right transition flex items-start justify-between gap-2 ${
+                                  checked
+                                    ? "bg-emerald-600/20 border-emerald-400 text-white"
+                                    : "bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600"
+                                }`}
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="text-xs font-extrabold leading-snug flex items-center gap-1.5">
+                                    {l.assessmentLessonCode && (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-emerald-300">
+                                        {l.assessmentLessonCode}
+                                      </span>
+                                    )}
+                                    <span>{l.lesson}</span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                                      {l.assessmentCount} سؤال
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300">
+                                      {l.assessmentMcqCount} اختياري
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">
+                                      {l.assessmentEssayCount} مقالي
+                                    </span>
+                                    {(l.assessmentClassworkCount || 0) > 0 && (
+                                      <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                                        صفي {l.assessmentClassworkCount} · واجب {l.assessmentHomeworkCount} · أسبوعي {l.assessmentWeeklyCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                                    checked ? "bg-emerald-500 border-emerald-400 text-slate-950" : "border-slate-600"
+                                  }`}
+                                >
+                                  {checked && <Check className="w-3.5 h-3.5" />}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. Category, Model & Question Type Filters */}
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-4 space-y-3.5">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-300 mb-1.5">
+                            تصنيف التقييم (Category)
+                          </label>
+                          <select
+                            value={config.assessmentCategory || "all"}
+                            onChange={(e) => {
+                              const cat = e.target.value as "all" | "classwork" | "homework" | "weekly_assessment";
+                              setConfig((c) => ({
+                                ...c,
+                                assessmentCategory: cat,
+                                assessmentModel: cat === "classwork" || cat === "homework" ? "all" : c.assessmentModel,
+                              }));
+                            }}
+                            className="w-full h-10 px-3 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white outline-none focus:border-emerald-500"
+                          >
+                            <option value="all">الكل (نشاط صفي + واجب منزلي + تقييم أسبوعي A/B/C)</option>
+                            <option value="classwork">نشاط صفي فقط (Classwork · حصة 1 و 2)</option>
+                            <option value="homework">واجب منزلي فقط (Homework · حصة 1 و 2)</option>
+                            <option value="weekly_assessment">تقييم أسبوعي فقط (Weekly Assessment · نماذج A/B/C)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-extrabold text-slate-300 mb-1.5">
+                            نموذج التقييم الأسبوعي (Model)
+                          </label>
+                          <select
+                            value={config.assessmentModel || "all"}
+                            disabled={config.assessmentCategory === "classwork" || config.assessmentCategory === "homework"}
+                            onChange={(e) =>
+                              setConfig((c) => ({
+                                ...c,
+                                assessmentModel: e.target.value as "all" | "A" | "B" | "C",
+                                assessmentCategory: e.target.value !== "all" ? "weekly_assessment" : c.assessmentCategory,
+                              }))
+                            }
+                            className="w-full h-10 px-3 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white outline-none focus:border-emerald-500 disabled:opacity-45"
+                          >
+                            <option value="all">جميع النماذج (A + B + C)</option>
+                            <option value="A">نموذج A فقط (Model A)</option>
+                            <option value="B">نموذج B فقط (Model B)</option>
+                            <option value="C">نموذج C فقط (Model C)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={config.includeMcq}
+                            onChange={(e) => setConfig((c) => ({ ...c, includeMcq: e.target.checked }))}
+                            className="w-4 h-4 accent-emerald-500 rounded"
+                          />
+                          <span>اختيار من متعدد (MCQ)</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={config.includeEssay}
+                            onChange={(e) => setConfig((c) => ({ ...c, includeEssay: e.target.checked }))}
+                            className="w-4 h-4 accent-emerald-500 rounded"
+                          />
+                          <span>أسئلة مقالية بالإجابة النموذجية (Essay)</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-xs font-bold text-amber-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={assessPureMode}
+                            onChange={(e) => {
+                              const pure = e.target.checked;
+                              setAssessPureMode(pure);
+                              setConfig((c) => ({
+                                ...c,
+                                includeExplanation: !pure,
+                                includeDefinitions: !pure,
+                              }));
+                            }}
+                            className="w-4 h-4 accent-amber-500 rounded"
+                          />
+                          <span>شرائح التقييمات فقط (بدون شرائح شرح الدرس)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Live Selection Summary Banner */}
+                    <div className="p-3.5 rounded-xl bg-emerald-950/50 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs font-bold text-emerald-200">
+                        <span className="font-black text-white">المحدد حالياً: </span>
+                        {selectedAssessmentSummary.lessonsCount} درس ·{" "}
+                        <span className="text-emerald-300 font-black">{selectedAssessmentSummary.total} سؤال تقييم وزاري</span>{" "}
+                        ({selectedAssessmentSummary.mcq} اختياري + {selectedAssessmentSummary.essay} مقالي) — التزام حرفي 100% بالملفات المرفوعة
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!hasValidSource || generating}
+                        onClick={() => void handleGenerateDeck(false)}
+                        className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-black flex items-center gap-1.5 shadow-lg shadow-emerald-600/25"
+                      >
+                        {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                        <span>توليد عرض التقييمات فوراً</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Tab 1: Platform Curriculum */}
             {sourceTab === "curriculum" && (
@@ -641,6 +1213,8 @@ export const GenerationWizard: React.FC<GenerationWizardProps> = ({
                             setSelectedLessons(
                               found?.units[0]?.lessons[0] ? [found.units[0].lessons[0].lesson] : [],
                             );
+                            const isEn = st.includes("لغات") || st.toLowerCase().includes("languages");
+                            setConfig((c) => ({ ...c, language: isEn ? "en" : "ar" }));
                           }}
                           className="w-full h-11 px-3 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white outline-none focus:border-blue-500"
                         >

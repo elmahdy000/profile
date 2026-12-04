@@ -244,20 +244,48 @@ export async function buildStrictDeckFromPlatform(
           unit: selection.unit,
           lessons: selection.lessons,
           category: config.assessmentCategory || "all",
+          model: config.assessmentModel || "all",
         })
       : Promise.resolve([]),
   ]);
 
-  const deckTitle =
+  const isPureAssessments = config.questionSource === "assessments_only";
+  const catFilterTag =
+    config.assessmentCategory && config.assessmentCategory !== "all"
+      ? isLanguagesStage
+        ? CATEGORY_LABELS_EN[config.assessmentCategory] || ""
+        : CATEGORY_LABELS_AR[config.assessmentCategory] || ""
+      : "";
+  const modelFilterTag =
+    config.assessmentModel && config.assessmentModel !== "all"
+      ? isLanguagesStage
+        ? `Model ${config.assessmentModel}`
+        : `نموذج ${config.assessmentModel}`
+      : "";
+  const filterSuffix = [catFilterTag, modelFilterTag].filter(Boolean).join(" · ");
+
+  const baseTitle =
     selection.lessons?.length === 1
       ? selection.lessons[0]
-      : selection.unit && selection.unit !== "all"
-        ? selection.unit
-        : selection.stage || "عرض تفاعلي للمنهج";
-  const deckSubtitle =
-    selection.lessons?.length === 1
-      ? selection.unit || selection.stage || ""
-      : selection.stage || "";
+      : selection.lessons && selection.lessons.length > 1
+        ? `${selection.unit || (isLanguagesStage ? "Selected Lessons" : "دروس مختارة")} (${selection.lessons.length} ${isLanguagesStage ? "Lessons" : "دروس"})`
+        : selection.unit && selection.unit !== "all"
+          ? selection.unit
+          : isLanguagesStage
+            ? "All Units (Units 1–4)"
+            : "جميع الوحدات (الوحدات 1–4)";
+
+  const deckTitle = isPureAssessments
+    ? isLanguagesStage
+      ? `Ministry Assessments — ${baseTitle}`
+      : `تقييمات الوزارة المحلولة — ${baseTitle}`
+    : baseTitle;
+
+  const deckSubtitleParts: string[] = [];
+  if (filterSuffix) deckSubtitleParts.push(filterSuffix);
+  if (selection.lessons?.length === 1 && selection.unit) deckSubtitleParts.push(selection.unit);
+  if (selection.stage) deckSubtitleParts.push(selection.stage);
+  const deckSubtitle = deckSubtitleParts.join(" · ");
 
   type UnifiedQ = {
     questionId?: number;
@@ -319,7 +347,7 @@ export async function buildStrictDeckFromPlatform(
     const key = normPrompt(a.prompt);
 
     if (a.question_type === "mcq") {
-      if (seenMcq.has(key)) continue;
+      if (!isPureAssessments && seenMcq.has(key)) continue;
       seenMcq.add(key);
       unifiedMcq.push({
         questionId: a.id,
@@ -342,7 +370,7 @@ export async function buildStrictDeckFromPlatform(
         isOfficialAssessment: true,
       });
     } else if (a.question_type === "true_false") {
-      if (seenTf.has(key)) continue;
+      if (!isPureAssessments && seenTf.has(key)) continue;
       seenTf.add(key);
       unifiedTf.push({
         questionId: a.id,
@@ -370,7 +398,7 @@ export async function buildStrictDeckFromPlatform(
         isOfficialAssessment: true,
       });
     } else if (a.question_type === "essay") {
-      if (seenEssay.has(key)) continue;
+      if (!isPureAssessments && seenEssay.has(key)) continue;
       seenEssay.add(key);
       unifiedEssay.push({
         questionId: a.id,
@@ -505,20 +533,50 @@ export async function buildStrictDeckFromPlatform(
   }
 
   // 1. Cover Slide
+  const coveredAssessmentLessons = new Set(assessmentRows.map((a) => a.lesson_code)).size;
+  const coverItems = isPureAssessments
+    ? [
+        {
+          title: isLanguagesStage ? "Total Assessment Qs" : "إجمالي أسئلة التقييم",
+          body: `${mcqQuota + tfQuota + essayQuota}`,
+          metric: String(mcqQuota + tfQuota + essayQuota),
+        },
+        {
+          title: isLanguagesStage ? "Multiple Choice (MCQ)" : "اختيار من متعدد",
+          body: `${mcqQuota}`,
+          metric: String(mcqQuota),
+        },
+        {
+          title: isLanguagesStage ? "Essay + Model Answers" : "مقالي بالإجابة النموذجية",
+          body: `${essayQuota}`,
+          metric: String(essayQuota),
+        },
+        {
+          title: isLanguagesStage ? "Lessons Covered" : "الدروس المغطاة",
+          body: `${coveredAssessmentLessons}`,
+          metric: String(coveredAssessmentLessons),
+        },
+      ]
+    : [
+        { title: "دروس الشرح", body: `${materials.length}`, metric: String(materials.length) },
+        { title: "اختيار من متعدد", body: `${mcqQuota} من ${unifiedMcq.length}`, metric: String(mcqQuota) },
+        { title: "صواب وخطأ", body: `${tfQuota} من ${unifiedTf.length}`, metric: String(tfQuota) },
+        { title: "أسئلة مقالية", body: `${essayQuota} من ${unifiedEssay.length}`, metric: String(essayQuota) },
+      ];
+
   slides.push({
     id: nextId("cover"),
     layout: "cover",
     layoutVariant: 0,
-    direction: detectDirection(deckTitle, defaultDir),
-    eyebrow: selection.stage || "المنصة التعليمية",
+    direction: isLanguagesStage ? "ltr" : detectDirection(deckTitle, defaultDir),
+    eyebrow: isPureAssessments
+      ? isLanguagesStage
+        ? "Official Ministry Assessments · Solved"
+        : "تقييمات الوزارة الرسمية المحلولة"
+      : selection.stage || "المنصة التعليمية",
     title: deckTitle,
     subtitle: deckSubtitle,
-    items: [
-      { title: "دروس الشرح", body: `${materials.length}`, metric: String(materials.length) },
-      { title: "اختيار من متعدد", body: `${mcqQuota} من ${unifiedMcq.length}`, metric: String(mcqQuota) },
-      { title: "صواب وخطأ", body: `${tfQuota} من ${unifiedTf.length}`, metric: String(tfQuota) },
-      { title: "أسئلة مقالية", body: `${essayQuota} من ${unifiedEssay.length}`, metric: String(essayQuota) },
-    ],
+    items: coverItems,
     sourceRef: `المنهج والتقييمات الرسمية · ${deckTitle}`,
     speakerNotes: `عرض تفاعلي مبني 100% من محتوى المنهج المرفوع وتقييمات الوزارة وبنك الأسئلة المعتمد لـ: ${deckTitle}.`,
   });
@@ -728,21 +786,36 @@ export async function buildStrictDeckFromPlatform(
       id: nextId("sec-mcq"),
       layout: "section_divider",
       layoutVariant: 0,
-      direction: defaultDir,
-      eyebrow: "التدريبات التفاعلية · الجزء الأول",
-      title: "أسئلة الاختيار من متعدد (MCQ)",
-      subtitle: `${slice.length} سؤال (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك الأسئلة المعتمد"}) — ناقش ثم اكشف الإجابة`,
-      sourceRef: officialCnt > 0 ? "تقييمات الوزارة وبنك الأسئلة" : "بنك الأسئلة المعتمد",
+      direction: isLanguagesStage ? "ltr" : defaultDir,
+      eyebrow: isLanguagesStage
+        ? isPureAssessments
+          ? "Ministry Assessments · Part 1"
+          : "Interactive Practice · Part 1"
+        : isPureAssessments
+          ? "تقييمات الوزارة · القسم الأول"
+          : "التدريبات التفاعلية · الجزء الأول",
+      title: isLanguagesStage ? "Multiple Choice Questions (MCQ)" : "أسئلة الاختيار من متعدد (MCQ)",
+      subtitle: isLanguagesStage
+        ? `${slice.length} Questions (${officialCnt > 0 ? `${officialCnt} Official Ministry Assessments` : "Curriculum Bank"}) — Discuss then Reveal Answer`
+        : `${slice.length} سؤال (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك الأسئلة المعتمد"}) — ناقش ثم اكشف الإجابة`,
+      sourceRef: isLanguagesStage
+        ? officialCnt > 0
+          ? "Official Ministry Assessments"
+          : "Curriculum Question Bank"
+        : officialCnt > 0
+          ? "تقييمات الوزارة وبنك الأسئلة"
+          : "بنك الأسئلة المعتمد",
     });
     for (let i = 0; i < slice.length; i++) {
       const q = slice[i];
+      const qDir = detectDirection(q.prompt, isLanguagesStage ? "ltr" : defaultDir);
       rawChunks.push(`MCQ ${i + 1}: ${q.prompt}`);
       slides.push({
         id: nextId("mcq"),
         layout: "mcq_question",
         layoutVariant: 0,
-        direction: detectDirection(q.prompt, defaultDir),
-        eyebrow: `${q.badgePrefix} · ${i + 1} من ${slice.length}`,
+        direction: qDir,
+        eyebrow: `${q.badgePrefix} · ${i + 1} ${qDir === "ltr" ? "of" : "من"} ${slice.length}`,
         title: q.prompt,
         subtitle: q.subtitle,
         sourceRef: q.sourceRef,
@@ -821,21 +894,38 @@ export async function buildStrictDeckFromPlatform(
       id: nextId("sec-essay"),
       layout: "section_divider",
       layoutVariant: 0,
-      direction: defaultDir,
-      eyebrow: "التدريبات التفاعلية · الجزء الثالث",
-      title: "الأسئلة المقالية والإجابات النموذجية (Essay)",
-      subtitle: `${slice.length} سؤال مقالي (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك المقالي المعتمد"})`,
-      sourceRef: officialCnt > 0 ? "تقييمات الوزارة وبنك المقالي" : "بنك المقالي المعتمد",
+      direction: isLanguagesStage ? "ltr" : defaultDir,
+      eyebrow: isLanguagesStage
+        ? isPureAssessments
+          ? "Ministry Assessments · Part 2"
+          : "Interactive Practice · Part 3"
+        : isPureAssessments
+          ? "تقييمات الوزارة · القسم الثاني"
+          : "التدريبات التفاعلية · الجزء الثالث",
+      title: isLanguagesStage
+        ? "Essay Questions & Model Answers"
+        : "الأسئلة المقالية والإجابات النموذجية (Essay)",
+      subtitle: isLanguagesStage
+        ? `${slice.length} Essay Questions (${officialCnt > 0 ? `${officialCnt} Official Solved Ministry Assessments` : "Curriculum Essay Bank"})`
+        : `${slice.length} سؤال مقالي (${officialCnt > 0 ? `تشمل ${officialCnt} من تقييمات الوزارة المحلولة` : "من بنك المقالي المعتمد"})`,
+      sourceRef: isLanguagesStage
+        ? officialCnt > 0
+          ? "Official Ministry Assessments"
+          : "Curriculum Essay Bank"
+        : officialCnt > 0
+          ? "تقييمات الوزارة وبنك المقالي"
+          : "بنك المقالي المعتمد",
     });
     for (let i = 0; i < slice.length; i++) {
       const q = slice[i];
+      const qDir = detectDirection(q.prompt, isLanguagesStage ? "ltr" : defaultDir);
       rawChunks.push(`Essay ${i + 1}: ${q.prompt}`);
       slides.push({
         id: nextId("essay"),
         layout: "essay_question",
         layoutVariant: 0,
-        direction: detectDirection(q.prompt, defaultDir),
-        eyebrow: `${q.badgePrefix} · ${i + 1} من ${slice.length}`,
+        direction: qDir,
+        eyebrow: `${q.badgePrefix} · ${i + 1} ${qDir === "ltr" ? "of" : "من"} ${slice.length}`,
         title: q.prompt,
         subtitle: q.subtitle,
         sourceRef: q.sourceRef,
@@ -861,15 +951,29 @@ export async function buildStrictDeckFromPlatform(
     id: nextId("summary-end"),
     layout: "summary",
     layoutVariant: 0,
-    direction: defaultDir,
-    eyebrow: "ختام المحاضرة والمراجعة",
-    title: `ملخص جلسة المراجعة — ${deckTitle}`,
-    bullets: [
-      `تمت تغطية ${materials.length} درس من محتوى الخلاصة والمنهج المرفوع.`,
-      `تم التدريب على ${addedQ} سؤال تفاعلي (اختياري / صواب وخطأ / مقالي) من بنك الأسئلة.`,
-      "جميع الشرائح والإجابات النموذجية مطابقة للمنهج المعتمد بدون إضافات خارجية.",
-    ],
-    takeaway: "بالتوفيق لجميع طلاب د. محمود المهدي",
+    direction: isLanguagesStage ? "ltr" : defaultDir,
+    eyebrow: isLanguagesStage ? "Session Wrap-Up & Summary" : "ختام المحاضرة والمراجعة",
+    title: isLanguagesStage ? `Assessment Summary — ${deckTitle}` : `ملخص جلسة المراجعة — ${deckTitle}`,
+    bullets: isPureAssessments
+      ? isLanguagesStage
+        ? [
+            `Covered ${coveredAssessmentLessons} lesson(s) from Official Solved Ministry Assessments.`,
+            `Practiced ${addedQ} interactive questions (${mcqQuota} MCQ + ${essayQuota} Essay with Model Answers).`,
+            "100% faithful to the uploaded Ministry Assessment sheets with exact source page references.",
+          ]
+        : [
+            `تمت تغطية ${coveredAssessmentLessons} درساً من تقييمات الوزارة الرسمية المحلولة.`,
+            `تم التدريب على ${addedQ} سؤال تفاعلي (${mcqQuota} اختياري + ${essayQuota} مقالي بالإجابة النموذجية).`,
+            "جميع الأسئلة والإجابات النموذجية مطابقة 100% لملفات التقييمات المعتمدة مع أرقام الصفحات.",
+          ]
+      : [
+          `تمت تغطية ${materials.length} درس من محتوى الخلاصة والمنهج المرفوع.`,
+          `تم التدريب على ${addedQ} سؤال تفاعلي (اختياري / صواب وخطأ / مقالي) من بنك الأسئلة.`,
+          "جميع الشرائح والإجابات النموذجية مطابقة للمنهج المعتمد بدون إضافات خارجية.",
+        ],
+    takeaway: isLanguagesStage
+      ? "Best wishes to all Dr. Mahmoud El-Mahdy students"
+      : "بالتوفيق لجميع طلاب د. محمود المهدي",
     sourceRef: Array.from(sourceRefs).join(" · "),
   });
 
