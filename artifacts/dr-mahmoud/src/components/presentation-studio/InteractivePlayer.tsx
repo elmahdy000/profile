@@ -26,6 +26,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Monitor,
   MousePointer2,
   MoveUpRight,
   Palette,
@@ -135,6 +136,13 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const [activeBrandKitId, setActiveBrandKitId] = useState<number | null>(deck.brand_kit_id ?? null);
 
   // Views & Panels
+  const [focusMode, setFocusMode] = useState(true);
+  const [focusHudVisible, setFocusHudVisible] = useState(true);
+  const [focusInkOpen, setFocusInkOpen] = useState(false);
+  const focusHudTimerRef = useRef<number | null>(null);
+  const focusHudHoveredRef = useRef(false);
+  const slideBoxRef = useRef<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState(1060);
   const [teacherView, setTeacherView] = useState(true);
   const [leftTab, setLeftTab] = useState<"slides" | "outline">("slides");
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
@@ -274,6 +282,57 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
+
+  // Responsive typography auto-scaling when stage expands in Clean Focus Mode
+  useEffect(() => {
+    const el = slideBoxRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w && w > 0) setStageWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [focusMode]);
+
+  const effectiveFontScale = useMemo(() => {
+    const autoScale = stageWidth > 1080 ? Math.min(1.32, Math.max(1, stageWidth / 1060)) : 1;
+    return Number((fontScale * autoScale).toFixed(2));
+  }, [fontScale, stageWidth]);
+
+  // Auto-hiding minimal floating pill controller in Clean Content Focus Mode
+  const scheduleHideFocusHud = useCallback((delayMs = 2400) => {
+    if (focusHudTimerRef.current) window.clearTimeout(focusHudTimerRef.current);
+    focusHudTimerRef.current = window.setTimeout(() => {
+      if (!focusHudHoveredRef.current) {
+        setFocusHudVisible(false);
+      }
+    }, delayMs);
+  }, []);
+
+  const revealFocusHud = useCallback(
+    (delayMs = 2400) => {
+      setFocusHudVisible(true);
+      scheduleHideFocusHud(delayMs);
+    },
+    [scheduleHideFocusHud],
+  );
+
+  useEffect(() => {
+    if (focusMode) {
+      setShowMotionPopover(false);
+      setShowExportMenu(false);
+      setShowThemePopover(false);
+      setShowSessionsMenu(false);
+      setShowQuestionPicker(false);
+      revealFocusHud(2600);
+    } else if (focusHudTimerRef.current) {
+      window.clearTimeout(focusHudTimerRef.current);
+    }
+    return () => {
+      if (focusHudTimerRef.current) window.clearTimeout(focusHudTimerRef.current);
+    };
+  }, [focusMode, revealFocusHud]);
 
   // Load saved teaching sessions list for this deck
   const refreshSessionsList = useCallback(async () => {
@@ -634,6 +693,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
   const toggleFullscreen = useCallback(async () => {
     try {
       if (!document.fullscreenElement) {
+        setFocusMode(true);
         await playerRootRef.current?.requestFullscreen();
       } else {
         await document.exitFullscreen();
@@ -799,17 +859,30 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
         handleRedo();
       } else if (e.key.toLowerCase() === "p") {
         setTool("pen");
+        if (focusMode) setFocusInkOpen(true);
       } else if (e.key.toLowerCase() === "h") {
         setTool("highlighter");
+        if (focusMode) setFocusInkOpen(true);
       } else if (e.key.toLowerCase() === "l") {
         setTool("laser");
+        if (focusMode) setFocusInkOpen(true);
       } else if (e.key.toLowerCase() === "e") {
         setTool("eraser");
+        if (focusMode) setFocusInkOpen(true);
+      } else if (e.key.toLowerCase() === "c") {
+        setFocusMode((v) => !v);
       } else if (e.key === "Escape") {
-        setTool("cursor");
-        setSpotlightEnabled(false);
-        setMagnifierEnabled(false);
-        setShowOverviewModal(false);
+        if (showOverviewModal) {
+          setShowOverviewModal(false);
+        } else if (showSlideEditor) {
+          setShowSlideEditor(false);
+        } else {
+          setTool("cursor");
+          setFocusInkOpen(false);
+          setShowPenProps(false);
+          setSpotlightEnabled(false);
+          setMagnifierEnabled(false);
+        }
       } else if (e.key.toLowerCase() === "f") {
         void toggleFullscreen();
       }
@@ -828,6 +901,9 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     handleUndo,
     handleRedo,
     toggleFullscreen,
+    focusMode,
+    showOverviewModal,
+    showSlideEditor,
   ]);
 
   const filteredSlideEntries = useMemo(() => {
@@ -851,9 +927,16 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
     <div
       ref={playerRootRef}
       dir="rtl"
-      className="fixed inset-0 z-50 flex flex-col bg-[#0B1120] text-slate-100 select-none overflow-hidden font-sans"
+      onMouseMove={(e) => {
+        if (!focusMode) return;
+        if (window.innerHeight - e.clientY <= 96) {
+          revealFocusHud(2600);
+        }
+      }}
+      className={`fixed inset-0 z-50 flex flex-col ${focusMode ? "bg-[#070B14]" : "bg-[#0B1120]"} text-slate-100 select-none overflow-hidden font-sans`}
     >
-      {/* ═══════════════════ TOP STUDIO BAR ═══════════════════ */}
+      {/* ═══════════════════ TOP STUDIO BAR (Hidden in Clean Content Focus Mode) ═══════════════════ */}
+      {!focusMode && (
       <header className="h-14 shrink-0 border-b border-slate-800/90 bg-[#0F172A]/95 backdrop-blur px-3 lg:px-4 flex items-center justify-between gap-2 z-30">
         {/* Right (RTL Start): Brand + Back + Deck Title */}
         <div className="flex items-center gap-2.5 min-w-0">
@@ -1232,6 +1315,16 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
 
           <button
             type="button"
+            onClick={() => setFocusMode(true)}
+            className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 text-xs font-extrabold text-white flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 transition"
+            title="إخفاء كل الأدوات وعرض شاشة المحتوى فقط (C)"
+          >
+            <Monitor className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">شاشة المحتوى فقط</span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleFullscreen}
             className="h-9 w-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-200 transition"
             title="ملء الشاشة (F)"
@@ -1240,11 +1333,12 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           </button>
         </div>
       </header>
+      )}
 
       {/* ═══════════════════ MAIN STUDIO WORKSPACE ═══════════════════ */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {/* ─── RIGHT RAIL (in RTL visually on right): Classroom Utilities (Timer, Spotlight, Magnifier, Whiteboard) ─── */}
-        {rightRailOpen && (
+        {!focusMode && rightRailOpen && (
           <aside className="hidden xl:flex w-60 shrink-0 border-l border-slate-800/90 bg-[#0E1629] flex-col p-3 gap-3 overflow-y-auto z-20">
             {/* 1. Interactive Timer Card */}
             <div className="rounded-2xl bg-[#152038] border border-slate-700/70 p-3 space-y-2.5">
@@ -1417,8 +1511,15 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
         )}
 
         {/* ─── CENTER INTERACTIVE STAGE + FLOATING DOCKS ─── */}
-        <main className="flex-1 min-w-0 relative flex items-center justify-center p-3 sm:p-5 lg:p-6 overflow-auto bg-[radial-gradient(circle_at_top,#172554_0%,#0B1120_65%)]">
-          {/* Floating Right Educational Reveal Dock (visually right edge of canvas in RTL) */}
+        <main
+          className={`flex-1 min-w-0 relative flex items-center justify-center overflow-auto ${
+            focusMode
+              ? "p-2 sm:p-3 lg:p-4 bg-[radial-gradient(circle_at_center,#0F172A_0%,#050811_80%)]"
+              : "p-3 sm:p-5 lg:p-6 bg-[radial-gradient(circle_at_top,#172554_0%,#0B1120_65%)]"
+          }`}
+        >
+          {/* Floating Right Educational Reveal Dock (hidden in Clean Content Focus Mode) */}
+          {!focusMode && (
           <div className="hidden lg:flex flex-col gap-1.5 p-2 rounded-2xl bg-[#131C31]/95 border border-slate-700/80 shadow-2xl backdrop-blur z-30 shrink-0 ml-3">
             <button
               type="button"
@@ -1519,6 +1620,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
               <Layers className="w-4 h-4 text-indigo-400" />
             </button>
           </div>
+          )}
 
           {/* ─── SLIDE CANVAS STAGE (Supports Multi-Touch Pinch-Zoom & Drag-to-Pan) ─── */}
           <div
@@ -1567,8 +1669,21 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
             }}
           >
             <div
-              className={`relative w-full max-w-[1060px] ${aspectStyle} rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] ring-1 ring-white/15 overflow-hidden transition-transform duration-100 bg-white`}
+              ref={slideBoxRef}
+              className={`relative ${focusMode ? "" : "w-full max-w-[1060px]"} ${aspectStyle} rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.85)] ring-1 ring-white/15 overflow-hidden transition-transform duration-100 bg-white`}
               style={{
+                ...(focusMode
+                  ? {
+                      width:
+                        deck.aspect_ratio === "4:3"
+                          ? isFullscreen
+                            ? "min(98vw, calc(96vh * 4 / 3))"
+                            : "min(96vw, calc(94vh * 4 / 3))"
+                          : isFullscreen
+                            ? "min(98vw, calc(96vh * 16 / 9))"
+                            : "min(96vw, calc(94vh * 16 / 9))",
+                    }
+                  : {}),
                 transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom / 100})`,
                 transformOrigin: "center center",
               }}
@@ -1634,7 +1749,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                           tokens={slideTokens}
                           slideIndex={currentIdx}
                           totalSlides={slides.length}
-                          fontScale={fontScale}
+                          fontScale={effectiveFontScale}
                           revealedSteps={currentSteps}
                           answerRevealed={isAnswerRevealed}
                           explanationRevealed={isExplanationRevealed}
@@ -1694,7 +1809,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
                       tokens={slideTokens}
                       slideIndex={currentIdx}
                       totalSlides={slides.length}
-                      fontScale={fontScale}
+                      fontScale={effectiveFontScale}
                       revealedSteps={currentSteps}
                       answerRevealed={isAnswerRevealed}
                       explanationRevealed={isExplanationRevealed}
@@ -1718,11 +1833,20 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
             </div>
           </div>
 
-          {/* Floating Left Vertical Ink Toolbar + Properties Popover (visually left edge of canvas in RTL) */}
-          <div className="relative flex items-center mr-3 z-30 shrink-0">
+          {/* Floating Left Vertical Ink Toolbar + Properties Popover (On-demand overlay in Clean Focus Mode) */}
+          {(!focusMode || focusInkOpen) && (
+          <div
+            className={
+              focusMode
+                ? "fixed left-3 top-1/2 -translate-y-1/2 flex items-center z-40"
+                : "relative flex items-center mr-3 z-30 shrink-0"
+            }
+          >
             {/* Collapsible Pen Properties Popover */}
             {showPenProps && (
-              <div className="absolute right-14 top-6 w-56 rounded-2xl bg-[#131C31]/95 border border-slate-700/90 shadow-2xl backdrop-blur p-3.5 space-y-3.5 z-40">
+              <div
+                className={`absolute ${focusMode ? "left-14" : "right-14"} top-6 w-56 rounded-2xl bg-[#131C31]/95 border border-slate-700/90 shadow-2xl backdrop-blur p-3.5 space-y-3.5 z-40`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-white">خصائص القلم</span>
                   <button
@@ -1890,12 +2014,30 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
               >
                 <Trash2 className="w-4 h-4" />
               </button>
+              {focusMode && (
+                <>
+                  <div className="w-6 h-px bg-slate-700/80 my-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusInkOpen(false);
+                      setShowPenProps(false);
+                      setTool("cursor");
+                    }}
+                    title="إخفاء شريط القلم (Esc)"
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
+          )}
         </main>
 
         {/* ─── LEFT PANEL (in RTL visually on left): Thumbnails & Outline Navigator ─── */}
-        {leftSidebarOpen && (
+        {!focusMode && leftSidebarOpen && (
           <aside className="hidden md:flex w-56 shrink-0 border-r border-slate-800/90 bg-[#0E1629] flex-col z-20">
             {/* Tabs: الشرائح / المخطط */}
             <div className="p-2.5 border-b border-slate-800 space-y-2">
@@ -2007,10 +2149,186 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
         )}
       </div>
 
-      {/* ═══════════════════ BOTTOM CONTROL BAR ═══════════════════ */}
+      {/* ═══════════════════ CLEAN FOCUS MODE FLOATING MINI-PILL (Auto-Hides) ═══════════════════ */}
+      {focusMode && (
+        <>
+          {/* Subtle corner wake button (for touchscreens / smartboards when pill is hidden) */}
+          <button
+            type="button"
+            onClick={() => revealFocusHud(4500)}
+            title="إظهار شريط التحكم السريع (أو اضغط C لإظهار كل الأدوات)"
+            className={`fixed bottom-3 left-3 z-40 h-9 px-3 rounded-full bg-[#0F172A]/80 hover:bg-[#0F172A] border border-slate-700/80 text-slate-300 hover:text-white text-xs font-bold backdrop-blur-md flex items-center gap-1.5 shadow-lg transition-all duration-300 ${
+              focusHudVisible ? "opacity-0 pointer-events-none scale-95" : "opacity-30 hover:opacity-100"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">التحكم</span>
+          </button>
+
+          {/* Auto-hiding ultra-minimal center-bottom control pill */}
+          <div
+            onMouseEnter={() => {
+              focusHudHoveredRef.current = true;
+              if (focusHudTimerRef.current) window.clearTimeout(focusHudTimerRef.current);
+              setFocusHudVisible(true);
+            }}
+            onMouseLeave={() => {
+              focusHudHoveredRef.current = false;
+              scheduleHideFocusHud(1800);
+            }}
+            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[96vw] overflow-x-auto rounded-2xl bg-[#0F172A]/90 backdrop-blur-xl border border-slate-700/80 shadow-[0_18px_50px_rgba(0,0,0,0.65)] px-2.5 py-1.5 flex items-center gap-1.5 transition-all duration-300 ${
+              focusHudVisible
+                ? "opacity-100 translate-y-0"
+                : "opacity-0 translate-y-3 pointer-events-none"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={onBack}
+              title="العودة للمكتبة"
+              className="h-8 w-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <div className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={goPrev}
+              disabled={currentIdx <= 0}
+              title="الشريحة السابقة"
+              className="h-8 w-8 rounded-xl bg-slate-800/90 hover:bg-blue-600 disabled:opacity-35 text-white flex items-center justify-center shrink-0 transition"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowOverviewModal(true)}
+              title="عرض كل الشرائح"
+              className="h-8 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-black font-mono text-white shrink-0 transition"
+            >
+              {currentIdx + 1} / {slides.length}
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              disabled={currentIdx >= slides.length - 1}
+              title="الشريحة التالية"
+              className="h-8 w-8 rounded-xl bg-slate-800/90 hover:bg-blue-600 disabled:opacity-35 text-white flex items-center justify-center shrink-0 transition"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            {(currentSlide?.questionData || maxSteps > 1) && (
+              <>
+                <div className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+                {currentSlide?.questionData ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => (isAnswerRevealed ? handleHideAnswer() : handleRevealAnswer())}
+                      className={`h-8 px-3 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition ${
+                        isAnswerRevealed
+                          ? "bg-emerald-600 text-white"
+                          : "bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40"
+                      }`}
+                    >
+                      {isAnswerRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                      <span>{isAnswerRevealed ? "إخفاء الإجابة" : "إظهار الإجابة"}</span>
+                    </button>
+                    {currentSlide.questionData.explanation && (
+                      <button
+                        type="button"
+                        onClick={handleToggleExplanation}
+                        title="عرض/إخفاء الشرح"
+                        className={`h-8 px-2.5 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0 transition ${
+                          isExplanationRevealed
+                            ? "bg-amber-500/25 text-amber-300 border border-amber-400/50"
+                            : "bg-slate-800/80 hover:bg-slate-700 text-slate-300"
+                        }`}
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">الشرح</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStepReveal}
+                    className="h-8 px-2.5 rounded-xl bg-slate-800/80 hover:bg-blue-600/30 text-sky-300 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                    title="إظهار تدريجي"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span className="font-mono text-[11px]">
+                      {currentSteps}/{maxSteps}
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
+
+            <div className="w-px h-5 bg-slate-700/80 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setFocusInkOpen((open) => {
+                  const next = !open;
+                  setTool(next ? "pen" : "cursor");
+                  if (!next) setShowPenProps(false);
+                  return next;
+                });
+              }}
+              title="أدوات القلم والسبورة (P)"
+              className={`h-8 px-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition ${
+                focusInkOpen
+                  ? "bg-blue-600 text-white shadow-md shadow-blue-600/40"
+                  : "bg-slate-800/80 hover:bg-slate-700 text-slate-200"
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">القلم</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFocusMode(false)}
+              title="إظهار جميع أدوات الاستوديو والتصدير والتحرير (C)"
+              className="h-8 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 text-xs font-extrabold text-slate-100 flex items-center gap-1.5 shrink-0 transition"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden sm:inline">كل الأدوات</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title="ملء الشاشة (F)"
+              className="h-8 w-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition"
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* ═══════════════════ BOTTOM CONTROL BAR (Hidden in Clean Content Focus Mode) ═══════════════════ */}
+      {!focusMode && (
       <footer className="h-12 shrink-0 border-t border-slate-800/90 bg-[#0F172A]/95 px-3 lg:px-4 flex items-center justify-between gap-3 z-30">
         {/* Right: Panel Toggles & Overview & Theme Switcher */}
         <div className="flex items-center gap-1.5 relative">
+          <button
+            type="button"
+            onClick={() => setFocusMode(true)}
+            className="h-8 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-xs font-extrabold text-emerald-300 flex items-center gap-1.5 transition"
+            title="شاشة المحتوى فقط (C)"
+          >
+            <Monitor className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">المحتوى فقط</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setRightRailOpen((v) => !v)}
@@ -2229,6 +2547,7 @@ export const InteractivePlayer: React.FC<InteractivePlayerProps> = ({
           </button>
         </div>
       </footer>
+      )}
 
       {/* ═══════════════════ INLINE SLIDE EDITOR DRAWER ═══════════════════ */}
       {showSlideEditor && currentSlide && (
