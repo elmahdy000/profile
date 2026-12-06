@@ -2,8 +2,22 @@ import { createHash } from "crypto";
 import type { Server as HttpServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, ne, sql } from "drizzle-orm";
-import { db, studentSessionsTable, studentsTable } from "@workspace/db";
+import { db, siteSettingsTable, studentSessionsTable, studentsTable } from "@workspace/db";
 import { logger } from "../lib/logger";
+
+async function isDuelsPublicInDb(): Promise<boolean> {
+  if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(eq(siteSettingsTable.key, "duels_public_enabled"))
+      .limit(1);
+    return row?.value === "true";
+  } catch {
+    return false;
+  }
+}
 
 export interface DuelWsEvent {
   type:
@@ -66,7 +80,7 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
         .limit(1);
       if (row?.studentId) {
         const code = String(row.accessCode || "").trim().toUpperCase();
-        if (process.env.DUELS_PUBLIC_ENABLED === "true" || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
           return row.studentId;
         }
         return null;
@@ -86,7 +100,7 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
         .limit(1);
       if (student?.id) {
         const code = String(student.accessCode || "").trim().toUpperCase();
-        if (process.env.DUELS_PUBLIC_ENABLED === "true" || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
           return student.id;
         }
       }

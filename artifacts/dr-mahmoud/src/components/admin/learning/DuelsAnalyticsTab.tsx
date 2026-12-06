@@ -70,6 +70,7 @@ export const DuelsAnalyticsTab: React.FC = () => {
   const [subject, setSubject] = useState<string>("");
   const [data, setData] = useState<DuelsAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [togglingPublic, setTogglingPublic] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(async () => {
@@ -98,6 +99,33 @@ export const DuelsAnalyticsTab: React.FC = () => {
   useEffect(() => {
     void loadAnalytics();
   }, [loadAnalytics]);
+
+  const handleTogglePublic = async () => {
+    if (!data || togglingPublic) return;
+    const nextState = !data.duelsPublicEnabled;
+    const confirmed = window.confirm(
+      nextState
+        ? "هل أنت متأكد من تفعيل نظام التنافس (1 ضد 1) وإظهاره لجميع الطلاب الآن؟"
+        : "هل تريد إرجاع نظام التنافس لوضع التجربة (مخفي عن الطلاب العاديين ومتاح لحسابات الاختبار فقط)؟",
+    );
+    if (!confirmed) return;
+    setTogglingPublic(true);
+    try {
+      const res = await fetch("/api/admin/duels/toggle-public", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextState }),
+      });
+      if (!res.ok) throw new Error("تعذر تحديث حالة التفعيل");
+      const json = (await res.json()) as { duelsPublicEnabled: boolean };
+      setData((prev) => (prev ? { ...prev, duelsPublicEnabled: json.duelsPublicEnabled } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر تحديث حالة التفعيل");
+    } finally {
+      setTogglingPublic(false);
+    }
+  };
 
   return (
     <div className="space-y-6 pb-10" dir="rtl">
@@ -169,6 +197,27 @@ export const DuelsAnalyticsTab: React.FC = () => {
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             تحديث
           </Button>
+
+          {data && (
+            <Button
+              size="sm"
+              disabled={togglingPublic}
+              variant={data.duelsPublicEnabled ? "destructive" : "default"}
+              onClick={() => void handleTogglePublic()}
+              className={`rounded-xl gap-1.5 font-extrabold ${
+                !data.duelsPublicEnabled ? "bg-[#2563EB] hover:bg-[#1D4ED8] text-white" : ""
+              }`}
+            >
+              {togglingPublic ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : data.duelsPublicEnabled ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : (
+                <Unlock className="h-3.5 w-3.5" />
+              )}
+              {data.duelsPublicEnabled ? "إيقاف للطلاب (تجربة فقط)" : "تفعيل لجميع الطلاب"}
+            </Button>
+          )}
         </div>
       </div>
 

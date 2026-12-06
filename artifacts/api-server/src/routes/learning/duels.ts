@@ -9,6 +9,7 @@ import {
   duelQueueTable,
   duelsTable,
   questionBankTable,
+  siteSettingsTable,
   studentNotificationsTable,
   studentsTable,
   type DuelParticipantOrderMap,
@@ -66,23 +67,47 @@ async function sendDuelNotification(
   }
 }
 
+const DUELS_PUBLIC_SETTING_KEY = "duels_public_enabled";
+let cachedDuelsPublic: { value: boolean; fetchedAt: number } | null = null;
+
+export async function getDuelsPublicEnabled(): Promise<boolean> {
+  if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+  const now = Date.now();
+  if (cachedDuelsPublic && now - cachedDuelsPublic.fetchedAt < 5_000) {
+    return cachedDuelsPublic.value;
+  }
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(eq(siteSettingsTable.key, DUELS_PUBLIC_SETTING_KEY))
+      .limit(1);
+    const enabled = row?.value === "true";
+    cachedDuelsPublic = { value: enabled, fetchedAt: now };
+    return enabled;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Beta/Preview Gate: Duels remain hidden from regular students until DUELS_PUBLIC_ENABLED=true.
+ * Beta/Preview Gate: Duels remain hidden from regular students until enabled via Admin Dashboard
+ * (site_settings.duels_public_enabled = "true") or DUELS_PUBLIC_ENABLED=true.
  * Only test accounts (accessCode starting with DUEL-TEST- or DUEL-DEMO-) can access during testing.
  */
-export function isDuelsEnabledForStudent(student: { accessCode?: string | null }): boolean {
-  if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+export async function isDuelsEnabledForStudent(student: { accessCode?: string | null }): Promise<boolean> {
+  if (await getDuelsPublicEnabled()) return true;
   const code = String(student.accessCode || "").trim().toUpperCase();
   return code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-");
 }
 
-function requireDuelsAccess(
+async function requireDuelsAccess(
   req: Request,
   res: import("express").Response,
   next: import("express").NextFunction,
 ) {
   const student = res.locals.student as ApprovedStudent | undefined;
-  if (!student || !isDuelsEnabledForStudent(student)) {
+  if (!student || !(await isDuelsEnabledForStudent(student))) {
     res.status(403).json({
       error: "ساحة التنافس قيد التجربة حاليًا ولم يتم تفعيلها لجميع الطلاب بعد.",
       code: "DUELS_BETA_LOCKED",
@@ -91,6 +116,18 @@ function requireDuelsAccess(
   }
   next();
 }
+
+// ── 0. Student Duels Feature Config (Always accessible to logged-in students) ─
+router.get("/learning/duels/config", requireStudent, async (_req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const isPublic = await getDuelsPublicEnabled();
+    const enabledForStudent = isPublic || (await isDuelsEnabledForStudent(student));
+    res.json({ enabledForStudent, isPublic });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // In-memory rate limiter for answer submissions (anti-cheat)
 const answerRateState = new Map<number, { lastAt: number; windowStart: number; count: number }>();
@@ -2744,9 +2781,11 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       .sort((a, b) => b.wrongCount - a.wrongCount || b.missRatePercent - a.missRatePercent)
       .slice(0, 15);
 
+    const duelsPublicEnabled = await getDuelsPublicEnabled();
+
     res.json({
       subjects,
-      duelsPublicEnabled: process.env.DUELS_PUBLIC_ENABLED === "true",
+      duelsPublicEnabled,
       summary: {
         totalCompetitors: filteredProfiles.length,
         totalDuels: filteredDuels.length,
@@ -2759,6 +2798,29 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       stuckStudents,
       mostMissedQuestions,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 11. Admin Toggle: Enable / Disable Public Duels Access ───────────────────
+router.post("/admin/duels/toggle-public", requireAdmin, async (req, res, next) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    await db
+      .insert(siteSettingsTable)
+      .values({
+        key: DUELS_PUBLIC_SETTING_KEY,
+        value: enabled ? "true" : "false",
+        type: "text",
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: siteSettingsTable.key,
+        set: { value: enabled ? "true" : "false", updatedAt: new Date() },
+      });
+    cachedDuelsPublic = { value: enabled, fetchedAt: Date.now() };
+    res.json({ duelsPublicEnabled: enabled });
   } catch (err) {
     next(err);
   }

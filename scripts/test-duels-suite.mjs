@@ -372,6 +372,34 @@ async function runSuite() {
       "T18 Teacher Admin Analytics returns unlocks, stuck students, most-missed questions, and beta flag",
       `duels=${adminRes.data.summary?.totalDuels}, missed=${adminRes.data.mostMissedQuestions?.length}`,
     );
+
+    // T19: Dynamic Admin Toggle (OFF -> ON -> OFF) flips regular student 403 -> 200 -> 403 cleanly!
+    const toggleOn = await api("/api/admin/duels/toggle-public", {
+      method: "POST",
+      headers: { cookie },
+      body: { enabled: true },
+    });
+    const regWhenOn = await api("/api/learning/duels/overview", {
+      token: "dev-regular-student-token-2026",
+      code: "REG-STUDENT-1",
+    });
+    const toggleOff = await api("/api/admin/duels/toggle-public", {
+      method: "POST",
+      headers: { cookie },
+      body: { enabled: false },
+    });
+    const regWhenOff = await api("/api/learning/duels/overview", {
+      token: "dev-regular-student-token-2026",
+      code: "REG-STUDENT-1",
+    });
+    assert(
+      toggleOn.status === 200 &&
+        regWhenOn.status === 200 &&
+        toggleOff.status === 200 &&
+        regWhenOff.status === 403,
+      "T19 Dynamic Admin Beta Toggle switches regular student 403 -> 200 -> 403 and restores OFF",
+      `on=${regWhenOn.status}, off=${regWhenOff.status}`,
+    );
   } finally {
     await cleanupTestPlayers([p1.id, p2.id]);
     await pool.end();
