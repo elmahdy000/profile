@@ -18,6 +18,7 @@ import {
   type QuizQuestion,
 } from "@workspace/db";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
+import { requireAdmin } from "../../middleware/auth";
 import {
   getCairoDayKey,
   recordSubmissionMistakes,
@@ -2524,6 +2525,239 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
         : null,
       review,
       mistakesCount: review.filter((r) => !r.isCorrect).length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 10. Phase 4: Teacher / Admin Duels Analytics Dashboard ───────────────────
+router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
+  try {
+    const trackFilter = String(req.query.track || "all").trim();
+    const subjectFilter = String(req.query.subject || "").trim();
+
+    const [profiles, progressRows, allDuels, answersWithQb] = await Promise.all([
+      db
+        .select({
+          studentId: duelProfilesTable.studentId,
+          studentName: studentsTable.name,
+          studentPhone: studentsTable.phone,
+          subject: duelProfilesTable.subject,
+          track: duelProfilesTable.track,
+          totalPoints: duelProfilesTable.totalPoints,
+          weeklyPoints: duelProfilesTable.weeklyPoints,
+          currentStreak: duelProfilesTable.currentStreak,
+          wins: duelProfilesTable.wins,
+          losses: duelProfilesTable.losses,
+        })
+        .from(duelProfilesTable)
+        .innerJoin(studentsTable, eq(duelProfilesTable.studentId, studentsTable.id)),
+      db
+        .select({
+          studentId: duelLessonProgressTable.studentId,
+          studentName: studentsTable.name,
+          studentPhone: studentsTable.phone,
+          subject: duelLessonProgressTable.subject,
+          track: duelLessonProgressTable.track,
+          unit: duelLessonProgressTable.unit,
+          lesson: duelLessonProgressTable.lesson,
+          level: duelLessonProgressTable.level,
+          unlocked: duelLessonProgressTable.unlocked,
+          winsCount: duelLessonProgressTable.winsCount,
+          duelsPlayed: duelLessonProgressTable.duelsPlayed,
+          bestScore: duelLessonProgressTable.bestScore,
+          unlockedAt: duelLessonProgressTable.unlockedAt,
+        })
+        .from(duelLessonProgressTable)
+        .innerJoin(studentsTable, eq(duelLessonProgressTable.studentId, studentsTable.id)),
+      db.select().from(duelsTable),
+      db
+        .select({
+          questionBankId: duelAnswersTable.questionBankId,
+          isCorrect: duelAnswersTable.isCorrect,
+          duelTrack: duelsTable.track,
+          duelSubject: duelsTable.subject,
+          unit: questionBankTable.unit,
+          lesson: questionBankTable.lesson,
+          question: questionBankTable.question,
+        })
+        .from(duelAnswersTable)
+        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
+        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id)),
+    ]);
+
+    const matchFilters = (row: { track?: string | null; subject?: string | null }) => {
+      if (trackFilter !== "all" && row.track !== trackFilter) return false;
+      if (subjectFilter && row.subject !== subjectFilter) return false;
+      return true;
+    };
+
+    const filteredProfiles = profiles.filter(matchFilters);
+    const filteredProgress = progressRows.filter(matchFilters);
+    const filteredDuels = allDuels.filter(matchFilters);
+    const filteredAnswers = answersWithQb.filter((a) =>
+      matchFilters({ track: a.duelTrack, subject: a.duelSubject }),
+    );
+
+    const subjects = Array.from(
+      new Set([
+        ...profiles.map((p) => p.subject),
+        ...allDuels.map((d) => d.subject),
+      ].filter(Boolean)),
+    );
+
+    // 1. Summary KPIs
+    const totalAnswers = filteredAnswers.length;
+    const correctAnswers = filteredAnswers.filter((a) => a.isCorrect).length;
+    const avgAccuracyPercent =
+      totalAnswers > 0 ? Math.round((correctAnswers / totalAnswers) * 100) : 0;
+
+    // 2. Who unlocked each level (Lesson progression matrix)
+    const lessonMap = new Map<
+      string,
+      {
+        subject: string;
+        track: string;
+        unit: string;
+        lesson: string;
+        unlockedCount: number;
+        completedCount: number;
+        totalDuelsPlayed: number;
+        scoreSum: number;
+        scoreCount: number;
+        unlockedStudents: Array<{ studentId: number; name: string; winsCount: number; bestScore: number }>;
+      }
+    >();
+
+    for (const row of filteredProgress) {
+      const key = `${row.subject}|||${row.track}|||${row.unit}|||${row.lesson}`;
+      let bucket = lessonMap.get(key);
+      if (!bucket) {
+        bucket = {
+          subject: row.subject,
+          track: row.track,
+          unit: row.unit,
+          lesson: row.lesson,
+          unlockedCount: 0,
+          completedCount: 0,
+          totalDuelsPlayed: 0,
+          scoreSum: 0,
+          scoreCount: 0,
+          unlockedStudents: [],
+        };
+        lessonMap.set(key, bucket);
+      }
+      if (row.unlocked) {
+        bucket.unlockedCount += 1;
+        bucket.unlockedStudents.push({
+          studentId: row.studentId,
+          name: row.studentName,
+          winsCount: row.winsCount,
+          bestScore: row.bestScore,
+        });
+      }
+      if (row.winsCount > 0) bucket.completedCount += 1;
+      bucket.totalDuelsPlayed += row.duelsPlayed;
+      if (row.bestScore > 0) {
+        bucket.scoreSum += row.bestScore;
+        bucket.scoreCount += 1;
+      }
+    }
+
+    const lessonUnlocks = Array.from(lessonMap.values())
+      .map((b) => ({
+        subject: b.subject,
+        track: b.track,
+        unit: b.unit,
+        lesson: b.lesson,
+        unlockedCount: b.unlockedCount,
+        completedCount: b.completedCount,
+        totalDuelsPlayed: b.totalDuelsPlayed,
+        avgBestScore: b.scoreCount > 0 ? Math.round(b.scoreSum / b.scoreCount) : 0,
+        unlockedStudents: b.unlockedStudents
+          .sort((a, b2) => b2.winsCount - a.winsCount || b2.bestScore - a.bestScore)
+          .slice(0, 8),
+      }))
+      .sort((a, b) => {
+        const uDiff = parseUnitSortOrder(a.unit) - parseUnitSortOrder(b.unit);
+        if (uDiff !== 0) return uDiff;
+        return parseLessonSortOrder(a.lesson) - parseLessonSortOrder(b.lesson);
+      });
+
+    // 3. Who is stuck where (played >= 1 duel on lesson, 0 wins yet)
+    const stuckStudents = filteredProgress
+      .filter((r) => r.duelsPlayed > 0 && r.winsCount === 0)
+      .sort((a, b) => b.duelsPlayed - a.duelsPlayed || a.bestScore - b.bestScore)
+      .slice(0, 25)
+      .map((r) => ({
+        studentId: r.studentId,
+        name: r.studentName,
+        phone: r.studentPhone,
+        subject: r.subject,
+        track: r.track,
+        unit: r.unit,
+        lesson: r.lesson,
+        attempts: r.duelsPlayed,
+        bestScore: r.bestScore,
+      }));
+
+    // 4. Most-missed questions across duels
+    const qMap = new Map<
+      number,
+      {
+        questionBankId: number;
+        prompt: string;
+        questionType: string;
+        unit: string;
+        lesson: string;
+        wrongCount: number;
+        totalAttempts: number;
+      }
+    >();
+
+    for (const ans of filteredAnswers) {
+      if (!ans.questionBankId) continue;
+      let qBucket = qMap.get(ans.questionBankId);
+      if (!qBucket) {
+        qBucket = {
+          questionBankId: ans.questionBankId,
+          prompt: ans.question?.prompt ?? "سؤال من بنك الأسئلة",
+          questionType: ans.question?.questionType ?? "mcq",
+          unit: ans.unit ?? ans.question?.unit ?? "—",
+          lesson: ans.lesson ?? ans.question?.lesson ?? "—",
+          wrongCount: 0,
+          totalAttempts: 0,
+        };
+        qMap.set(ans.questionBankId, qBucket);
+      }
+      qBucket.totalAttempts += 1;
+      if (!ans.isCorrect) qBucket.wrongCount += 1;
+    }
+
+    const mostMissedQuestions = Array.from(qMap.values())
+      .filter((q) => q.wrongCount > 0)
+      .map((q) => ({
+        ...q,
+        missRatePercent: Math.round((q.wrongCount / Math.max(1, q.totalAttempts)) * 100),
+      }))
+      .sort((a, b) => b.wrongCount - a.wrongCount || b.missRatePercent - a.missRatePercent)
+      .slice(0, 15);
+
+    res.json({
+      subjects,
+      duelsPublicEnabled: process.env.DUELS_PUBLIC_ENABLED === "true",
+      summary: {
+        totalCompetitors: filteredProfiles.length,
+        totalDuels: filteredDuels.length,
+        completedDuels: filteredDuels.filter((d) => d.status === "completed").length,
+        totalAnswers,
+        avgAccuracyPercent,
+        stuckCount: stuckStudents.length,
+      },
+      lessonUnlocks,
+      stuckStudents,
+      mostMissedQuestions,
     });
   } catch (err) {
     next(err);

@@ -87,6 +87,7 @@ import { AdminMonitorAgentTab } from "./admin/dashboard/AdminMonitorAgentTab";
 import { AdminSettings } from "./AdminSettings";
 import { AdminLearning, type AdminLearningTab } from "./AdminLearning";
 import { StudentAnalyticsTab } from "./admin/learning/StudentAnalyticsTab";
+import { DuelsAnalyticsTab } from "./admin/learning/DuelsAnalyticsTab";
 import { AdminSidebarNav } from "./admin/dashboard/AdminSidebarNav";
 import { AdminCommandPaletteModal } from "./admin/dashboard/AdminCommandPaletteModal";
 const ExpressExamModal = lazy(() => import("./admin/learning/test-bank/ExpressExamModal"));
@@ -146,6 +147,7 @@ export type AdminTopTab =
   | "upload-video"
   | "learning"
   | "student-analytics"
+  | "duels-analytics"
   | "subscriptions"
   | "parents"
   | "ai-agent"
@@ -251,6 +253,9 @@ export function parseAdminUrl(pathname: string, search = ""): { activeTab: Admin
     case "analytics":
     case "student-analytics":
       return { activeTab: "student-analytics", learningSubTab: "students" };
+    case "duels-analytics":
+    case "duels":
+      return { activeTab: "duels-analytics", learningSubTab: "students" };
     case "ai-agent":
     case "monitor":
     case "agent":
@@ -296,6 +301,7 @@ export function getAdminUrlForTab(activeTab: AdminTopTab, learningSubTab: AdminL
     case "subscriptions": return "/admin/subscriptions";
     case "parents": return "/admin/parents";
     case "student-analytics": return "/admin/analytics";
+    case "duels-analytics": return "/admin/duels-analytics";
     case "ai-agent": return "/admin/ai-agent";
     case "settings": return "/admin/settings";
     default: return "/admin";
@@ -2226,6 +2232,7 @@ export default function AdminDashboard() {
                 />
               )}
               {activeTab === "student-analytics" && <StudentAnalyticsTab />}
+              {activeTab === "duels-analytics" && <DuelsAnalyticsTab />}
               {activeTab === "subscriptions" && <SubscriptionsTab />}
               {activeTab === "parents" && <ParentsTab role={adminRole} />}
               {activeTab === "ai-agent" && adminRole === "superadmin" && <AdminMonitorAgentTab />}
