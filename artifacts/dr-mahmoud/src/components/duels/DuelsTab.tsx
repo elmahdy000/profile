@@ -25,6 +25,7 @@ import {
   WifiOff,
   X,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -141,6 +142,7 @@ export function DuelsTab({
   const [queueSecondsLeft, setQueueSecondsLeft] = useState<number>(0);
   const [queueTimedOut, setQueueTimedOut] = useState<boolean>(false);
   const [startingFallback, setStartingFallback] = useState<"solo" | "deferred" | null>(null);
+  const [startingBlitzUnit, setStartingBlitzUnit] = useState<string | null>(null);
   const [challengingId, setChallengingId] = useState<number | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<{
     duelId: number;
@@ -542,6 +544,29 @@ export function DuelsTab({
     }
   };
 
+  const handleStartUnitBlitz = async (unitName: string) => {
+    if (!activeSubject || startingBlitzUnit) return;
+    setStartingBlitzUnit(unitName);
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/unit-blitz/start", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: unitName,
+        }),
+      });
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء جولة لمّ الوحدة",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingBlitzUnit(null);
+    }
+  };
+
   const handleAcceptChallenge = async (duelId: number) => {
     try {
       await studentApi(`/api/learning/duels/${duelId}/accept`, { method: "POST" });
@@ -768,16 +793,22 @@ export function DuelsTab({
             <div className="flex items-center justify-end gap-2 min-w-0 flex-1 text-left">
               <div className="min-w-0">
                 <p className="text-xs font-black text-[#2563EB]">
-                  {duel.mode === "solo_trial" ? "ضد الساعة" : "تحدي مؤجل"}
+                  {duel.mode === "unit_blitz"
+                    ? "لمّ الوحدة ⚡"
+                    : duel.mode === "solo_trial"
+                      ? "ضد الساعة"
+                      : "تحدي مؤجل"}
                 </p>
                 <p className="text-[10px] font-bold text-muted-foreground">
-                  {duel.mode === "solo_trial"
-                    ? `هدف: 70% في ${formatClockMMSS(duel.soloTimeLimitMs || 200_000)}`
-                    : "بانتظار منافس"}
+                  {duel.mode === "unit_blitz"
+                    ? "جولة متصاعدة شاملة"
+                    : duel.mode === "solo_trial"
+                      ? `هدف: 70% في ${formatClockMMSS(duel.soloTimeLimitMs || 200_000)}`
+                      : "بانتظار منافس"}
                 </p>
               </div>
               <div className="h-11 w-11 shrink-0 rounded-2xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] grid place-items-center">
-                <Clock className="h-5 w-5" />
+                {duel.mode === "unit_blitz" ? <Zap className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
               </div>
             </div>
           )}
@@ -1068,22 +1099,26 @@ export function DuelsTab({
               </div>
               <div>
                 <h2 className="text-xl font-black">
-                  {isWin
-                    ? result.mode === "solo_trial"
-                      ? "نجحت ضد الساعة!"
-                      : "فوز"
-                    : isLoss
-                      ? "حظ أوفر"
-                      : isDeferredWaiting
-                        ? "تم إرسال التحدي المؤجل!"
-                        : isWaiting
-                          ? "بانتظار خصمك..."
-                          : "تعادل"}
+                  {result.mode === "unit_blitz"
+                    ? "انتهت جولة لمّ الوحدة ⚡"
+                    : isWin
+                      ? result.mode === "solo_trial"
+                        ? "نجحت ضد الساعة!"
+                        : "فوز"
+                      : isLoss
+                        ? "حظ أوفر"
+                        : isDeferredWaiting
+                          ? "تم إرسال التحدي المؤجل!"
+                          : isWaiting
+                            ? "بانتظار خصمك..."
+                            : "تعادل"}
                 </h2>
                 <p className="text-xs text-white/85 font-semibold">
-                  {isDeferredWaiting
-                    ? "أول ما منافس يلعب نفس الأسئلة هتصلك النتيجة بإشعار"
-                    : `كسبت ${result.me.score} XP على الدرس ده`}
+                  {result.unitBlitzEvaluation
+                    ? result.unitBlitzEvaluation.tierLabel
+                    : isDeferredWaiting
+                      ? "أول ما منافس يلعب نفس الأسئلة هتصلك النتيجة بإشعار"
+                      : `كسبت ${result.me.score} XP على الدرس ده`}
                 </p>
               </div>
             </div>
@@ -1142,6 +1177,45 @@ export function DuelsTab({
             <p className="text-[11px] font-bold text-muted-foreground mt-0.5">أسئلة كاملة</p>
           </div>
         </div>
+
+        {/* Phase 3: Unit Blitz Per-Lesson Mastery Breakdown */}
+        {result.unitBlitzEvaluation && result.unitBlitzEvaluation.lessonBreakdown.length > 0 && (
+          <div className="rounded-3xl border border-border bg-card p-4 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black flex items-center gap-1.5">
+                <Zap className="h-4 w-4 text-[#2563EB]" />
+                تقييمك في دروس الوحدة
+              </h3>
+              <span className="text-[11px] font-bold text-[#2563EB]">
+                {result.unitBlitzEvaluation.tierLabel}
+              </span>
+            </div>
+            <div className="space-y-2.5">
+              {result.unitBlitzEvaluation.lessonBreakdown.map((lb) => (
+                <div key={lb.lesson} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span className="truncate">{lb.lesson}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {lb.correct}/{lb.total} ({lb.accuracy}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        lb.accuracy >= 80
+                          ? "bg-emerald-500"
+                          : lb.accuracy >= 50
+                            ? "bg-amber-500"
+                            : "bg-rose-500"
+                      }`}
+                      style={{ width: `${Math.max(4, lb.accuracy)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Mistake Review Cards */}
         <div className="space-y-3">
@@ -1947,6 +2021,24 @@ export function DuelsTab({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Phase 3: Unit Blitz ("لمّ الوحدة") CTA inside each unit card */}
+              <div className="pt-2 border-t border-border/60">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={startingBlitzUnit === unitGroup.unit}
+                  onClick={() => void handleStartUnitBlitz(unitGroup.unit)}
+                  className="w-full h-10 rounded-2xl border-[#2563EB]/35 bg-[#EFF6FF]/60 dark:bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-300 hover:bg-[#2563EB] hover:text-white font-black text-xs gap-1.5"
+                >
+                  {startingBlitzUnit === unitGroup.unit ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5" />
+                  )}
+                  لمّ الوحدة — جولة سريعة متصاعدة على كل الدروس
+                </Button>
               </div>
             </div>
           ))}

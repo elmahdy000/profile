@@ -40,6 +40,7 @@ const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
 const QUEUE_TTL_MS = 60 * 1000;
 const SOLO_TRIAL_PASS_RATIO = 0.7; // 70% correct required in solo time-trial to unlock next level
 const SOLO_TRIAL_MS_PER_QUESTION = 20_000; // 20s per question (e.g. 200s for 10 questions)
+const UNIT_BLITZ_MAX_QUESTIONS = 15;
 const DEFERRED_CHALLENGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const XP_PER_LEVEL = 250;
 const DEFAULT_SUBJECT_AR = "البرمجة والذكاء الاصطناعي";
@@ -588,6 +589,10 @@ async function finalizeDuelIfReady(duelId: number) {
     const maxTimeMs = duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION;
     const passed = p0.correctCount >= minCorrect && p0.totalTimeMs <= maxTimeMs;
     winnerId = passed ? p0.studentId : null;
+  } else if (duel.mode === "unit_blitz" && participants.length === 1) {
+    const p0 = participants[0];
+    const minCorrect = Math.ceil(duel.totalQuestions * 0.6);
+    winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
   } else if (participants.length >= 2) {
     const [p1, p2] = participants;
     if (p1.correctCount > p2.correctCount) {
@@ -705,8 +710,8 @@ async function finalizeDuelIfReady(duelId: number) {
         .onConflictDoNothing();
     }
 
-    // Winner unlocks the next lesson in sequence!
-    if (won) {
+    // Winner unlocks the next lesson in sequence (only for lesson duels, not unit_blitz)
+    if (won && duel.mode !== "unit_blitz") {
       const [studentRow] = await db
         .select()
         .from(studentsTable)
@@ -1578,6 +1583,98 @@ router.post("/learning/duels/:id/decline", requireStudent, requireDuelsAccess, a
   }
 });
 
+async function selectUnitBlitzQuestions(
+  student: ApprovedStudent,
+  subject: string,
+  unit: string,
+  limit = UNIT_BLITZ_MAX_QUESTIONS,
+): Promise<DuelQuestionSnapshotItem[]> {
+  const track = getStudentTrack(student);
+  const rows = await db
+    .select()
+    .from(questionBankTable)
+    .where(eq(questionBankTable.unit, unit));
+
+  const eligible = rows.filter((row) => {
+    if (!isRowForStudentTrack(row, student)) return false;
+    if (normalizeSubjectForTrack(row.subject, track) !== subject) return false;
+    return resolveQuestionType(row.question) !== null;
+  });
+
+  if (eligible.length === 0) return [];
+
+  const diffRank = (d: string | null | undefined) => {
+    const norm = String(d || "medium").toLowerCase();
+    if (norm === "easy") return 1;
+    if (norm === "hard") return 3;
+    return 2;
+  };
+
+  // Group by lesson to guarantee coverage across all lessons of the unit, then sort progressively!
+  const byLesson = new Map<string, typeof eligible>();
+  for (const r of eligible) {
+    const l = String(r.lesson || r.question?.lesson || "الدرس الأول").trim();
+    const list = byLesson.get(l) ?? [];
+    list.push(r);
+    byLesson.set(l, list);
+  }
+
+  const sortedLessons = Array.from(byLesson.keys()).sort(
+    (a, b) => parseLessonSortOrder(a) - parseLessonSortOrder(b),
+  );
+
+  // Shuffle within each lesson, then round-robin pick so every lesson in the unit is represented
+  for (const l of sortedLessons) {
+    const arr = byLesson.get(l)!;
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+
+  const picked: typeof eligible = [];
+  let added = true;
+  while (picked.length < limit && added) {
+    added = false;
+    for (const l of sortedLessons) {
+      if (picked.length >= limit) break;
+      const arr = byLesson.get(l)!;
+      if (arr.length > 0) {
+        picked.push(arr.pop()!);
+        added = true;
+      }
+    }
+  }
+
+  // Order progressively: easy -> medium -> hard, then ascending lesson order
+  picked.sort((a, b) => {
+    const dA = diffRank(a.difficulty || a.question?.difficulty);
+    const dB = diffRank(b.difficulty || b.question?.difficulty);
+    if (dA !== dB) return dA - dB;
+    return parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
+  });
+
+  return picked.map((row, idx) => {
+    const q = row.question;
+    const qType = resolveQuestionType(q)!;
+    const correctIndex = qType === "matching" ? undefined : resolveCorrectOptionIndex(q);
+    return {
+      questionBankId: row.id,
+      questionIndex: idx,
+      questionType: qType,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl ?? null,
+      translation: q.translation ?? row.translation ?? null,
+      explanation: q.explanation ?? null,
+      unit: row.unit ?? q.unit ?? unit,
+      lesson: row.lesson ?? q.lesson ?? null,
+      options: qType === "matching" ? undefined : q.options,
+      correctIndex,
+      matchingPairs: qType === "matching" ? q.matchingPairs : undefined,
+    };
+  });
+}
+
 // ── 5a. Phase 2: Solo Time-Trial & Deferred Challenge Endpoints ──────────────
 router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
@@ -1781,6 +1878,80 @@ router.post("/learning/duels/:id/join-deferred", requireStudent, requireDuelsAcc
     });
 
     res.json({ duelId: duel.id, status: "active" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-bis. Phase 3: Unit Blitz ("لمّ الوحدة") ───────────────────────────────
+router.post("/learning/duels/unit-blitz/start", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+
+    if (!unit) {
+      res.status(400).json({ error: "يرجى اختيار الوحدة أولًا." });
+      return;
+    }
+
+    const questions = await selectUnitBlitzQuestions(student, subject, unit, UNIT_BLITZ_MAX_QUESTIONS);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية في هذه الوحدة لبدء جولة لمّ الوحدة." });
+      return;
+    }
+
+    const now = new Date();
+    // Preserve escalating order (easy -> medium -> hard) while still shuffling options per question!
+    const escalatingMap = buildOrderMap(questions);
+    escalatingMap.questionOrder = Array.from({ length: questions.length }, (_, i) => i);
+    // Re-key optionOrders & matchingRightOrders to match escalating questionOrder
+    const optionOrders: Record<number, number[]> = {};
+    const matchingRightOrders: Record<number, number[]> = {};
+    questions.forEach((q, idx) => {
+      if (q.questionType === "matching" && Array.isArray(q.matchingPairs)) {
+        matchingRightOrders[idx] = shuffleIndices(q.matchingPairs.length);
+      } else if (Array.isArray(q.options)) {
+        optionOrders[idx] =
+          q.questionType === "mcq"
+            ? shuffleIndices(q.options.length)
+            : Array.from({ length: q.options.length }, (_, i) => i);
+      }
+    });
+    escalatingMap.optionOrders = optionOrders;
+    escalatingMap.matchingRightOrders = matchingRightOrders;
+
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "unit_blitz",
+        subject,
+        track,
+        unit,
+        lesson: `لمّ الوحدة: ${unit}`,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: escalatingMap,
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "unit_blitz",
+      totalQuestions: questions.length,
+    });
   } catch (err) {
     next(err);
   }
@@ -2272,6 +2443,52 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
         ? Math.round((meRow.participant.correctCount / duel.totalQuestions) * 100)
         : 0;
 
+    let unitBlitzEvaluation: {
+      tierLabel: string;
+      tierGrade: "excellent" | "very_good" | "good" | "needs_review";
+      lessonBreakdown: Array<{ lesson: string; correct: number; total: number; accuracy: number }>;
+    } | null = null;
+
+    if (duel.mode === "unit_blitz") {
+      const tierGrade =
+        accuracyPercent >= 90
+          ? "excellent"
+          : accuracyPercent >= 75
+            ? "very_good"
+            : accuracyPercent >= 55
+              ? "good"
+              : "needs_review";
+      const tierLabel =
+        tierGrade === "excellent"
+          ? "ممتاز — لمّيت الوحدة بامتياز!"
+          : tierGrade === "very_good"
+            ? "جيد جدًا — جاهز للامتحان!"
+            : tierGrade === "good"
+              ? "جيد — راجع نقاط الضعف بسرعة"
+              : "محتاج مراجعة سريعة على الوحدة";
+
+      const byLesson = new Map<string, { correct: number; total: number }>();
+      for (const ans of myAnswers) {
+        const q = duel.questionSnapshot[ans.questionIndex];
+        const lName = String(q?.lesson || "درس عام").trim();
+        const curr = byLesson.get(lName) ?? { correct: 0, total: 0 };
+        curr.total += 1;
+        if (ans.isCorrect) curr.correct += 1;
+        byLesson.set(lName, curr);
+      }
+
+      const lessonBreakdown = Array.from(byLesson.entries())
+        .map(([lesson, stats]) => ({
+          lesson,
+          correct: stats.correct,
+          total: stats.total,
+          accuracy: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+        }))
+        .sort((a, b) => parseLessonSortOrder(a.lesson) - parseLessonSortOrder(b.lesson));
+
+      unitBlitzEvaluation = { tierLabel, tierGrade, lessonBreakdown };
+    }
+
     res.json({
       id: duel.id,
       mode: duel.mode,
@@ -2282,9 +2499,10 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       outcome,
-      unlockedNextLesson: outcome === "win",
+      unlockedNextLesson: outcome === "win" && duel.mode !== "unit_blitz",
       accuracyPercent,
       fastestAnswerMs,
+      unitBlitzEvaluation,
       me: {
         studentId: student.id,
         name: meRow.studentName,

@@ -190,6 +190,11 @@ export interface DuelResultResponse {
   unlockedNextLesson: boolean;
   accuracyPercent: number;
   fastestAnswerMs: number;
+  unitBlitzEvaluation?: {
+    tierLabel: string;
+    tierGrade: "excellent" | "very_good" | "good" | "needs_review";
+    lessonBreakdown: Array<{ lesson: string; correct: number; total: number; accuracy: number }>;
+  } | null;
   me: {
     studentId: number;
     name: string;
