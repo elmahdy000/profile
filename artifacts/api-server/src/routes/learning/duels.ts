@@ -111,7 +111,7 @@ function checkAnswerRateLimit(studentId: number): { allowed: boolean; retryAfter
     state.lastAt = now;
     return { allowed: true };
   }
-  if (state.count >= 35) {
+  if (state.count >= 60) {
     return { allowed: false, retryAfterMs: 60_000 - (now - state.windowStart) };
   }
   state.count += 1;
