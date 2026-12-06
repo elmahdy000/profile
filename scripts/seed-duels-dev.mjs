@@ -351,8 +351,65 @@ async function seed() {
       );
     }
 
+    // 3. Seed a Regular Student (to verify beta lock hides Duels from normal students)
+    //    AND Languages Track Test Student + Demo Opponent (to verify AR/EN track isolation)
+    const extraAccounts = [
+      {
+        code: "REG-STUDENT-1",
+        name: "طالب عادي (اختبار القفل)",
+        phone: "01099990099",
+        grade: STAGE_AR,
+        schoolType: "arabic",
+        langTrack: "arabic",
+        token: "dev-regular-student-token-2026",
+      },
+      {
+        code: "DUEL-TEST-EN",
+        name: "Ahmed Mostafa (Languages Test)",
+        phone: "01099990088",
+        grade: "الصف الأول الثانوي - بكالوريا لغات",
+        schoolType: "languages",
+        langTrack: "languages",
+        token: "dev-duel-en-token-2026",
+      },
+      {
+        code: "DUEL-DEMO-EN-1",
+        name: "Mariam Khaled (Languages)",
+        phone: "01099990087",
+        grade: "الصف الأول الثانوي - بكالوريا لغات",
+        schoolType: "languages",
+        langTrack: "languages",
+        token: null,
+      },
+    ];
+
+    for (const acc of extraAccounts) {
+      const existing = await client.query("SELECT id FROM students WHERE access_code = $1 LIMIT 1", [acc.code]);
+      let sid;
+      if (existing.rows.length > 0) {
+        sid = existing.rows[0].id;
+      } else {
+        const ins = await client.query(
+          `INSERT INTO students (name, phone, grade, education_system, education_grade, school_type, language_track, academic_track, status, payment_status, subscription_status, access_code, avatar_url)
+           VALUES ($1, $2, $3, 'baccalaureate', 'first_secondary', $4, $5, $5, 'approved', 'paid', 'active', $6, '')
+           RETURNING id`,
+          [acc.name, acc.phone, acc.grade, acc.schoolType, acc.langTrack, acc.code],
+        );
+        sid = ins.rows[0].id;
+      }
+      if (acc.token) {
+        const tHash = crypto.createHash("sha256").update(acc.token).digest("hex");
+        await client.query(
+          `INSERT INTO student_sessions (student_id, token_hash, expires_at)
+           VALUES ($1, $2, NOW() + INTERVAL '7 days')
+           ON CONFLICT (token_hash) DO UPDATE SET expires_at = NOW() + INTERVAL '7 days'`,
+          [sid, tHash],
+        );
+      }
+    }
+
     await client.query("COMMIT");
-    console.log("Seeded test student (access_code: DUEL-TEST-AR, token: dev-duel-session-token-2026) + 11 opponents.");
+    console.log("Seeded test accounts: DUEL-TEST-AR (Arabic), DUEL-TEST-EN (Languages), REG-STUDENT-1 (Beta-locked regular student), + 12 demo opponents.");
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

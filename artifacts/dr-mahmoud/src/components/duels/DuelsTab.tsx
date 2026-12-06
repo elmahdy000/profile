@@ -4,24 +4,27 @@ import {
   Award,
   Check,
   CheckCircle2,
+  ChevronLeft,
   Clock,
   Crown,
   Flame,
   Link2,
   Loader2,
   Lock,
-  Medal,
   RefreshCw,
-  ShieldCheck,
+  RotateCcw,
+  Search,
+  Shield,
   Sparkles,
+  Star,
   Swords,
   Trophy,
   Unlock,
   Users,
   Wifi,
   WifiOff,
+  X,
   XCircle,
-  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -40,58 +43,96 @@ import type {
 
 type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard";
 
-const MATCH_PAIR_COLORS = [
-  "bg-blue-600 text-white border-blue-600",
-  "bg-emerald-600 text-white border-emerald-600",
-  "bg-amber-500 text-white border-amber-500",
-  "bg-purple-600 text-white border-purple-600",
-  "bg-rose-600 text-white border-rose-600",
-  "bg-cyan-600 text-white border-cyan-600",
+const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
+
+const AVATAR_COLORS = [
+  "bg-[#2563EB] text-white",
+  "bg-emerald-600 text-white",
+  "bg-rose-500 text-white",
+  "bg-amber-500 text-white",
+  "bg-sky-600 text-white",
+  "bg-indigo-600 text-white",
 ];
 
-function formatDurationSeconds(ms: number): string {
-  const sec = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m > 0 ? `${m}د ${s}ث` : `${s} ثانية`;
+const MATCH_PAIR_COLORS = [
+  "bg-[#2563EB] text-white border-[#2563EB]",
+  "bg-emerald-600 text-white border-emerald-600",
+  "bg-amber-500 text-white border-amber-500",
+  "bg-sky-600 text-white border-sky-600",
+  "bg-rose-600 text-white border-rose-600",
+  "bg-indigo-600 text-white border-indigo-600",
+];
+
+function formatClockMMSS(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function getInitials(name: string): string {
-  const parts = String(name || "ط").trim().split(/\s+/);
-  return (parts[0]?.[0] || "ط") + (parts[1]?.[0] || "");
+function formatFastestSec(ms: number): string {
+  if (!ms || ms <= 0) return "—";
+  return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function PlayerAvatar({ name, avatarUrl, size = "md" }: { name: string; avatarUrl?: string | null; size?: "sm" | "md" | "lg" }) {
+function getFirstLetter(name: string): string {
+  const trimmed = String(name || "ط").trim();
+  return trimmed[0] || "ط";
+}
+
+function colorForId(id: number): string {
+  return AVATAR_COLORS[Math.abs(id) % AVATAR_COLORS.length];
+}
+
+function PlayerBadgeAvatar({
+  name,
+  avatarUrl,
+  id = 1,
+  size = "md",
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  id?: number;
+  size?: "sm" | "md" | "lg";
+}) {
   const cls =
     size === "sm"
-      ? "h-8 w-8 text-xs"
+      ? "h-9 w-9 text-sm rounded-xl"
       : size === "lg"
-        ? "h-12 w-12 text-base"
-        : "h-10 w-10 text-sm";
+        ? "h-12 w-12 text-lg rounded-2xl"
+        : "h-11 w-11 text-base rounded-2xl";
+
   if (avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={name}
-        className={`${cls} shrink-0 rounded-full object-cover border border-border`}
+        className={`${cls} shrink-0 object-cover border border-border shadow-sm`}
       />
     );
   }
   return (
     <div
-      className={`${cls} shrink-0 rounded-full bg-primary/15 text-primary font-bold grid place-items-center border border-primary/25`}
+      className={`${cls} ${colorForId(id)} shrink-0 font-black grid place-items-center shadow-sm`}
     >
-      {getInitials(name)}
+      {getFirstLetter(name)}
     </div>
   );
 }
 
-export function DuelsTab() {
+export function DuelsTab({
+  studentName = "أنت",
+  studentAvatar = null,
+}: {
+  studentName?: string;
+  studentAvatar?: string | null;
+}) {
   const { toast } = useToast();
   const [view, setView] = useState<DuelsView>("map");
   const [selectedSubject, setSelectedSubject] = useState<string>("");
   const [overview, setOverview] = useState<DuelOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [myWeeklyRank, setMyWeeklyRank] = useState<number | null>(null);
 
   // Lobby state
   const [selectedLesson, setSelectedLesson] = useState<DuelLessonCard | null>(null);
@@ -127,97 +168,125 @@ export function DuelsTab() {
   const [leaderboard, setLeaderboard] = useState<DuelLeaderboardResponse | null>(null);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
 
-  const loadOverview = useCallback(async (subj?: string) => {
-    setLoadingOverview(true);
-    try {
-      const qs = subj ? `?subject=${encodeURIComponent(subj)}` : "";
-      const data = await studentApi<DuelOverviewResponse>(`/api/learning/duels/overview${qs}`);
-      setOverview(data);
-      if (!subj && data.activeSubject) {
-        setSelectedSubject(data.activeSubject);
+  const loadOverview = useCallback(
+    async (subj?: string) => {
+      setLoadingOverview(true);
+      try {
+        const qs = subj ? `?subject=${encodeURIComponent(subj)}` : "";
+        const data = await studentApi<DuelOverviewResponse>(`/api/learning/duels/overview${qs}`);
+        setOverview(data);
+        const activeSubj = subj || data.activeSubject;
+        if (!subj && data.activeSubject) {
+          setSelectedSubject(data.activeSubject);
+        }
+        // Fetch student's weekly rank quietly for the top card
+        if (activeSubj) {
+          studentApi<DuelLeaderboardResponse>(
+            `/api/learning/duels/leaderboard?subject=${encodeURIComponent(activeSubj)}&period=weekly`,
+          )
+            .then((lb) => setMyWeeklyRank(lb.myRank?.rank ?? null))
+            .catch(() => {});
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل ساحة التنافس",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingOverview(false);
       }
-    } catch (err) {
-      toast({
-        title: "تعذر تحميل ساحة التنافس",
-        description: err instanceof Error ? err.message : "حاول مرة أخرى",
-        variant: "destructive",
-      });
-    } finally {
-      setLoadingOverview(false);
-    }
-  }, [toast]);
+    },
+    [toast],
+  );
 
-  const loadLobby = useCallback(async (subject: string, unit: string, lesson: string) => {
-    setLoadingLobby(true);
-    try {
-      const qs = new URLSearchParams({ subject, unit, lesson }).toString();
-      const data = await studentApi<DuelLobbyResponse>(`/api/learning/duels/lobby?${qs}`);
-      setLobby(data);
-      if (data.inQueue && data.myQueueExpiresAt) {
-        const diff = Math.max(0, Math.ceil((new Date(data.myQueueExpiresAt).getTime() - Date.now()) / 1000));
-        setQueueSecondsLeft(diff);
-      } else {
-        setQueueSecondsLeft(0);
+  const loadLobby = useCallback(
+    async (subject: string, unit: string, lesson: string) => {
+      setLoadingLobby(true);
+      try {
+        const qs = new URLSearchParams({ subject, unit, lesson }).toString();
+        const data = await studentApi<DuelLobbyResponse>(`/api/learning/duels/lobby?${qs}`);
+        setLobby(data);
+        if (data.inQueue && data.myQueueExpiresAt) {
+          const diff = Math.max(
+            0,
+            Math.ceil((new Date(data.myQueueExpiresAt).getTime() - Date.now()) / 1000),
+          );
+          setQueueSecondsLeft(diff);
+        } else {
+          setQueueSecondsLeft(0);
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل قائمة المنافسين",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingLobby(false);
       }
-    } catch (err) {
-      toast({
-        title: "تعذر تحميل قائمة المنافسين",
-        description: err instanceof Error ? err.message : "حاول مرة أخرى",
-        variant: "destructive",
-      });
-    } finally {
-      setLoadingLobby(false);
-    }
-  }, [toast]);
+    },
+    [toast],
+  );
 
-  const loadDuel = useCallback(async (duelId: number) => {
-    setLoadingDuel(true);
-    try {
-      const data = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
-      setDuel(data);
-      setActiveDuelId(duelId);
-      setActiveLeftIdx(null);
-      setMatchingMap({});
-      if (data.me.finished) {
+  const loadDuel = useCallback(
+    async (duelId: number) => {
+      setLoadingDuel(true);
+      try {
+        const data = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
+        setDuel(data);
+        setActiveDuelId(duelId);
+        setActiveLeftIdx(null);
+        setMatchingMap({});
+        setLastFeedback(null);
+        if (data.me.finished) {
+          setView("result");
+        } else {
+          setView("arena");
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل المبارزة",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingDuel(false);
+      }
+    },
+    [toast],
+  );
+
+  const loadResult = useCallback(
+    async (duelId: number) => {
+      setLoadingResult(true);
+      try {
+        const data = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
+        setResult(data);
         setView("result");
-      } else {
-        setView("arena");
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل النتيجة",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingResult(false);
       }
-    } catch (err) {
-      toast({
-        title: "تعذر تحميل المبارزة",
-        description: err instanceof Error ? err.message : "حاول مرة أخرى",
-        variant: "destructive",
-      });
-    } finally {
-      setLoadingDuel(false);
-    }
-  }, [toast]);
-
-  const loadResult = useCallback(async (duelId: number) => {
-    setLoadingResult(true);
-    try {
-      const data = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
-      setResult(data);
-      setView("result");
-    } catch (err) {
-      toast({
-        title: "تعذر تحميل النتيجة",
-        description: err instanceof Error ? err.message : "حاول مرة أخرى",
-        variant: "destructive",
-      });
-    } finally {
-      setLoadingResult(false);
-    }
-  }, [toast]);
+    },
+    [toast],
+  );
 
   const loadLeaderboard = useCallback(
     async (subject: string, period: "weekly" | "all_time") => {
       setLoadingLeaderboard(true);
       try {
         const qs = new URLSearchParams({ subject, period }).toString();
-        const data = await studentApi<DuelLeaderboardResponse>(`/api/learning/duels/leaderboard?${qs}`);
+        const data = await studentApi<DuelLeaderboardResponse>(
+          `/api/learning/duels/leaderboard?${qs}`,
+        );
         setLeaderboard(data);
+        if (period === "weekly") setMyWeeklyRank(data.myRank?.rank ?? null);
       } catch (err) {
         toast({
           title: "تعذر تحميل لوحة الصدارة",
@@ -231,7 +300,6 @@ export function DuelsTab() {
     [toast],
   );
 
-  // Real-time WebSocket event handler
   const handleWsEvent = useCallback(
     (evt: IncomingDuelEvent) => {
       if (evt.type === "duel:challenge" && evt.payload) {
@@ -288,7 +356,6 @@ export function DuelsTab() {
     void loadOverview();
   }, [loadOverview]);
 
-  // Queue 60-second countdown timer
   useEffect(() => {
     if (queueSecondsLeft <= 0) return;
     const t = window.setInterval(() => {
@@ -297,7 +364,6 @@ export function DuelsTab() {
     return () => clearInterval(t);
   }, [queueSecondsLeft]);
 
-  // Question elapsed seconds visual timer (scoring time is 100% server-authoritative!)
   useEffect(() => {
     if (view !== "arena" || !duel || duel.me.finished) return;
     setQuestionElapsedSec(0);
@@ -307,7 +373,6 @@ export function DuelsTab() {
     return () => clearInterval(t);
   }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished]);
 
-  // Poll result if waiting for opponent to finish
   useEffect(() => {
     if (view !== "result" || !result || result.outcome !== "waiting_opponent") return;
     const t = window.setInterval(() => {
@@ -317,6 +382,17 @@ export function DuelsTab() {
   }, [view, result, loadResult]);
 
   const activeSubject = selectedSubject || overview?.activeSubject || "";
+
+  // Next recommended unlocked (not yet completed) lesson for the bottom primary CTA
+  const nextActiveLesson = useMemo(() => {
+    if (!overview) return null;
+    for (const u of overview.units) {
+      for (const l of u.lessons) {
+        if (l.unlocked && !l.completed) return l;
+      }
+    }
+    return overview.units[0]?.lessons[0] ?? null;
+  }, [overview]);
 
   const handleOpenLessonLobby = (lessonCard: DuelLessonCard) => {
     if (!lessonCard.unlocked) {
@@ -467,12 +543,11 @@ export function DuelsTab() {
 
   const handlePairRightItem = (rightIdx: number) => {
     if (activeLeftIdx === null) {
-      toast({ title: "اختر عنصرًا من العمود الأيمن أولًا لتوصيله" });
+      toast({ title: "اختر عنصرًا من القائمة (أ) أولًا لتوصيله" });
       return;
     }
     setMatchingMap((prev) => {
       const next = { ...prev };
-      // Ensure 1-to-1 pairing: remove any previous left item pointing to this rightIdx
       for (const [k, v] of Object.entries(next)) {
         if (v === rightIdx) delete next[Number(k)];
       }
@@ -489,26 +564,25 @@ export function DuelsTab() {
     }
   };
 
-  // ── Incoming Challenge Banner ──────────────────────────────────────────────
   const incomingBanner = incomingChallenge ? (
-    <div className="rounded-2xl border-2 border-amber-500/60 bg-amber-500/10 p-4 flex flex-col gap-3 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Swords className="h-5 w-5 text-amber-600 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-sm font-extrabold truncate">
-              تحدي مباشر من {incomingChallenge.challengerName}
-            </p>
-            <p className="text-xs text-muted-foreground truncate">
-              {incomingChallenge.unit} — {incomingChallenge.lesson}
-            </p>
-          </div>
+    <div className="rounded-2xl border-2 border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3 shadow-sm">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+          <Swords className="h-5 w-5" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-black truncate">
+            تحدي مباشر من {incomingChallenge.challengerName}
+          </p>
+          <p className="text-xs text-muted-foreground truncate">
+            {incomingChallenge.unit} · {incomingChallenge.lesson}
+          </p>
         </div>
       </div>
       <div className="flex items-center gap-2">
         <Button
           size="sm"
-          className="flex-1 font-bold"
+          className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-extrabold rounded-xl"
           onClick={() => void handleAcceptChallenge(incomingChallenge.duelId)}
         >
           قبول وبدء المبارزة
@@ -516,6 +590,7 @@ export function DuelsTab() {
         <Button
           size="sm"
           variant="outline"
+          className="rounded-xl font-bold"
           onClick={() => void handleDeclineChallenge(incomingChallenge.duelId)}
         >
           رفض
@@ -528,86 +603,140 @@ export function DuelsTab() {
     return (
       <div className="grid place-items-center py-20" dir="rtl">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <Loader2 className="h-8 w-8 animate-spin text-[#2563EB]" />
           <span className="text-sm font-bold">جارٍ تجهيز ساحة التنافس...</span>
         </div>
       </div>
     );
   }
 
-  // ── VIEW: LIVE 1v1 ARENA ───────────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREEN 3: LIVE 1v1 ARENA (المبارزة الحية)
+  // ═══════════════════════════════════════════════════════════════════════════
   if (view === "arena" && duel) {
-    const myPct = Math.round((duel.me.currentIndex / Math.max(1, duel.totalQuestions)) * 100);
-    const oppPct = duel.opponent
-      ? Math.round((duel.opponent.currentIndex / Math.max(1, duel.totalQuestions)) * 100)
-      : 0;
     const totalLeft = currentQuestion?.leftItems?.length ?? 0;
     const allMatched = totalLeft > 0 && Object.keys(matchingMap).length === totalLeft;
 
     return (
-      <div className="max-w-2xl mx-auto space-y-4 pb-8" dir="rtl">
-        {/* Top Live Dual-Progress Header */}
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-primary truncate">{duel.lesson}</span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 font-bold shrink-0">
-              <Clock className="h-3.5 w-3.5 text-amber-500" />
-              {questionElapsedSec}ث
+      <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
+        {/* Top Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-base font-black truncate">المبارزة · {duel.lesson}</h1>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-3 py-1 text-xs font-extrabold">
+              {duel.totalQuestions} أسئلة
             </span>
+            <button
+              type="button"
+              onClick={() => setView("map")}
+              aria-label="خروج من المبارزة"
+              className="h-8 w-8 rounded-full bg-card border border-border grid place-items-center text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scoreboard Card with Centered Circular Timer */}
+        <div className="rounded-3xl border border-border bg-card p-4 shadow-sm flex items-center justify-between gap-2">
+          {/* Player 1 (Me) */}
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <PlayerBadgeAvatar
+              name={duel.me.name}
+              avatarUrl={duel.me.avatarUrl}
+              id={duel.me.studentId}
+              size="md"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-muted-foreground truncate">أنت</p>
+              <p className="text-xl font-black text-[#2563EB] leading-tight">{duel.me.correctCount}</p>
+              <p className="text-[10px] font-bold text-muted-foreground">
+                سؤال {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)}/{duel.totalQuestions}
+              </p>
+            </div>
           </div>
 
-          {/* Player 1 (Me) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <div className="flex items-center gap-2 min-w-0">
-                <PlayerAvatar name={duel.me.name} avatarUrl={duel.me.avatarUrl} size="sm" />
-                <span className="truncate">أنت ({duel.me.score} نقطة)</span>
-              </div>
-              <span className="text-primary shrink-0">
-                {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} / {duel.totalQuestions}
-              </span>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-300"
-                style={{ width: `${myPct}%` }}
-              />
-            </div>
+          {/* Centered Circular Timer */}
+          <div className="shrink-0 h-16 w-16 rounded-full bg-amber-50 dark:bg-amber-500/15 border-2 border-amber-200 dark:border-amber-500/30 flex flex-col items-center justify-center">
+            <span className="text-sm font-black text-amber-700 dark:text-amber-300 tabular-nums leading-none">
+              {formatClockMMSS(questionElapsedSec * 1000)}
+            </span>
+            <span className="text-[10px] font-bold text-amber-600/80 dark:text-amber-300/80 mt-0.5">
+              ثانية
+            </span>
           </div>
 
           {/* Player 2 (Opponent) */}
           {duel.opponent && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <div className="flex items-center gap-2 min-w-0">
-                  <PlayerAvatar name={duel.opponent.name} avatarUrl={duel.opponent.avatarUrl} size="sm" />
-                  <span className="truncate">
-                    {duel.opponent.name} ({duel.opponent.score} نقطة)
-                  </span>
-                </div>
-                <span className="text-amber-600 shrink-0">
+            <div className="flex items-center justify-end gap-2.5 min-w-0 flex-1 text-left">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-muted-foreground truncate">
+                  {duel.opponent.name.split(" ")[0]}
+                </p>
+                <p className="text-xl font-black text-foreground leading-tight">
+                  {duel.opponent.correctCount}
+                </p>
+                <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                   {duel.opponent.finished
                     ? "أنهى ✓"
-                    : `${duel.opponent.currentIndex} / ${duel.totalQuestions}`}
-                </span>
+                    : `سؤال ${duel.opponent.currentIndex}/${duel.totalQuestions}`}
+                </p>
               </div>
-              <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-amber-500 transition-all duration-300"
-                  style={{ width: `${oppPct}%` }}
-                />
-              </div>
+              <PlayerBadgeAvatar
+                name={duel.opponent.name}
+                avatarUrl={duel.opponent.avatarUrl}
+                id={duel.opponent.studentId + 2}
+                size="md"
+              />
             </div>
           )}
         </div>
 
-        {/* Last Answer Micro-Feedback */}
+        {/* 10-Segment Progress Bar */}
+        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${duel.totalQuestions}, minmax(0, 1fr))` }}>
+          {Array.from({ length: duel.totalQuestions }).map((_, i) => {
+            const isDone = i < duel.me.currentIndex;
+            const isCurrent = i === duel.me.currentIndex;
+            return (
+              <div
+                key={i}
+                className={`h-2 rounded-full transition-all duration-300 ${
+                  isDone
+                    ? "bg-[#2563EB]"
+                    : isCurrent
+                      ? "bg-[#2563EB]/60 ring-2 ring-[#2563EB]/25"
+                      : "bg-muted"
+                }`}
+              />
+            );
+          })}
+        </div>
+
+        {/* Question Counter + Type Pill */}
+        {currentQuestion && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-muted-foreground">
+              سؤال {currentQuestion.displayIndex + 1} من {duel.totalQuestions}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-3 py-1 text-[11px] font-extrabold">
+              {currentQuestion.questionType === "mcq"
+                ? "اختيار من متعدد"
+                : currentQuestion.questionType === "true_false"
+                  ? "صح أو غلط"
+                  : "توصيل"}
+            </span>
+          </div>
+        )}
+
+        {/* Micro-Feedback Toast Banner */}
         {lastFeedback && (
           <div
-            className={`rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 border ${
+            className={`rounded-2xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 border ${
               lastFeedback.isCorrect
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30"
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30"
+                : "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30"
             }`}
           >
             <span className="flex items-center gap-1.5">
@@ -617,18 +746,18 @@ export function DuelsTab() {
                 <XCircle className="h-4 w-4 shrink-0" />
               )}
               {lastFeedback.isCorrect
-                ? `إجابة صحيحة! +${lastFeedback.pointsAwarded} نقطة`
-                : "إجابة غير صحيحة — ستظهر في مراجعة الأخطاء بعد المبارزة"}
+                ? `إجابة صحيحة! +${lastFeedback.pointsAwarded} XP`
+                : "إجابة غير صحيحة — ستظهر في مراجعة الأخطاء"}
             </span>
             {lastFeedback.isCorrect && (
               <span className="shrink-0 flex items-center gap-1">
                 {lastFeedback.isFirstTimeCorrect && (
-                  <span className="rounded bg-emerald-600 text-white px-1.5 py-0.5 text-[10px]">
+                  <span className="rounded-md bg-emerald-600 text-white px-1.5 py-0.5 text-[10px]">
                     أول مرة +15
                   </span>
                 )}
                 {lastFeedback.speedBonus > 0 && (
-                  <span className="rounded bg-amber-500 text-white px-1.5 py-0.5 text-[10px]">
+                  <span className="rounded-md bg-amber-500 text-white px-1.5 py-0.5 text-[10px]">
                     سرعة +{lastFeedback.speedBonus}
                   </span>
                 )}
@@ -637,59 +766,42 @@ export function DuelsTab() {
           </div>
         )}
 
-        {/* Question Card */}
+        {/* Question Prompt & Options */}
         {loadingDuel || !currentQuestion ? (
-          <div className="rounded-2xl border border-border bg-card p-8 grid place-items-center">
-            <Loader2 className="h-7 w-7 animate-spin text-primary" />
+          <div className="rounded-3xl border border-border bg-card p-10 grid place-items-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
           </div>
         ) : (
-          <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-muted-foreground">
-                سؤال {currentQuestion.displayIndex + 1} من {duel.totalQuestions}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-1 text-[11px] font-extrabold">
-                {currentQuestion.questionType === "mcq"
-                  ? "اختيار من متعدد"
-                  : currentQuestion.questionType === "true_false"
-                    ? "صح أو غلط"
-                    : "توصيل"}
-              </span>
+          <div className="space-y-3">
+            {/* Prompt Card */}
+            <div className="rounded-3xl border border-border bg-card p-5 shadow-sm space-y-3">
+              <div className="text-base sm:text-lg font-black leading-relaxed text-foreground">
+                <BidiStatement text={currentQuestion.prompt} />
+              </div>
+              {currentQuestion.imageUrl && (
+                <img
+                  src={currentQuestion.imageUrl}
+                  alt="صورة السؤال"
+                  className="w-full max-h-56 object-contain rounded-2xl border border-border bg-muted/30"
+                />
+              )}
             </div>
 
-            <div className="text-base sm:text-lg font-extrabold leading-relaxed">
-              <BidiStatement text={currentQuestion.prompt} />
-            </div>
-
-            {currentQuestion.imageUrl && (
-              <img
-                src={currentQuestion.imageUrl}
-                alt="صورة السؤال"
-                className="w-full max-h-56 object-contain rounded-xl border border-border bg-muted/30"
-              />
-            )}
-
-            {/* MCQ & True/False Options */}
-            {(currentQuestion.questionType === "mcq" || currentQuestion.questionType === "true_false") && (
-              <div
-                className={
-                  currentQuestion.questionType === "true_false"
-                    ? "grid grid-cols-2 gap-3"
-                    : "grid grid-cols-1 gap-2.5"
-                }
-              >
+            {/* MCQ Options */}
+            {currentQuestion.questionType === "mcq" && (
+              <div className="space-y-2.5">
                 {(currentQuestion.options ?? []).map((opt, idx) => (
                   <button
                     key={idx}
                     type="button"
                     disabled={submittingAnswer}
                     onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
-                    className="w-full text-right rounded-xl border-2 border-border bg-background hover:border-primary hover:bg-primary/5 active:scale-[0.99] transition-all p-3.5 font-bold text-sm flex items-center gap-3 disabled:opacity-60"
+                    className="w-full text-right rounded-2xl border-2 border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/60 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] transition-all p-3.5 font-bold text-sm flex items-center gap-3 shadow-xs disabled:opacity-60"
                   >
-                    <span className="h-7 w-7 shrink-0 rounded-lg bg-muted text-muted-foreground grid place-items-center text-xs font-extrabold">
-                      {String.fromCharCode(65 + idx)}
+                    <span className="h-8 w-8 shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 grid place-items-center text-xs font-black">
+                      {ARABIC_OPTION_LETTERS[idx] ?? idx + 1}
                     </span>
-                    <span className="flex-1 leading-snug">
+                    <span className="flex-1 leading-snug break-words">
                       <BidiStatement text={opt} />
                     </span>
                   </button>
@@ -697,15 +809,39 @@ export function DuelsTab() {
               </div>
             )}
 
-            {/* Matching Interactive UI (Mobile 390px Tap-to-Pair) */}
+            {/* True / False Options */}
+            {currentQuestion.questionType === "true_false" && (
+              <div className="grid grid-cols-2 gap-3">
+                {(currentQuestion.options ?? []).map((opt, idx) => {
+                  const isTrueOpt = idx === 0;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={submittingAnswer}
+                      onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                      className={`rounded-2xl border-2 p-4 font-black text-base transition-all active:scale-[0.98] shadow-xs disabled:opacity-60 ${
+                        isTrueOpt
+                          ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
+                          : "border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                      }`}
+                    >
+                      <BidiStatement text={opt} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Matching Interactive Tap-to-Pair (390px Overflow-Safe) */}
             {currentQuestion.questionType === "matching" && (
-              <div className="space-y-3">
-                <p className="text-xs text-muted-foreground font-semibold">
+              <div className="rounded-3xl border border-border bg-card p-4 space-y-3 shadow-sm">
+                <p className="text-xs text-muted-foreground font-bold">
                   اضغط على عنصر من القائمة (أ) ثم اضغط على ما يناسبه في القائمة (ب):
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-2">
-                    <div className="text-[11px] font-extrabold text-primary px-1">القائمة (أ)</div>
+                    <div className="text-[11px] font-black text-[#2563EB] px-1">القائمة (أ)</div>
                     {(currentQuestion.leftItems ?? []).map((leftText, lIdx) => {
                       const pairedRight = matchingMap[lIdx];
                       const isSelected = activeLeftIdx === lIdx;
@@ -713,17 +849,17 @@ export function DuelsTab() {
                         pairedRight !== undefined
                           ? MATCH_PAIR_COLORS[lIdx % MATCH_PAIR_COLORS.length]
                           : isSelected
-                            ? "border-primary bg-primary/10 ring-2 ring-primary/30"
+                            ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 ring-2 ring-[#2563EB]/25"
                             : "border-border bg-background";
                       return (
                         <button
                           key={lIdx}
                           type="button"
                           onClick={() => setActiveLeftIdx(isSelected ? null : lIdx)}
-                          className={`w-full text-right rounded-xl border-2 p-2.5 text-xs font-bold transition-all min-h-[52px] flex items-center justify-between gap-1.5 ${colorCls}`}
+                          className={`w-full text-right rounded-2xl border-2 p-2.5 text-xs font-bold transition-all min-h-[54px] flex items-center justify-between gap-1.5 ${colorCls}`}
                         >
-                          <span className="leading-snug break-words">{leftText}</span>
-                          <span className="shrink-0 h-5 w-5 rounded-full bg-black/15 grid place-items-center text-[10px]">
+                          <span className="leading-snug whitespace-normal break-words">{leftText}</span>
+                          <span className="shrink-0 h-5 w-5 rounded-full bg-black/15 grid place-items-center text-[10px] font-black">
                             {lIdx + 1}
                           </span>
                         </button>
@@ -732,7 +868,7 @@ export function DuelsTab() {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-[11px] font-extrabold text-amber-600 px-1">القائمة (ب)</div>
+                    <div className="text-[11px] font-black text-amber-600 px-1">القائمة (ب)</div>
                     {(currentQuestion.rightItems ?? []).map((rightText, rIdx) => {
                       const matchedLeftEntry = Object.entries(matchingMap).find(
                         ([, v]) => v === rIdx,
@@ -742,18 +878,18 @@ export function DuelsTab() {
                         matchedLeftIdx !== null
                           ? MATCH_PAIR_COLORS[matchedLeftIdx % MATCH_PAIR_COLORS.length]
                           : activeLeftIdx !== null
-                            ? "border-dashed border-primary/70 bg-primary/5"
+                            ? "border-dashed border-[#2563EB]/70 bg-[#EFF6FF]/50 dark:bg-[#2563EB]/10"
                             : "border-border bg-background";
                       return (
                         <button
                           key={rIdx}
                           type="button"
                           onClick={() => handlePairRightItem(rIdx)}
-                          className={`w-full text-right rounded-xl border-2 p-2.5 text-xs font-bold transition-all min-h-[52px] flex items-center justify-between gap-1.5 ${colorCls}`}
+                          className={`w-full text-right rounded-2xl border-2 p-2.5 text-xs font-bold transition-all min-h-[54px] flex items-center justify-between gap-1.5 ${colorCls}`}
                         >
-                          <span className="leading-snug break-words">{rightText}</span>
+                          <span className="leading-snug whitespace-normal break-words">{rightText}</span>
                           {matchedLeftIdx !== null && (
-                            <span className="shrink-0 h-5 w-5 rounded-full bg-black/20 grid place-items-center text-[10px]">
+                            <span className="shrink-0 h-5 w-5 rounded-full bg-black/20 grid place-items-center text-[10px] font-black">
                               {matchedLeftIdx + 1}
                             </span>
                           )}
@@ -764,7 +900,7 @@ export function DuelsTab() {
                 </div>
 
                 <Button
-                  className="w-full font-extrabold gap-2"
+                  className="w-full h-11 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black gap-2"
                   disabled={!allMatched || submittingAnswer}
                   onClick={() => {
                     const arr = Array.from({ length: totalLeft }, (_, i) => matchingMap[i]);
@@ -780,13 +916,19 @@ export function DuelsTab() {
                 </Button>
               </div>
             )}
+
+            <p className="text-center text-[11px] font-semibold text-muted-foreground pt-1">
+              المبارزة بتقفل لما الاتنين يخلصوا الـ {duel.totalQuestions} أسئلة، والتوقيت والنقاط محسوبة على السيرفر
+            </p>
           </div>
         )}
       </div>
     );
   }
 
-  // ── VIEW: RESULT & MISTAKE REVIEW ──────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREEN 4: RESULT & MISTAKE REVIEW (نتيجة المبارزة ومراجعة الأخطاء)
+  // ═══════════════════════════════════════════════════════════════════════════
   if (view === "result" && result) {
     const isWin = result.outcome === "win";
     const isLoss = result.outcome === "loss";
@@ -794,157 +936,165 @@ export function DuelsTab() {
     const mistakesOnly = result.review.filter((r) => !r.isCorrect);
 
     return (
-      <div className="max-w-2xl mx-auto space-y-4 pb-8" dir="rtl">
+      <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-black">نتيجة المبارزة</h1>
+            <p className="text-xs text-muted-foreground font-semibold">{result.lesson}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setView("map");
+              void loadOverview(activeSubject || undefined);
+            }}
+            className="h-9 w-9 rounded-full bg-card border border-border grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Royal Blue Hero Outcome Card */}
         <div
-          className={`rounded-2xl border-2 p-5 text-center space-y-3 shadow-sm ${
+          className={`rounded-3xl p-5 text-white shadow-lg space-y-4 ${
             isWin
-              ? "border-emerald-500/50 bg-emerald-500/10"
+              ? "bg-gradient-to-bl from-[#2563EB] via-[#1D4ED8] to-[#1E40AF]"
               : isLoss
-                ? "border-rose-500/40 bg-rose-500/10"
-                : "border-amber-500/40 bg-amber-500/10"
+                ? "bg-gradient-to-bl from-slate-700 via-slate-800 to-slate-900"
+                : "bg-gradient-to-bl from-amber-500 to-amber-600"
           }`}
         >
-          <div className="mx-auto h-14 w-14 rounded-2xl bg-background/80 grid place-items-center shadow-sm">
-            {isWin ? (
-              <Trophy className="h-8 w-8 text-emerald-600" />
-            ) : isLoss ? (
-              <Swords className="h-8 w-8 text-rose-600" />
-            ) : (
-              <Clock className="h-8 w-8 text-amber-600" />
-            )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 rounded-2xl bg-white/15 backdrop-blur grid place-items-center">
+                {isWin ? (
+                  <Trophy className="h-6 w-6 text-amber-300" />
+                ) : isLoss ? (
+                  <Swords className="h-6 w-6 text-white" />
+                ) : (
+                  <Clock className="h-6 w-6 text-white" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-xl font-black">
+                  {isWin
+                    ? "فوز"
+                    : isLoss
+                      ? "حظ أوفر"
+                      : isWaiting
+                        ? "بانتظار خصمك..."
+                        : "تعادل"}
+                </h2>
+                <p className="text-xs text-white/85 font-semibold">
+                  كسبت {result.me.score} XP على الدرس ده
+                </p>
+              </div>
+            </div>
+            <span className="rounded-2xl bg-white text-[#1D4ED8] px-3.5 py-1.5 text-sm font-black shadow-sm shrink-0">
+              +{result.me.score} XP
+            </span>
           </div>
 
-          <div>
-            <h2 className="text-xl font-black">
-              {isWin
-                ? "مبروك! كسبت المبارزة 🏆"
-                : isLoss
-                  ? "حظ أوفر المرة الجاية 💪"
-                  : isWaiting
-                    ? "أنهيت أسئلتك! بانتظار خصمك..."
-                    : "تعادل مثير! 🤝"}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              {result.unit} — {result.lesson}
-            </p>
+          {/* Big Score Comparison (8 — 6) */}
+          <div className="grid grid-cols-3 items-center text-center pt-1">
+            <div>
+              <p className="text-xs font-bold text-white/80">أنت</p>
+              <p className="text-4xl font-black tabular-nums mt-0.5">{result.me.correctCount}</p>
+              <p className="text-[11px] font-semibold text-white/80 mt-0.5">
+                الوقت {formatClockMMSS(result.me.totalTimeMs)}
+              </p>
+            </div>
+            <div className="text-2xl font-black text-white/50">—</div>
+            <div>
+              <p className="text-xs font-bold text-white/80 truncate">
+                {result.opponent?.name.split(" ")[0] ?? "المنافس"}
+              </p>
+              <p className="text-4xl font-black tabular-nums mt-0.5">
+                {result.opponent?.finished ? result.opponent.correctCount : "…"}
+              </p>
+              <p className="text-[11px] font-semibold text-white/80 mt-0.5">
+                {result.opponent?.finished
+                  ? `الوقت ${formatClockMMSS(result.opponent.totalTimeMs)}`
+                  : "جارٍ اللعب"}
+              </p>
+            </div>
           </div>
 
           {result.unlockedNextLesson && (
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 text-white px-3.5 py-1.5 text-xs font-extrabold">
-              <Unlock className="h-3.5 w-3.5" />
+            <div className="rounded-2xl bg-emerald-500/25 border border-emerald-300/40 px-3 py-2 text-center text-xs font-extrabold flex items-center justify-center gap-1.5">
+              <Unlock className="h-4 w-4 text-emerald-200" />
               تم فتح المستوى التالي في المنهج!
             </div>
           )}
+        </div>
 
-          {/* Side-by-Side Comparison */}
-          <div className="grid grid-cols-2 gap-2.5 pt-2">
-            <div className="rounded-xl bg-background/90 border border-border p-3 text-center space-y-1">
-              <p className="text-xs font-extrabold truncate">أنت</p>
-              <p className="text-lg font-black text-primary">
-                {result.me.correctCount} / {result.totalQuestions}
-              </p>
-              <p className="text-[11px] font-bold text-muted-foreground">
-                {result.me.score} نقطة • {formatDurationSeconds(result.me.totalTimeMs)}
-              </p>
-            </div>
-
-            {result.opponent && (
-              <div className="rounded-xl bg-background/90 border border-border p-3 text-center space-y-1">
-                <p className="text-xs font-extrabold truncate">{result.opponent.name}</p>
-                <p className="text-lg font-black text-amber-600">
-                  {result.opponent.finished
-                    ? `${result.opponent.correctCount} / ${result.totalQuestions}`
-                    : "جارٍ اللعب..."}
-                </p>
-                <p className="text-[11px] font-bold text-muted-foreground">
-                  {result.opponent.score} نقطة • {formatDurationSeconds(result.opponent.totalTimeMs)}
-                </p>
-              </div>
-            )}
+        {/* 3-Stat Strip (Accuracy, Fastest Answer, Full Questions) */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-2xl border border-border bg-card p-3 text-center shadow-xs">
+            <p className="text-lg font-black text-foreground tabular-nums">{result.accuracyPercent}%</p>
+            <p className="text-[11px] font-bold text-muted-foreground mt-0.5">دقة الإجابات</p>
           </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-            <Button
-              className="font-bold gap-1.5"
-              onClick={() => {
-                if (selectedLesson) {
-                  setView("lobby");
-                  void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
-                } else {
-                  setView("map");
-                  void loadOverview(activeSubject || undefined);
-                }
-              }}
-            >
-              <Swords className="h-4 w-4" />
-              نافس تاني على نفس الدرس
-            </Button>
-            <Button
-              variant="outline"
-              className="font-bold"
-              onClick={() => {
-                setView("map");
-                void loadOverview(activeSubject || undefined);
-              }}
-            >
-              خريطة المستويات
-            </Button>
+          <div className="rounded-2xl border border-border bg-card p-3 text-center shadow-xs">
+            <p className="text-lg font-black text-[#2563EB] tabular-nums">
+              {formatFastestSec(result.fastestAnswerMs)}
+            </p>
+            <p className="text-[11px] font-bold text-muted-foreground mt-0.5">أسرع إجابة</p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-3 text-center shadow-xs">
+            <p className="text-lg font-black text-foreground tabular-nums">{result.totalQuestions}</p>
+            <p className="text-[11px] font-bold text-muted-foreground mt-0.5">أسئلة كاملة</p>
           </div>
         </div>
 
-        {/* Mistake Review Section */}
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        {/* Mistake Review Cards */}
+        <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-black flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
+            <h3 className="text-base font-black">مراجعة الأخطاء</h3>
+            <span className="text-xs font-bold text-muted-foreground">
               {mistakesOnly.length > 0
-                ? `مراجعة أخطائك (${mistakesOnly.length})`
-                : "أداء ممتاز! لا توجد أخطاء 🎉"}
-            </h3>
-            <span className="text-[11px] font-bold text-muted-foreground">
-              من بنك الأسئلة
+                ? `${mistakesOnly.length} من ${result.totalQuestions}`
+                : "بدون أخطاء 🎉"}
             </span>
           </div>
 
           {loadingResult ? (
             <div className="py-6 grid place-items-center">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
             </div>
           ) : (
             <div className="space-y-3">
               {(mistakesOnly.length > 0 ? mistakesOnly : result.review).map((item) => (
                 <div
                   key={item.displayIndex}
-                  className={`rounded-xl border p-3.5 space-y-2 text-xs ${
-                    item.isCorrect
-                      ? "border-emerald-500/25 bg-emerald-500/5"
-                      : "border-rose-500/30 bg-rose-500/5"
-                  }`}
+                  className="rounded-3xl border border-border bg-card p-4 space-y-2.5 shadow-xs"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-extrabold text-sm leading-relaxed">
-                      {item.displayIndex + 1}. <BidiStatement text={item.prompt} />
-                    </p>
-                    {item.isCorrect ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                    )}
-                  </div>
+                  <p className="text-sm font-black leading-relaxed">
+                    <BidiStatement text={item.prompt} />
+                  </p>
 
                   {!item.isCorrect && (
-                    <div className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-rose-700 dark:text-rose-300 font-bold">
-                      إجابتك: <BidiStatement text={item.yourAnswerText} />
+                    <div className="flex items-start gap-2 text-xs">
+                      <span className="shrink-0 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 px-2 py-0.5 font-extrabold">
+                        إجابتك
+                      </span>
+                      <span className="font-bold text-rose-600 dark:text-rose-300 leading-relaxed">
+                        <BidiStatement text={item.yourAnswerText} />
+                      </span>
                     </div>
                   )}
 
-                  <div className="rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-emerald-700 dark:text-emerald-300 font-bold">
-                    الإجابة الصحيحة: <BidiStatement text={item.correctAnswerText} />
+                  <div className="flex items-start gap-2 text-xs">
+                    <span className="shrink-0 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-extrabold">
+                      الصح
+                    </span>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                      <BidiStatement text={item.correctAnswerText} />
+                    </span>
                   </div>
 
                   {item.explanation && (
-                    <div className="rounded-lg bg-muted/70 px-2.5 py-2 text-muted-foreground leading-relaxed">
-                      <span className="font-extrabold text-foreground">التفسير: </span>
+                    <div className="border-t border-dashed border-border pt-2 text-xs text-muted-foreground leading-relaxed">
                       <BidiStatement text={item.explanation} />
                     </div>
                   )}
@@ -953,94 +1103,151 @@ export function DuelsTab() {
             </div>
           )}
         </div>
-      </div>
-    );
-  }
 
-  // ── VIEW: LOBBY (WAITING OPPONENTS ON SAME LESSON) ─────────────────────────
-  if (view === "lobby" && selectedLesson) {
-    return (
-      <div className="max-w-2xl mx-auto space-y-4 pb-8" dir="rtl">
-        {incomingBanner}
-
-        <div className="flex items-center justify-between gap-2">
+        {/* Bottom CTAs */}
+        <div className="space-y-2 pt-1">
           <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 font-bold"
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-base gap-2 shadow-md shadow-[#2563EB]/20"
+            onClick={() => {
+              if (selectedLesson) {
+                setView("lobby");
+                void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
+              } else {
+                setView("map");
+                void loadOverview(activeSubject || undefined);
+              }
+            }}
+          >
+            <RotateCcw className="h-4 w-4" />
+            نافس تاني
+          </Button>
+          <button
+            type="button"
             onClick={() => {
               setView("map");
               void loadOverview(activeSubject || undefined);
             }}
+            className="w-full py-2 text-center text-xs font-extrabold text-muted-foreground hover:text-foreground"
           >
-            <ArrowRight className="h-4 w-4" />
-            رجوع لخريطة الدروس
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5 text-xs font-bold"
-            onClick={() => void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson)}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingLobby ? "animate-spin" : ""}`} />
-            تحديث
-          </Button>
+            ارجع للمستويات
+          </button>
         </div>
+      </div>
+    );
+  }
 
-        {/* Selected Lesson Summary */}
-        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-[11px] font-bold text-primary">{selectedLesson.unit}</span>
-              <h2 className="text-base font-black leading-snug">{selectedLesson.lesson}</h2>
-            </div>
-            <span className="shrink-0 rounded-full bg-primary/10 text-primary px-2.5 py-1 text-xs font-extrabold">
-              المستوى {selectedLesson.level}
-            </span>
-          </div>
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREEN 2: LOBBY — WAITING OPPONENTS (المنافسون)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "lobby" && selectedLesson) {
+    return (
+      <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
+        {incomingBanner}
 
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground font-bold">
-            <span>10 أسئلة حية</span>
-            <span>•</span>
-            <span>اختيار من متعدد / صح وغلط / توصيل</span>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <Button
-              variant={lobby?.inQueue ? "destructive" : "default"}
-              className="flex-1 font-extrabold gap-2"
-              onClick={() => void handleToggleQueue()}
+        {/* Top Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setView("map");
+                void loadOverview(activeSubject || undefined);
+              }}
+              aria-label="رجوع"
+              className="h-9 w-9 shrink-0 rounded-full bg-card border border-border grid place-items-center text-foreground hover:bg-muted"
             >
-              <Users className="h-4 w-4" />
-              {lobby?.inQueue
-                ? `في قائمة الانتظار (${queueSecondsLeft}ث) — إلغاء`
-                : "ادخل قائمة الانتظار"}
-            </Button>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-black leading-tight">المنافسون</h1>
+              <p className="text-xs text-muted-foreground font-semibold truncate">
+                المستوى {selectedLesson.globalOrder} · {selectedLesson.lesson}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson)}
+            aria-label="تحديث القائمة"
+            className="h-9 w-9 shrink-0 rounded-full bg-card border border-border grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <RefreshCw className={`h-4 w-4 ${loadingLobby ? "animate-spin text-[#2563EB]" : ""}`} />
+          </button>
         </div>
+
+        {/* Selected Lesson Card */}
+        <div className="rounded-3xl border border-border bg-card p-4 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 shrink-0 rounded-2xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 grid place-items-center">
+              <Shield className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-black truncate">{selectedLesson.lesson}</h2>
+              <p className="text-xs text-muted-foreground font-semibold flex items-center gap-1.5 mt-0.5">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                {lobby?.opponents.length ?? selectedLesson.waitingCount} طالب جاهزين على نفس الدرس
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-extrabold">
+            مستواك {lobby?.myLevel ?? selectedLesson.level}
+          </span>
+        </div>
+
+        {/* Search / Join Queue CTA */}
+        <Button
+          onClick={() => void handleToggleQueue()}
+          className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-base gap-2 shadow-md shadow-[#2563EB]/20"
+        >
+          <Search className="h-4 w-4" />
+          {lobby?.inQueue ? "أنت في قائمة الانتظار الآن" : "ابحث عن منافس"}
+        </Button>
+
+        {/* Active Waiting Queue Card (Dashed border + 60s countdown) */}
+        {lobby?.inQueue && (
+          <div className="rounded-3xl border-2 border-dashed border-[#2563EB]/50 bg-[#EFF6FF]/60 dark:bg-[#2563EB]/10 p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-10 w-10 shrink-0 rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB] animate-spin" />
+              <div className="min-w-0">
+                <p className="text-sm font-black">أنت في قائمة الانتظار</p>
+                <p className="text-[11px] text-muted-foreground font-semibold">
+                  {lobby.opponents.length} طلبة مستنيين على نفس الدرس
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="rounded-xl bg-card border border-border px-2.5 py-1 text-xs font-black text-[#2563EB] tabular-nums">
+                0:{String(queueSecondsLeft).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleToggleQueue()}
+                className="rounded-xl bg-card border border-border px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-rose-600"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Waiting Opponents List */}
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-black flex items-center gap-2">
-              <Swords className="h-4 w-4 text-primary" />
-              الطلبة الجاهزون على هذا الدرس ({lobby?.opponents.length ?? 0})
-            </h3>
-            <span className="text-[11px] text-muted-foreground font-bold">
-              أقرب مستوى أولًا
-            </span>
+            <h3 className="text-sm font-black">جاهزين على نفس الدرس</h3>
+            <span className="text-xs font-bold text-muted-foreground">الأقرب لمستواك</span>
           </div>
 
           {loadingLobby && !lobby ? (
             <div className="py-10 grid place-items-center">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
             </div>
           ) : !lobby || lobby.opponents.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
+            <div className="rounded-3xl border border-dashed border-border bg-card p-7 text-center space-y-2">
               <Users className="h-8 w-8 mx-auto text-muted-foreground/60" />
-              <p className="text-sm font-bold">لا يوجد منافسون منتظرون على هذا الدرس حاليًا</p>
+              <p className="text-sm font-extrabold">لا يوجد منافسون منتظرون الآن</p>
               <p className="text-xs text-muted-foreground">
-                اضغط «ادخل قائمة الانتظار» ليظهر اسمك لباقي زملائك في نفس المسار!
+                اضغط «ابحث عن منافس» لتظهر لزملائك في نفس الدرس والمسار!
               </p>
             </div>
           ) : (
@@ -1048,21 +1255,20 @@ export function DuelsTab() {
               {lobby.opponents.map((opp) => (
                 <div
                   key={opp.studentId}
-                  className="rounded-xl border border-border bg-background p-3 flex items-center justify-between gap-3"
+                  className="rounded-3xl border border-border bg-card p-3.5 shadow-xs flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <PlayerAvatar name={opp.name} avatarUrl={opp.avatarUrl} />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PlayerBadgeAvatar
+                      name={opp.name}
+                      avatarUrl={opp.avatarUrl}
+                      id={opp.studentId}
+                      size="md"
+                    />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-sm font-extrabold truncate">{opp.name}</p>
-                        {opp.isDemoOpponent && (
-                          <span className="rounded bg-primary/10 text-primary px-1.5 py-0.5 text-[10px] font-bold shrink-0">
-                            جاهز فورًا
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground font-semibold">
-                        مستوى {opp.level} • {opp.totalPoints} نقطة • {opp.wins} فوز
+                      <p className="text-sm font-black truncate">{opp.name}</p>
+                      <p className="text-xs font-bold text-muted-foreground mt-0.5">
+                        المستوى {opp.level} ·{" "}
+                        <span className="text-emerald-600 dark:text-emerald-400">{opp.wins} فوز</span>
                       </p>
                     </div>
                   </div>
@@ -1071,14 +1277,15 @@ export function DuelsTab() {
                     size="sm"
                     disabled={!opp.canChallenge || challengingId === opp.studentId}
                     onClick={() => void handleChallengeOpponent(opp.studentId)}
-                    className="shrink-0 font-bold gap-1"
+                    className="shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 hover:bg-[#2563EB] hover:text-white font-black px-4 border-0 shadow-none"
                   >
                     {challengingId === opp.studentId ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : opp.canChallenge ? (
+                      "تحدّ"
                     ) : (
-                      <Swords className="h-3.5 w-3.5" />
+                      "حدّك اليوم"
                     )}
-                    {opp.canChallenge ? "تحدّاه" : "حدّك اليوم (2)"}
                   </Button>
                 </div>
               ))}
@@ -1089,40 +1296,51 @@ export function DuelsTab() {
     );
   }
 
-  // ── VIEW: INDIVIDUAL LEADERBOARD ───────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREEN 5: INDIVIDUAL LEADERBOARD (الصدارة ومنصة التتويج)
+  // ═══════════════════════════════════════════════════════════════════════════
   if (view === "leaderboard") {
+    const podium1 = leaderboard?.top10[0] ?? null;
+    const podium2 = leaderboard?.top10[1] ?? null;
+    const podium3 = leaderboard?.top10[2] ?? null;
+    const restRows = leaderboard?.top10.slice(3) ?? [];
+
     return (
-      <div className="max-w-2xl mx-auto space-y-4 pb-8" dir="rtl">
+      <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
+        {/* Top Segmented Nav */}
         <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-black">الصدارة</h1>
+            <p className="text-xs text-muted-foreground font-semibold">
+              {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
+            </p>
+          </div>
           <Button
-            variant="ghost"
             size="sm"
-            className="gap-1.5 font-bold"
+            variant="outline"
+            className="rounded-xl font-bold gap-1.5"
             onClick={() => setView("map")}
           >
             <ArrowRight className="h-4 w-4" />
-            خريطة المستويات
+            المستويات
           </Button>
-          <span className="text-xs font-bold text-muted-foreground">
-            {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
-          </span>
         </div>
 
-        {/* Period Switcher */}
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">
+        {/* Period Toggle */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
           <button
             type="button"
             onClick={() => {
               setLeaderboardPeriod("weekly");
               if (activeSubject) void loadLeaderboard(activeSubject, "weekly");
             }}
-            className={`rounded-lg py-2 text-xs font-extrabold transition-all ${
+            className={`rounded-xl py-2.5 text-xs font-black transition-all ${
               leaderboardPeriod === "weekly"
-                ? "bg-background text-primary shadow-sm"
+                ? "bg-card text-[#2563EB] shadow-sm"
                 : "text-muted-foreground"
             }`}
           >
-            صدارة هذا الأسبوع
+            الأسبوع
           </button>
           <button
             type="button"
@@ -1130,225 +1348,280 @@ export function DuelsTab() {
               setLeaderboardPeriod("all_time");
               if (activeSubject) void loadLeaderboard(activeSubject, "all_time");
             }}
-            className={`rounded-lg py-2 text-xs font-extrabold transition-all ${
+            className={`rounded-xl py-2.5 text-xs font-black transition-all ${
               leaderboardPeriod === "all_time"
-                ? "bg-background text-primary shadow-sm"
+                ? "bg-card text-[#2563EB] shadow-sm"
                 : "text-muted-foreground"
             }`}
           >
-            صدارة كل الوقت
+            كل الأوقات
           </button>
         </div>
 
-        {/* My Rank Card (ALWAYS visible even if outside top 10!) */}
-        {leaderboard?.myRank && (
-          <div className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-11 w-11 shrink-0 rounded-xl bg-primary text-primary-foreground font-black text-base grid place-items-center">
-                #{leaderboard.myRank.rank}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-primary">ترتيبك الحالي</p>
-                <p className="text-sm font-black truncate">{leaderboard.myRank.name}</p>
-                <p className="text-[11px] text-muted-foreground font-semibold">
-                  من إجمالي {leaderboard.totalParticipants} طالب • رتبة {leaderboard.myRank.xpLevel}
-                </p>
-              </div>
-            </div>
-            <div className="text-left shrink-0">
-              <p className="text-lg font-black text-primary">{leaderboard.myRank.points}</p>
-              <p className="text-[10px] font-bold text-muted-foreground">نقطة</p>
-            </div>
+        {loadingLeaderboard ? (
+          <div className="py-16 grid place-items-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
           </div>
-        )}
-
-        {/* Top 10 List */}
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-2.5">
-          <h3 className="text-sm font-black flex items-center gap-2 pb-1">
-            <Crown className="h-4 w-4 text-amber-500" />
-            أوائل {activeSubject}
-          </h3>
-
-          {loadingLeaderboard ? (
-            <div className="py-10 grid place-items-center">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
-            </div>
-          ) : !leaderboard || leaderboard.top10.length === 0 ? (
-            <p className="text-center text-xs text-muted-foreground py-6">
+        ) : !leaderboard || leaderboard.top10.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
+            <p className="text-sm font-bold text-muted-foreground">
               لا توجد نتائج مسجلة بعد — كن أول المتصدرين!
             </p>
-          ) : (
-            leaderboard.top10.map((entry) => {
-              const isMe = entry.studentId === leaderboard.myRank?.studentId;
-              return (
-                <div
-                  key={entry.studentId}
-                  className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
-                    isMe ? "border-primary bg-primary/5" : "border-border bg-background"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`h-8 w-8 shrink-0 rounded-lg font-black text-xs grid place-items-center ${
-                        entry.rank === 1
-                          ? "bg-amber-400 text-amber-950"
-                          : entry.rank === 2
-                            ? "bg-slate-300 text-slate-900"
-                            : entry.rank === 3
-                              ? "bg-amber-700 text-white"
-                              : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {entry.rank <= 3 ? <Medal className="h-4 w-4" /> : entry.rank}
-                    </div>
-                    <PlayerAvatar name={entry.name} avatarUrl={entry.avatarUrl} size="sm" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-extrabold truncate">
-                        {entry.name} {isMe ? "(أنت)" : ""}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground font-semibold">
-                        رتبة {entry.xpLevel} • {entry.wins} فوز • 🔥 {entry.currentStreak}
-                      </p>
-                    </div>
+          </div>
+        ) : (
+          <>
+            {/* Top 3 Podium (#2 — #1 Royal Blue Center — #3) */}
+            <div className="grid grid-cols-3 items-end gap-2.5 pt-3">
+              {/* #2 */}
+              {podium2 ? (
+                <div className="relative rounded-3xl border border-border bg-card p-3 pt-5 text-center shadow-sm space-y-2">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs font-black grid place-items-center">
+                    2
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar
+                      name={podium2.name}
+                      avatarUrl={podium2.avatarUrl}
+                      id={podium2.studentId}
+                      size="md"
+                    />
                   </div>
-                  <div className="text-left shrink-0">
-                    <p className="text-sm font-black text-primary">{entry.points}</p>
-                    <p className="text-[10px] text-muted-foreground font-bold">نقطة</p>
+                  <p className="text-xs font-black truncate">{podium2.name}</p>
+                  <p className="text-sm font-black text-[#2563EB] tabular-nums">
+                    {podium2.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+
+              {/* #1 Elevated Royal Blue */}
+              {podium1 ? (
+                <div className="relative rounded-3xl bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] text-white p-3.5 pt-6 text-center shadow-lg shadow-[#2563EB]/25 space-y-2 -mt-3">
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 h-7 w-7 rounded-full bg-amber-400 text-amber-950 text-xs font-black grid place-items-center shadow">
+                    <Crown className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar
+                      name={podium1.name}
+                      avatarUrl={podium1.avatarUrl}
+                      id={podium1.studentId + 3}
+                      size="lg"
+                    />
+                  </div>
+                  <p className="text-xs font-black truncate">{podium1.name}</p>
+                  <p className="text-base font-black tabular-nums">
+                    {podium1.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+
+              {/* #3 */}
+              {podium3 ? (
+                <div className="relative rounded-3xl border border-border bg-card p-3 pt-5 text-center shadow-sm space-y-2">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-black grid place-items-center">
+                    3
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar
+                      name={podium3.name}
+                      avatarUrl={podium3.avatarUrl}
+                      id={podium3.studentId + 1}
+                      size="md"
+                    />
+                  </div>
+                  <p className="text-xs font-black truncate">{podium3.name}</p>
+                  <p className="text-sm font-black text-[#2563EB] tabular-nums">
+                    {podium3.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+            </div>
+
+            {/* Ranks #4 - #10 */}
+            <div className="space-y-2">
+              {restRows.map((entry) => {
+                const isMe = entry.studentId === leaderboard.myRank?.studentId;
+                return (
+                  <div
+                    key={entry.studentId}
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 shadow-xs ${
+                      isMe
+                        ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-6 text-center text-xs font-black text-muted-foreground tabular-nums">
+                        {entry.rank}
+                      </span>
+                      <PlayerBadgeAvatar
+                        name={entry.name}
+                        avatarUrl={entry.avatarUrl}
+                        id={entry.studentId}
+                        size="sm"
+                      />
+                      <span className="text-sm font-black truncate">
+                        {entry.name} {isMe ? "(أنت)" : ""}
+                      </span>
+                    </div>
+                    <span className="text-xs font-black text-[#2563EB] tabular-nums shrink-0">
+                      {entry.points.toLocaleString("en-US")} XP
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Sticky / Highlighted Student Rank Card with Gap Nudge */}
+            {leaderboard.myRank && (
+              <div className="rounded-3xl border-2 border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-3.5 flex items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 shrink-0 rounded-2xl bg-[#2563EB] text-white font-black text-sm grid place-items-center">
+                    {leaderboard.myRank.rank}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-black truncate">أنت · {leaderboard.myRank.name}</p>
+                    <p className="text-[11px] font-bold text-[#1D4ED8] dark:text-blue-300">
+                      {leaderboard.myRank.rank === 1
+                        ? "أنت في المركز الأول حاليًا! 👑"
+                        : leaderboard.nextRankNumber
+                          ? `فاضل ${leaderboard.pointsToNextRank} XP تطلع لرقم ${leaderboard.nextRankNumber}`
+                          : `من إجمالي ${leaderboard.totalParticipants} طالب`}
+                    </p>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
+                <span className="text-sm font-black text-[#2563EB] tabular-nums shrink-0">
+                  {leaderboard.myRank.points.toLocaleString("en-US")} XP
+                </span>
+              </div>
+            )}
+          </>
+        )}
       </div>
     );
   }
 
-  // ── VIEW: MAIN MAP + LEVEL PROGRESS COUNTER & BAR ──────────────────────────
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCREEN 1: LEVELS MAP + LEVEL PROGRESS COUNTER (المستويات)
+  // ═══════════════════════════════════════════════════════════════════════════
   const lp = overview?.levelProgress;
   const prof = overview?.profile;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4 pb-8" dir="rtl">
+    <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
       {incomingBanner}
 
-      {/* Top Header + Connection Status + Leaderboard Button */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg sm:text-xl font-black flex items-center gap-2">
-            <Swords className="h-5 w-5 text-primary" />
-            ساحة التنافس الفردي (1 ضد 1)
-          </h1>
-          <p className="text-xs text-muted-foreground font-semibold">
-            اكسب مبارزة في كل درس لفتح المستوى التالي ولمّ المنهج بسرعة!
+      {/* Header + Internal Segmented Tabs (المستويات | الصدارة) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-black leading-tight">المستويات</h1>
+          <p className="text-xs text-muted-foreground font-semibold truncate">
+            {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold border ${
               wsConnected
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30"
                 : "bg-muted text-muted-foreground border-border"
             }`}
           >
             {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-            {wsConnected ? "متصل حي" : "إعادة اتصال..."}
+            {wsConnected ? "حي" : "..."}
           </span>
-          <Button size="sm" variant="outline" className="gap-1.5 font-bold" onClick={handleOpenLeaderboard}>
-            <Trophy className="h-4 w-4 text-amber-500" />
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleOpenLeaderboard}
+            className="rounded-xl font-extrabold gap-1.5 text-xs"
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-500" />
             الصدارة
           </Button>
         </div>
       </div>
 
-      {/* HERO: Level Progress Counter & Bar (عداد التقدم للمستوى) */}
+      {/* Student Profile & Level Progress Counter Card (عداد التقدم للمستوى) */}
       {lp && prof && (
-        <div className="rounded-2xl border border-primary/25 bg-gradient-to-bl from-primary/10 via-card to-card p-4 sm:p-5 shadow-sm space-y-4">
-          {/* Subject Curriculum Level Progress Bar */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="h-10 w-10 shrink-0 rounded-xl bg-primary text-primary-foreground font-black text-base grid place-items-center shadow-sm">
-                  {lp.currentLevel}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-primary">
-                    عداد التقدم للمستوى ({overview?.track === "en" ? "مسار اللغات" : "مسار العربي"})
-                  </p>
-                  <p className="text-sm sm:text-base font-black truncate">
-                    المستوى {lp.currentLevel} من {Math.max(1, lp.totalLevels)} • {lp.completedLevels} دروس مكتملة
-                  </p>
-                </div>
+        <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-4">
+          {/* Row 1: Avatar + Name + Golden XP Pill */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <PlayerBadgeAvatar name={studentName} avatarUrl={studentAvatar} id={1} size="md" />
+              <div className="min-w-0">
+                <h2 className="text-base font-black truncate">{studentName}</h2>
+                <p className="text-xs text-muted-foreground font-semibold">
+                  {overview?.track === "en" ? "لغات" : "عربي"} · المستوى {lp.currentLevel} من{" "}
+                  {Math.max(1, lp.totalLevels)}
+                </p>
               </div>
-              <span className="shrink-0 rounded-full bg-primary/15 text-primary px-3 py-1 text-sm font-black">
-                {lp.progressPercent}%
-              </span>
             </div>
 
-            <div
-              className="h-3.5 w-full rounded-full bg-muted overflow-hidden border border-border/60"
-              role="progressbar"
-              aria-valuenow={lp.progressPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="عداد تقدم المستويات"
-            >
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-primary to-emerald-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, lp.progressPercent)}%` }}
-              />
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground font-bold">
-              <span>دروس مفتوحة: {lp.unlockedLevels} / {lp.totalLevels}</span>
-              <span>متبقي لإنهاء المادة: {Math.max(0, lp.totalLevels - lp.completedLevels)} دروس</span>
+            <div className="shrink-0 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 px-3 py-1.5 text-xs font-black text-amber-700 dark:text-amber-300 tabular-nums">
+              {prof.totalPoints.toLocaleString("en-US")} XP
             </div>
           </div>
 
-          {/* XP Rank Progress Bar */}
-          <div className="rounded-xl bg-background/80 border border-border p-3 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-extrabold">
-              <span className="flex items-center gap-1.5">
-                <Award className="h-4 w-4 text-amber-500" />
-                رتبتك التنافسية: المستوى {lp.xpLevel}
+          {/* Row 2: Streak & Weekly Rank (Matching Mockup #1) */}
+          <div className="grid grid-cols-2 divide-x divide-x-reverse divide-border border-y border-border/70 py-2.5">
+            <div className="flex items-center justify-center gap-2 px-2">
+              <Flame className="h-4 w-4 text-orange-500 shrink-0" />
+              <div className="text-right">
+                <p className="text-sm font-black leading-none">{prof.currentStreak} أيام</p>
+                <p className="text-[10px] font-bold text-muted-foreground mt-0.5">ستريك متواصل</p>
+              </div>
+            </div>
+            <div className="flex items-center justify-center gap-2 px-2">
+              <Star className="h-4 w-4 text-amber-500 fill-amber-400 shrink-0" />
+              <div className="text-right">
+                <p className="text-sm font-black leading-none tabular-nums">
+                  {myWeeklyRank ? `#${myWeeklyRank}` : "—"}
+                </p>
+                <p className="text-[10px] font-bold text-muted-foreground mt-0.5">ترتيبك الأسبوعي</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 3: Level Progress Counter & Bar (عداد التقدم للمستوى) */}
+          <div className="space-y-2.5">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-extrabold">
+                <span className="text-foreground">
+                  تقدم المستويات ({lp.completedLevels} من {lp.totalLevels} دروس)
+                </span>
+                <span className="text-[#2563EB] tabular-nums">{lp.progressPercent}%</span>
+              </div>
+              <div
+                className="h-2.5 w-full rounded-full bg-muted overflow-hidden"
+                role="progressbar"
+                aria-valuenow={lp.progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="عداد تقدم المستويات"
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-[#2563EB] to-[#3B82F6] transition-all duration-500"
+                  style={{ width: `${Math.max(4, lp.progressPercent)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <Award className="h-3.5 w-3.5 text-[#2563EB]" />
+                رتبة XP: مستوى {lp.xpLevel}
               </span>
-              <span className="text-primary">
+              <span className="tabular-nums">
                 {lp.xpInCurrentLevel} / {lp.xpForNextLevel} XP
               </span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-              <div
-                className="h-full rounded-full bg-amber-500 transition-all duration-500"
-                style={{ width: `${Math.max(3, lp.xpProgressPercent)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* 4 Compact KPI Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="rounded-xl bg-background border border-border p-2.5 text-center">
-              <p className="text-[11px] font-bold text-muted-foreground">مجموع النقاط</p>
-              <p className="text-base font-black text-primary mt-0.5">{prof.totalPoints}</p>
-            </div>
-            <div className="rounded-xl bg-background border border-border p-2.5 text-center">
-              <p className="text-[11px] font-bold text-muted-foreground">نقاط الأسبوع</p>
-              <p className="text-base font-black text-emerald-600 mt-0.5">{prof.weeklyPoints}</p>
-            </div>
-            <div className="rounded-xl bg-background border border-border p-2.5 text-center">
-              <p className="text-[11px] font-bold text-muted-foreground flex items-center justify-center gap-1">
-                <Flame className="h-3.5 w-3.5 text-orange-500" /> سلسلة الأيام
-              </p>
-              <p className="text-base font-black text-orange-600 mt-0.5">{prof.currentStreak} يوم</p>
-            </div>
-            <div className="rounded-xl bg-background border border-border p-2.5 text-center">
-              <p className="text-[11px] font-bold text-muted-foreground">الانتصارات</p>
-              <p className="text-base font-black text-amber-600 mt-0.5">{prof.wins}</p>
             </div>
           </div>
         </div>
       )}
 
-      {/* Subject Switcher if multiple subjects exist */}
+      {/* Subject Switcher if student has multiple subjects in their track */}
       {overview && overview.subjects.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {overview.subjects.map((subj) => (
@@ -1361,8 +1634,8 @@ export function DuelsTab() {
               }}
               className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-extrabold border transition-all ${
                 activeSubject === subj
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-muted-foreground border-border hover:border-primary/40"
+                  ? "bg-[#2563EB] text-white border-[#2563EB]"
+                  : "bg-card text-muted-foreground border-border hover:border-[#2563EB]/40"
               }`}
             >
               {subj}
@@ -1371,113 +1644,137 @@ export function DuelsTab() {
         </div>
       )}
 
-      {/* Units & Lessons Levels List */}
+      {/* Units & Lessons List (Matching Mockup #1) */}
       {!overview || overview.units.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+        <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center space-y-2">
           <Sparkles className="h-8 w-8 mx-auto text-muted-foreground/60" />
-          <p className="text-sm font-extrabold">لا توجد دروس جاهزة للتنافس في مسارك حاليًا</p>
-          <p className="text-xs text-muted-foreground">
-            بمجرد إضافة أسئلة اختيار من متعدد أو صح/غلط أو توصيل في بنك الأسئلة ستظهر هنا تلقائيًا.
-          </p>
+          <p className="text-sm font-black">لا توجد دروس جاهزة للتنافس في مسارك حاليًا</p>
         </div>
       ) : (
         <div className="space-y-4">
-          {overview.units.map((unitGroup) => (
+          {overview.units.map((unitGroup, uIdx) => (
             <div
               key={unitGroup.unit}
-              className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3"
+              className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3"
             >
-              {/* Unit Header + Unit Progress Counter */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm sm:text-base font-black leading-snug">{unitGroup.unit}</h2>
-                  <span className="shrink-0 text-xs font-extrabold text-primary">
-                    {unitGroup.completedCount} / {unitGroup.totalCount} ({unitGroup.progressPercent}%)
-                  </span>
+              {/* Unit Header */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-11 w-11 shrink-0 rounded-2xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 grid place-items-center">
+                    <Shield className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-black truncate">{unitGroup.unit}</h3>
+                    <p className="text-xs text-muted-foreground font-semibold">
+                      الوحدة {uIdx + 1} · {unitGroup.totalCount} دروس
+                    </p>
+                  </div>
                 </div>
-                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${unitGroup.progressPercent}%` }}
-                  />
-                </div>
+                <span className="shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-2.5 py-1 text-xs font-black">
+                  {unitGroup.completedCount} من {unitGroup.totalCount}
+                </span>
               </div>
 
-              {/* Lessons in Unit */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {unitGroup.lessons.map((lessonCard) => (
-                  <div
-                    key={`${lessonCard.unit}-${lessonCard.lesson}`}
-                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
-                      lessonCard.completed
-                        ? "border-emerald-500/40 bg-emerald-500/5"
-                        : lessonCard.unlocked
-                          ? "border-primary/30 bg-background hover:border-primary"
-                          : "border-border bg-muted/40 opacity-75"
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[10px] font-extrabold">
-                          {lessonCard.completed ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-600" /> مستوى {lessonCard.globalOrder} مكتمل
-                            </>
-                          ) : lessonCard.unlocked ? (
-                            <>
-                              <Zap className="h-3 w-3 text-primary" /> مستوى {lessonCard.globalOrder} مفتوح
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="h-3 w-3 text-muted-foreground" /> مستوى {lessonCard.globalOrder} مقفول
-                            </>
-                          )}
-                        </span>
+              {/* Unit Progress Bar */}
+              <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
+                  style={{ width: `${unitGroup.progressPercent}%` }}
+                />
+              </div>
 
-                        {lessonCard.waitingCount > 0 && lessonCard.unlocked && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            {lessonCard.waitingCount} جاهز
-                          </span>
-                        )}
-                      </div>
-
-                      <h3 className="text-sm font-extrabold leading-snug">{lessonCard.lesson}</h3>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground font-bold">
-                        <span>{lessonCard.questionCount} سؤال</span>
-                        {lessonCard.trueFalseCount > 0 && <span>• صح/غلط</span>}
-                        {lessonCard.matchingCount > 0 && <span>• توصيل</span>}
-                        {lessonCard.bestScore > 0 && (
-                          <span className="text-primary">• أعلى نتيجة: {lessonCard.bestScore}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      variant={lessonCard.unlocked ? "default" : "secondary"}
-                      disabled={!lessonCard.unlocked}
+              {/* Lesson Rows */}
+              <div className="space-y-2 pt-1">
+                {unitGroup.lessons.map((lessonCard, lIdx) => {
+                  const isCurrent = lessonCard.unlocked && !lessonCard.completed;
+                  return (
+                    <div
+                      key={`${lessonCard.unit}-${lessonCard.lesson}`}
                       onClick={() => handleOpenLessonLobby(lessonCard)}
-                      className="w-full font-bold gap-1.5"
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") handleOpenLessonLobby(lessonCard);
+                      }}
+                      className={`rounded-2xl p-3 flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                        isCurrent
+                          ? "bg-[#EFF6FF]/80 dark:bg-[#2563EB]/15 border border-[#2563EB]/30"
+                          : lessonCard.unlocked
+                            ? "hover:bg-muted/50 border border-transparent"
+                            : "opacity-65 border border-transparent"
+                      }`}
                     >
-                      {lessonCard.unlocked ? (
-                        <>
-                          <Swords className="h-3.5 w-3.5" />
-                          ادخل التنافس
-                        </>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`h-10 w-10 shrink-0 rounded-2xl grid place-items-center font-black text-sm ${
+                            lessonCard.completed
+                              ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : lessonCard.unlocked
+                                ? "bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/30"
+                                : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {lessonCard.completed ? (
+                            <Check className="h-5 w-5 stroke-[3]" />
+                          ) : lessonCard.unlocked ? (
+                            lIdx + 1
+                          ) : (
+                            <Lock className="h-4 w-4" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="text-sm font-black leading-snug truncate">
+                            {lessonCard.lesson}
+                          </p>
+                          <p className="text-[11px] font-semibold text-muted-foreground mt-0.5">
+                            المستوى {uIdx + 1}-{lIdx + 1} ·{" "}
+                            {lessonCard.completed
+                              ? `مكتمل (${lessonCard.winsCount} فوز)`
+                              : lessonCard.unlocked
+                                ? lessonCard.waitingCount > 0
+                                  ? `${lessonCard.waitingCount} جاهزين الآن`
+                                  : "متاح دلوقتي"
+                                : "مقفول"}
+                          </p>
+                        </div>
+                      </div>
+
+                      {lessonCard.completed ? (
+                        <span className="shrink-0 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 text-xs font-black">
+                          ✓ {lessonCard.bestScore} XP
+                        </span>
+                      ) : lessonCard.unlocked ? (
+                        <span className="shrink-0 rounded-xl bg-[#2563EB] text-white px-3.5 py-1.5 text-xs font-black shadow-xs">
+                          ابدأ
+                        </span>
                       ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          اكسب الدرس السابق للفتح
-                        </>
+                        <span className="shrink-0 rounded-xl bg-muted text-muted-foreground px-3 py-1 text-xs font-bold">
+                          مقفول
+                        </span>
                       )}
-                    </Button>
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Primary Bottom CTA */}
+      {nextActiveLesson && (
+        <div className="space-y-1.5 pt-1">
+          <Button
+            onClick={() => handleOpenLessonLobby(nextActiveLesson)}
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-base gap-1.5 shadow-lg shadow-[#2563EB]/25"
+          >
+            ابدأ المستوى {nextActiveLesson.globalOrder}
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <p className="text-center text-[11px] font-bold text-muted-foreground">
+            اكسب مبارزة في الدرس ده عشان تفتح المستوى اللي بعده
+          </p>
         </div>
       )}
     </div>

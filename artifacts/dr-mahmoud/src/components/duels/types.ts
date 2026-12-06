@@ -173,6 +173,8 @@ export interface DuelResultResponse {
   totalQuestions: number;
   outcome: "win" | "loss" | "draw" | "waiting_opponent";
   unlockedNextLesson: boolean;
+  accuracyPercent: number;
+  fastestAnswerMs: number;
   me: {
     studentId: number;
     name: string;
@@ -216,4 +218,6 @@ export interface DuelLeaderboardResponse {
   totalParticipants: number;
   top10: LeaderboardEntry[];
   myRank: LeaderboardEntry | null;
+  nextRankNumber: number | null;
+  pointsToNextRank: number;
 }

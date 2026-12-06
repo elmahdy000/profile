@@ -40,6 +40,32 @@ const XP_PER_LEVEL = 250;
 const DEFAULT_SUBJECT_AR = "البرمجة والذكاء الاصطناعي";
 const DEFAULT_SUBJECT_EN = "Programming & AI";
 
+/**
+ * Beta/Preview Gate: Duels remain hidden from regular students until DUELS_PUBLIC_ENABLED=true.
+ * Only test accounts (accessCode starting with DUEL-TEST- or DUEL-DEMO-) can access during testing.
+ */
+export function isDuelsEnabledForStudent(student: { accessCode?: string | null }): boolean {
+  if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+  const code = String(student.accessCode || "").trim().toUpperCase();
+  return code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-");
+}
+
+function requireDuelsAccess(
+  req: Request,
+  res: import("express").Response,
+  next: import("express").NextFunction,
+) {
+  const student = res.locals.student as ApprovedStudent | undefined;
+  if (!student || !isDuelsEnabledForStudent(student)) {
+    res.status(403).json({
+      error: "ساحة التنافس قيد التجربة حاليًا ولم يتم تفعيلها لجميع الطلاب بعد.",
+      code: "DUELS_BETA_LOCKED",
+    });
+    return;
+  }
+  next();
+}
+
 // In-memory rate limiter for answer submissions (anti-cheat)
 const answerRateState = new Map<number, { lastAt: number; windowStart: number; count: number }>();
 
@@ -785,7 +811,7 @@ function scheduleDemoOpponentPlay(duelId: number, demoStudentId: number) {
 }
 
 // ── 1. Overview: Profile + Level Progress Counter & Bar + Units/Lessons Map ──
-router.get("/learning/duels/overview", requireStudent, async (req, res, next) => {
+router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const requestedSubject = typeof req.query.subject === "string" ? req.query.subject.trim() : undefined;
@@ -974,7 +1000,7 @@ router.get("/learning/duels/overview", requireStudent, async (req, res, next) =>
 });
 
 // ── 2. Lobby: Waiting Opponents on Same Lesson ───────────────────────────────
-router.get("/learning/duels/lobby", requireStudent, async (req, res, next) => {
+router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
@@ -1105,7 +1131,7 @@ router.get("/learning/duels/lobby", requireStudent, async (req, res, next) => {
 });
 
 // ── 3. Join / Leave Waiting Queue ────────────────────────────────────────────
-router.post("/learning/duels/queue/join", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/queue/join", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
@@ -1162,7 +1188,7 @@ router.post("/learning/duels/queue/join", requireStudent, async (req, res, next)
   }
 });
 
-router.post("/learning/duels/queue/leave", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/queue/leave", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     await db
@@ -1177,7 +1203,7 @@ router.post("/learning/duels/queue/leave", requireStudent, async (req, res, next
 });
 
 // ── 4. Challenge a Waiting Opponent ──────────────────────────────────────────
-router.post("/learning/duels/challenge", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
@@ -1315,7 +1341,7 @@ router.post("/learning/duels/challenge", requireStudent, async (req, res, next) 
 });
 
 // ── 5. Accept / Decline Incoming Challenge ───────────────────────────────────
-router.post("/learning/duels/:id/accept", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
@@ -1352,7 +1378,7 @@ router.post("/learning/duels/:id/accept", requireStudent, async (req, res, next)
   }
 });
 
-router.post("/learning/duels/:id/decline", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/:id/decline", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
@@ -1382,7 +1408,7 @@ router.post("/learning/duels/:id/decline", requireStudent, async (req, res, next
 });
 
 // ── 5b. Individual Leaderboard (Weekly & All-Time, Per Subject & Track) ──────
-router.get("/learning/duels/leaderboard", requireStudent, async (req, res, next) => {
+router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
@@ -1436,6 +1462,9 @@ router.get("/learning/duels/leaderboard", requireStudent, async (req, res, next)
 
     const top10 = ranked.slice(0, 10);
     const myRank = ranked.find((r) => r.studentId === student.id) ?? null;
+    const personAhead = myRank && myRank.rank > 1 ? ranked[myRank.rank - 2] : null;
+    const pointsToNextRank =
+      personAhead && myRank ? Math.max(1, personAhead.points - myRank.points + 1) : 0;
 
     res.json({
       subject,
@@ -1445,6 +1474,8 @@ router.get("/learning/duels/leaderboard", requireStudent, async (req, res, next)
       totalParticipants: ranked.length,
       top10,
       myRank,
+      nextRankNumber: personAhead?.rank ?? null,
+      pointsToNextRank,
     });
   } catch (err) {
     next(err);
@@ -1452,7 +1483,7 @@ router.get("/learning/duels/leaderboard", requireStudent, async (req, res, next)
 });
 
 // ── 6. Get Active Duel State (Strictly Sanitized — No Answers Leaked!) ───────
-router.get("/learning/duels/:id", requireStudent, async (req, res, next) => {
+router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
@@ -1540,7 +1571,7 @@ router.get("/learning/duels/:id", requireStudent, async (req, res, next) => {
 });
 
 // ── 7. Submit Single Answer (Server-Authoritative Timing & Scoring) ──────────
-router.post("/learning/duels/:id/answer", requireStudent, async (req, res, next) => {
+router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
@@ -1761,7 +1792,7 @@ router.post("/learning/duels/:id/answer", requireStudent, async (req, res, next)
 });
 
 // ── 8. Final Result & Mistake Review ─────────────────────────────────────────
-router.get("/learning/duels/:id/result", requireStudent, async (req, res, next) => {
+router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
@@ -1846,6 +1877,19 @@ router.get("/learning/duels/:id/result", requireStudent, async (req, res, next) 
             ? "win"
             : "loss";
 
+    const correctAnswerTimes = myAnswers.filter((a) => a.isCorrect && a.timeMs > 0).map((a) => a.timeMs);
+    const allAnswerTimes = myAnswers.filter((a) => a.timeMs > 0).map((a) => a.timeMs);
+    const fastestAnswerMs =
+      correctAnswerTimes.length > 0
+        ? Math.min(...correctAnswerTimes)
+        : allAnswerTimes.length > 0
+          ? Math.min(...allAnswerTimes)
+          : 0;
+    const accuracyPercent =
+      duel.totalQuestions > 0
+        ? Math.round((meRow.participant.correctCount / duel.totalQuestions) * 100)
+        : 0;
+
     res.json({
       id: duel.id,
       status: duel.status,
@@ -1856,6 +1900,8 @@ router.get("/learning/duels/:id/result", requireStudent, async (req, res, next) 
       totalQuestions: duel.totalQuestions,
       outcome,
       unlockedNextLesson: outcome === "win",
+      accuracyPercent,
+      fastestAnswerMs,
       me: {
         studentId: student.id,
         name: meRow.studentName,

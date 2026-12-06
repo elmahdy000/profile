@@ -53,7 +53,7 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
     if (token) {
       const tokenHash = createHash("sha256").update(token).digest("hex");
       const [row] = await db
-        .select({ studentId: studentsTable.id })
+        .select({ studentId: studentsTable.id, accessCode: studentsTable.accessCode })
         .from(studentSessionsTable)
         .innerJoin(studentsTable, eq(studentSessionsTable.studentId, studentsTable.id))
         .where(
@@ -64,12 +64,18 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
           ),
         )
         .limit(1);
-      if (row?.studentId) return row.studentId;
+      if (row?.studentId) {
+        const code = String(row.accessCode || "").trim().toUpperCase();
+        if (process.env.DUELS_PUBLIC_ENABLED === "true" || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+          return row.studentId;
+        }
+        return null;
+      }
     }
 
     if (accessCode) {
       const [student] = await db
-        .select({ id: studentsTable.id })
+        .select({ id: studentsTable.id, accessCode: studentsTable.accessCode })
         .from(studentsTable)
         .where(
           and(
@@ -78,7 +84,12 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
           ),
         )
         .limit(1);
-      if (student?.id) return student.id;
+      if (student?.id) {
+        const code = String(student.accessCode || "").trim().toUpperCase();
+        if (process.env.DUELS_PUBLIC_ENABLED === "true" || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+          return student.id;
+        }
+      }
     }
 
     return null;

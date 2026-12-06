@@ -1943,12 +1943,18 @@ export function StudentPlatform() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
+  const canAccessDuelsBeta = Boolean(
+    student?.accessCode &&
+      (student.accessCode.toUpperCase().startsWith("DUEL-TEST-") ||
+        student.accessCode.toUpperCase().startsWith("DUEL-DEMO-")),
+  );
+
   const nav = [
     ["dashboard", "الصفحة الرئيسية", Home],
     ["lessons", "فيديوهات الشرح", BookOpen],
     ["homework", "الواجب المنزلي", BookCheck],
     ["kholasa", "الخلاصة والخرائط", Sparkles],
-    ["duels", "التنافس (1 ضد 1)", Swords],
+    ...(canAccessDuelsBeta ? ([["duels", "التنافس (1 ضد 1)", Swords]] as const) : []),
     ["mistakes", "ركن غلطاتي", Target],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
@@ -1992,7 +1998,9 @@ export function StudentPlatform() {
       id: "performance",
       title: "مستواك الدراسي",
       items: [
-        { id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords },
+        ...(canAccessDuelsBeta
+          ? [{ id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords }]
+          : []),
         { id: "mistakes" as const, label: "ركن غلطاتي", icon: Target },
       ],
     },
@@ -2558,6 +2566,18 @@ export function StudentPlatform() {
               </Suspense>
             </PaidGate>
           ) : tab === "duels" ? (
+            !canAccessDuelsBeta ? (
+              <div className="max-w-md mx-auto my-12 rounded-2xl border border-border bg-card p-6 text-center space-y-3" dir="rtl">
+                <Swords className="h-10 w-10 mx-auto text-[#2563EB]" />
+                <h2 className="text-base font-black">ساحة التنافس قريبًا!</h2>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  يتم حاليًا اختبار نظام التنافس الفردي (1 ضد 1) وسيتم إتاحته لجميع الطلاب قريبًا.
+                </p>
+                <Button size="sm" onClick={() => setTab("dashboard")}>
+                  العودة للرئيسية
+                </Button>
+              </div>
+            ) : (
             <PaidGate
               isUnpaid={isUnpaid}
               title="ساحة التنافس الفردي (1 ضد 1)"
@@ -2566,9 +2586,10 @@ export function StudentPlatform() {
               onOpenPayment={() => setShowPaymentModal(true)}
             >
               <Suspense fallback={<TabSuspenseFallback />}>
-                <DuelsTab />
+                <DuelsTab studentName={student.name} studentAvatar={student.avatarUrl} />
               </Suspense>
             </PaidGate>
+            )
           ) : tab === "mistakes" ? (
             <PaidGate
               isUnpaid={isUnpaid}
