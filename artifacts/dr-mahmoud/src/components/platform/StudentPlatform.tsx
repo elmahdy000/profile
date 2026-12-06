@@ -47,6 +47,7 @@ import {
   FolderDown,
   Flag,
   CalendarDays,
+  Swords,
 } from "lucide-react";
 import {
   formatExamDayAndTime,
@@ -108,6 +109,9 @@ const KholasaLessonsTab = lazy(() =>
 );
 const MistakeHubTab = lazy(() =>
   import("@/components/kholasa/MistakeHubTab").then((m) => ({ default: m.MistakeHubTab })),
+);
+const DuelsTab = lazy(() =>
+  import("@/components/duels/DuelsTab").then((m) => ({ default: m.DuelsTab })),
 );
 const OfflineVaultTab = lazy(() =>
   import("./tabs/OfflineVaultTab").then((m) => ({ default: m.OfflineVaultTab })),
@@ -397,6 +401,7 @@ export type PlatformTab =
   | "lessons"
   | "offline-vault"
   | "kholasa"
+  | "duels"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -419,6 +424,10 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
       return "offline-vault";
     case "kholasa":
       return "kholasa";
+    case "duels":
+    case "compete":
+    case "arena":
+      return "duels";
     case "mistakes":
       return "mistakes";
     case "essay-exams":
@@ -476,6 +485,7 @@ export function StudentPlatform() {
       lessons: "فيديوهات المنصة والدروس",
       "offline-vault": "محفظة الأوفلاين والمحتوى المحفوظ ⚡",
       kholasa: "الخلاصة والخرائط الذهنية",
+      duels: "ساحة التنافس الفردي (1 ضد 1)",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -1938,6 +1948,7 @@ export function StudentPlatform() {
     ["lessons", "فيديوهات الشرح", BookOpen],
     ["homework", "الواجب المنزلي", BookCheck],
     ["kholasa", "الخلاصة والخرائط", Sparkles],
+    ["duels", "التنافس (1 ضد 1)", Swords],
     ["mistakes", "ركن غلطاتي", Target],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
@@ -1981,6 +1992,7 @@ export function StudentPlatform() {
       id: "performance",
       title: "مستواك الدراسي",
       items: [
+        { id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords },
         { id: "mistakes" as const, label: "ركن غلطاتي", icon: Target },
       ],
     },
@@ -2000,6 +2012,7 @@ export function StudentPlatform() {
     homework: "الواجب المنزلي",
     "offline-vault": "محفظة الأوفلاين",
     kholasa: "الخلاصة والخرائط",
+    duels: "التنافس (1 ضد 1)",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2542,6 +2555,18 @@ export function StudentPlatform() {
                     setTab("lessons");
                   }}
                 />
+              </Suspense>
+            </PaidGate>
+          ) : tab === "duels" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="ساحة التنافس الفردي (1 ضد 1)"
+              description="تم قفل التنافس الفردي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <DuelsTab />
               </Suspense>
             </PaidGate>
           ) : tab === "mistakes" ? (

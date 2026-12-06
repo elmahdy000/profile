@@ -5,3 +5,4 @@ export * from "./siteSettings";
 export * from "./curriculums";
 export * from "./videos";
 export * from "./learning";
+export * from "./duels";
