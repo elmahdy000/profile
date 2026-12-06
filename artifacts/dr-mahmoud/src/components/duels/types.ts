@@ -6,6 +6,7 @@ export interface DuelProfileSummary {
   weekKey: string;
   currentStreak: number;
   bestStreak: number;
+  streakProtectedToday?: boolean;
   wins: number;
   losses: number;
   draws: number;
@@ -84,6 +85,17 @@ export interface LobbyOpponent {
   joinedAt: string;
 }
 
+export interface DeferredChallengeCard {
+  duelId: number;
+  challengerId: number;
+  challengerName: string;
+  challengerAvatar: string | null;
+  totalQuestions: number;
+  canAccept: boolean;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface DuelLobbyResponse {
   subject: string;
   track: "ar" | "en";
@@ -93,6 +105,7 @@ export interface DuelLobbyResponse {
   inQueue: boolean;
   myQueueExpiresAt: string | null;
   opponents: LobbyOpponent[];
+  deferredChallenges?: DeferredChallengeCard[];
 }
 
 export interface SanitizedDuelQuestion {
@@ -126,6 +139,7 @@ export interface ActiveDuelResponse {
   unit: string;
   lesson: string;
   totalQuestions: number;
+  soloTimeLimitMs?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
   winnerId: number | null;
@@ -165,13 +179,14 @@ export interface DuelReviewItem {
 
 export interface DuelResultResponse {
   id: number;
+  mode?: string;
   status: string;
   subject: string;
   track: "ar" | "en";
   unit: string;
   lesson: string;
   totalQuestions: number;
-  outcome: "win" | "loss" | "draw" | "waiting_opponent";
+  outcome: "win" | "loss" | "draw" | "waiting_opponent" | "deferred_waiting";
   unlockedNextLesson: boolean;
   accuracyPercent: number;
   fastestAnswerMs: number;

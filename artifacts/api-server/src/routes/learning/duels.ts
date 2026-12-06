@@ -9,6 +9,7 @@ import {
   duelQueueTable,
   duelsTable,
   questionBankTable,
+  studentNotificationsTable,
   studentsTable,
   type DuelParticipantOrderMap,
   type DuelQuestionSnapshotItem,
@@ -30,15 +31,38 @@ import {
   parseUnitSortOrder,
 } from "./shared";
 import { emitDuelEventToStudents } from "../../services/duels-ws";
+import { sendPushToStudent } from "../../services/push-notifications";
 
 const router: IRouter = Router();
 
 const DUEL_QUESTION_COUNT = 10;
 const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
 const QUEUE_TTL_MS = 60 * 1000;
+const SOLO_TRIAL_PASS_RATIO = 0.7; // 70% correct required in solo time-trial to unlock next level
+const SOLO_TRIAL_MS_PER_QUESTION = 20_000; // 20s per question (e.g. 200s for 10 questions)
+const DEFERRED_CHALLENGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const XP_PER_LEVEL = 250;
 const DEFAULT_SUBJECT_AR = "البرمجة والذكاء الاصطناعي";
 const DEFAULT_SUBJECT_EN = "Programming & AI";
+
+async function sendDuelNotification(
+  studentId: number,
+  title: string,
+  message: string,
+  type = "duel",
+) {
+  try {
+    await db.insert(studentNotificationsTable).values({
+      studentId,
+      title,
+      message,
+      type,
+    });
+    void sendPushToStudent(studentId, { title, body: message, url: "/platform/duels" }).catch(() => {});
+  } catch {
+    // Non-fatal
+  }
+}
 
 /**
  * Beta/Preview Gate: Duels remain hidden from regular students until DUELS_PUBLIC_ENABLED=true.
@@ -496,6 +520,37 @@ async function selectDuelQuestions(
   });
 }
 
+async function isLessonUnlockedForStudent(
+  student: ApprovedStudent,
+  subject: string,
+  unit: string,
+  lesson: string,
+): Promise<{ unlocked: boolean; lessonOrder: number }> {
+  const catalog = await getStudentDuelCatalog(student, subject);
+  const idx = catalog.orderedLessons.findIndex(
+    (item) => item.unit === unit && item.lesson === lesson,
+  );
+  if (idx === -1) return { unlocked: false, lessonOrder: 0 };
+  if (idx === 0) return { unlocked: true, lessonOrder: 1 };
+
+  const track = catalog.track;
+  const prevLesson = catalog.orderedLessons[idx - 1];
+  const progRows = await db
+    .select()
+    .from(duelLessonProgressTable)
+    .where(
+      and(
+        eq(duelLessonProgressTable.studentId, student.id),
+        eq(duelLessonProgressTable.subject, subject),
+        eq(duelLessonProgressTable.track, track),
+      ),
+    );
+  const curr = progRows.find((p) => p.unit === unit && p.lesson === lesson);
+  const prev = progRows.find((p) => p.unit === prevLesson.unit && p.lesson === prevLesson.lesson);
+  const unlocked = Boolean(curr?.unlocked) || (prev?.winsCount ?? 0) > 0;
+  return { unlocked, lessonOrder: idx + 1 };
+}
+
 async function finalizeDuelIfReady(duelId: number) {
   const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
   if (!duel || duel.status === "completed") return duel ?? null;
@@ -509,13 +564,31 @@ async function finalizeDuelIfReady(duelId: number) {
   const allFinished = participants.every((p) => p.finishedAt !== null);
   if (!allFinished) return null;
 
+  // Deferred challenge: challenger finished alone -> park in "awaiting_opponent" until a peer accepts!
+  if (duel.mode === "deferred" && !duel.opponentId && participants.length === 1) {
+    const now = new Date();
+    const [parked] = await db
+      .update(duelsTable)
+      .set({
+        status: "awaiting_opponent",
+        expiresAt: new Date(now.getTime() + DEFERRED_CHALLENGE_TTL_MS),
+        updatedAt: now,
+      })
+      .where(eq(duelsTable.id, duelId))
+      .returning();
+    return parked ?? duel;
+  }
+
   let winnerId: number | null = null;
   let isDraw = false;
 
-  if (participants.length === 1) {
-    // Solo time-trial (Phase 2)
-    winnerId = participants[0].correctCount >= Math.ceil(duel.totalQuestions * 0.6) ? participants[0].studentId : null;
-  } else {
+  if (duel.mode === "solo_trial" && participants.length === 1) {
+    const p0 = participants[0];
+    const minCorrect = Math.ceil(duel.totalQuestions * SOLO_TRIAL_PASS_RATIO);
+    const maxTimeMs = duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION;
+    const passed = p0.correctCount >= minCorrect && p0.totalTimeMs <= maxTimeMs;
+    winnerId = passed ? p0.studentId : null;
+  } else if (participants.length >= 2) {
     const [p1, p2] = participants;
     if (p1.correctCount > p2.correctCount) {
       winnerId = p1.studentId;
@@ -669,8 +742,37 @@ async function finalizeDuelIfReady(duelId: number) {
               ],
               set: { unlocked: true, unlockedAt: now, updatedAt: now },
             });
+          void sendDuelNotification(
+            p.studentId,
+            "تم فتح مستوى جديد! 🔓",
+            `مبروك! بعد فوزك في ${duel.lesson}، تم فتح المستوى التالي: ${nextLesson.lesson}.`,
+            "duel_unlock",
+          );
         }
       }
+    }
+
+    // Notify streak milestones (3, 7, 14, 30 days)
+    if (
+      profile.lastActiveDate !== todayKey &&
+      [3, 7, 14, 30].includes(nextStreak)
+    ) {
+      void sendDuelNotification(
+        p.studentId,
+        `سلسلة ${nextStreak} أيام متواصلة! 🔥`,
+        `أداء رائع! حافظت على تنافسك اليومي لمدة ${nextStreak} أيام متتالية.`,
+        "duel_streak",
+      );
+    }
+
+    // Notify original challenger when a deferred challenge is completed by an opponent
+    if (duel.mode === "deferred" && p.studentId === duel.challengerId && duel.opponentId) {
+      void sendDuelNotification(
+        p.studentId,
+        won ? "كسبت تحديك المؤجل! 🏆" : isDraw ? "تعادل في تحديك المؤجل 🤝" : "نتيجة تحديك المؤجل جاهزة",
+        `انتهى خصمك من لعب تحديك المؤجل على درس ${duel.lesson}. افتح التنافس لمشاهدة النتيجة!`,
+        "duel_deferred_result",
+      );
     }
   }
 
@@ -979,6 +1081,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         weekKey: profile.weekKey,
         currentStreak: profile.currentStreak,
         bestStreak: profile.bestStreak,
+        streakProtectedToday: profile.lastActiveDate === getCairoDayKey(),
         wins: profile.wins,
         losses: profile.losses,
         draws: profile.draws,
@@ -1115,6 +1218,49 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
       )
       .limit(1);
 
+    // Open deferred challenges on the same lesson ready to be accepted
+    const deferredRows = await db
+      .select({
+        duelId: duelsTable.id,
+        challengerId: studentsTable.id,
+        challengerName: studentsTable.name,
+        challengerAvatar: studentsTable.avatarUrl,
+        totalQuestions: duelsTable.totalQuestions,
+        createdAt: duelsTable.createdAt,
+        expiresAt: duelsTable.expiresAt,
+      })
+      .from(duelsTable)
+      .innerJoin(studentsTable, eq(duelsTable.challengerId, studentsTable.id))
+      .where(
+        and(
+          eq(duelsTable.mode, "deferred"),
+          eq(duelsTable.status, "awaiting_opponent"),
+          eq(duelsTable.subject, subject),
+          eq(duelsTable.track, track),
+          eq(duelsTable.unit, unit),
+          eq(duelsTable.lesson, lesson),
+          ne(duelsTable.challengerId, student.id),
+          gt(duelsTable.expiresAt, now),
+        ),
+      )
+      .orderBy(desc(duelsTable.createdAt))
+      .limit(10);
+
+    const deferredChallenges = [];
+    for (const d of deferredRows) {
+      const todayCount = await getDailyMatchesCountBetween(student.id, d.challengerId);
+      deferredChallenges.push({
+        duelId: d.duelId,
+        challengerId: d.challengerId,
+        challengerName: d.challengerName,
+        challengerAvatar: d.challengerAvatar,
+        totalQuestions: d.totalQuestions,
+        canAccept: todayCount < MAX_MATCHES_SAME_OPPONENT_PER_DAY,
+        createdAt: d.createdAt,
+        expiresAt: d.expiresAt,
+      });
+    }
+
     res.json({
       subject,
       track,
@@ -1124,6 +1270,7 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
       inQueue: Boolean(myQueue),
       myQueueExpiresAt: myQueue?.expiresAt ?? null,
       opponents,
+      deferredChallenges,
     });
   } catch (err) {
     next(err);
@@ -1141,6 +1288,15 @@ router.post("/learning/duels/queue/join", requireStudent, requireDuelsAccess, as
 
     if (!unit || !lesson) {
       res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+      return;
+    }
+
+    const lockCheck = await isLessonUnlockedForStudent(student, subject, unit, lesson);
+    if (!lockCheck.unlocked) {
+      res.status(403).json({
+        error: "هذا المستوى مقفول حاليًا. اكسب مبارزة في الدرس السابق لفتحه أولًا!",
+        code: "LESSON_LOCKED",
+      });
       return;
     }
 
@@ -1219,6 +1375,15 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
 
     if (opponentId === student.id) {
       res.status(400).json({ error: "لا يمكنك تحدي نفسك." });
+      return;
+    }
+
+    const lockCheck = await isLessonUnlockedForStudent(student, subject, unit, lesson);
+    if (!lockCheck.unlocked) {
+      res.status(403).json({
+        error: "هذا المستوى مقفول حاليًا. اكسب مبارزة في الدرس السابق لفتحه أولًا!",
+        code: "LESSON_LOCKED",
+      });
       return;
     }
 
@@ -1317,6 +1482,12 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
           subject,
         },
       });
+      void sendDuelNotification(
+        opponent.id,
+        `تحدي جديد من ${student.name} ⚔️`,
+        `يتحداك في درس: ${lesson}. ادخل التنافس الآن لقبول المبارزة!`,
+        "duel_challenge",
+      );
     } else {
       await db
         .update(duelQueueTable)
@@ -1402,6 +1573,214 @@ router.post("/learning/duels/:id/decline", requireStudent, requireDuelsAccess, a
     }
 
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a. Phase 2: Solo Time-Trial & Deferred Challenge Endpoints ──────────────
+router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+      return;
+    }
+
+    const lockCheck = await isLessonUnlockedForStudent(student, subject, unit, lesson);
+    if (!lockCheck.unlocked) {
+      res.status(403).json({
+        error: "هذا المستوى مقفول حاليًا. افتح المستوى السابق أولًا!",
+        code: "LESSON_LOCKED",
+      });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      return;
+    }
+
+    const now = new Date();
+    const timeLimitMs = questions.length * SOLO_TRIAL_MS_PER_QUESTION;
+
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "solo_trial",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + timeLimitMs + 60_000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    await db
+      .update(duelQueueTable)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(and(eq(duelQueueTable.studentId, student.id), eq(duelQueueTable.status, "waiting")));
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "solo_trial",
+      timeLimitMs,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+      return;
+    }
+
+    const lockCheck = await isLessonUnlockedForStudent(student, subject, unit, lesson);
+    if (!lockCheck.unlocked) {
+      res.status(403).json({
+        error: "هذا المستوى مقفول حاليًا. افتح المستوى السابق أولًا!",
+        code: "LESSON_LOCKED",
+      });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      return;
+    }
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "deferred",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + DEFERRED_CHALLENGE_TTL_MS),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    await db
+      .update(duelQueueTable)
+      .set({ status: "cancelled", updatedAt: now })
+      .where(and(eq(duelQueueTable.studentId, student.id), eq(duelQueueTable.status, "waiting")));
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "deferred",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/learning/duels/:id/join-deferred", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const duelId = Number(req.params.id);
+    const track = getStudentTrack(student);
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.mode !== "deferred" || duel.status !== "awaiting_opponent") {
+      res.status(404).json({ error: "هذا التحدي المؤجل لم يعد متاحًا." });
+      return;
+    }
+
+    if (duel.challengerId === student.id) {
+      res.status(400).json({ error: "لا يمكنك قبول تحديك المؤجل بنفسك." });
+      return;
+    }
+
+    if (duel.track !== track) {
+      res.status(403).json({ error: "المطابقة متاحة فقط بين طلاب نفس المسار." });
+      return;
+    }
+
+    const lockCheck = await isLessonUnlockedForStudent(student, duel.subject, duel.unit, duel.lesson);
+    if (!lockCheck.unlocked) {
+      res.status(403).json({
+        error: "هذا المستوى مقفول حاليًا. افتح المستوى السابق أولًا!",
+        code: "LESSON_LOCKED",
+      });
+      return;
+    }
+
+    const todayMatches = await getDailyMatchesCountBetween(student.id, duel.challengerId);
+    if (todayMatches >= MAX_MATCHES_SAME_OPPONENT_PER_DAY) {
+      res.status(429).json({
+        error: "لقد لعبت ضد هذا المنافس مرتين اليوم بالفعل.",
+      });
+      return;
+    }
+
+    const now = new Date();
+    const [claimed] = await db
+      .update(duelsTable)
+      .set({
+        opponentId: student.id,
+        status: "active",
+        updatedAt: now,
+      })
+      .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "awaiting_opponent")))
+      .returning();
+
+    if (!claimed) {
+      res.status(409).json({ error: "سبقك طالب آخر لقبول هذا التحدي المؤجل." });
+      return;
+    }
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(duel.questionSnapshot),
+      questionStartedAt: now,
+    });
+
+    res.json({ duelId: duel.id, status: "active" });
   } catch (err) {
     next(err);
   }
@@ -1538,6 +1917,7 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       unit: duel.unit,
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
+      soloTimeLimitMs: duel.mode === "solo_trial" ? duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION : null,
       startedAt: duel.startedAt,
       finishedAt: duel.finishedAt,
       winnerId: duel.winnerId,
@@ -1867,15 +2247,17 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       };
     });
 
-    const isDraw = duel.status === "completed" && duel.winnerId === null;
+    const isDraw = duel.status === "completed" && duel.winnerId === null && duel.mode !== "solo_trial";
     const outcome =
-      duel.status !== "completed"
-        ? "waiting_opponent"
-        : isDraw
-          ? "draw"
-          : duel.winnerId === student.id
-            ? "win"
-            : "loss";
+      duel.status === "awaiting_opponent"
+        ? "deferred_waiting"
+        : duel.status !== "completed"
+          ? "waiting_opponent"
+          : isDraw
+            ? "draw"
+            : duel.winnerId === student.id
+              ? "win"
+              : "loss";
 
     const correctAnswerTimes = myAnswers.filter((a) => a.isCorrect && a.timeMs > 0).map((a) => a.timeMs);
     const allAnswerTimes = myAnswers.filter((a) => a.timeMs > 0).map((a) => a.timeMs);
@@ -1892,6 +2274,7 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
 
     res.json({
       id: duel.id,
+      mode: duel.mode,
       status: duel.status,
       subject: duel.subject,
       track: duel.track,

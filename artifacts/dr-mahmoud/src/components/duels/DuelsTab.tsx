@@ -139,6 +139,8 @@ export function DuelsTab({
   const [lobby, setLobby] = useState<DuelLobbyResponse | null>(null);
   const [loadingLobby, setLoadingLobby] = useState(false);
   const [queueSecondsLeft, setQueueSecondsLeft] = useState<number>(0);
+  const [queueTimedOut, setQueueTimedOut] = useState<boolean>(false);
+  const [startingFallback, setStartingFallback] = useState<"solo" | "deferred" | null>(null);
   const [challengingId, setChallengingId] = useState<number | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<{
     duelId: number;
@@ -359,7 +361,13 @@ export function DuelsTab({
   useEffect(() => {
     if (queueSecondsLeft <= 0) return;
     const t = window.setInterval(() => {
-      setQueueSecondsLeft((s) => (s > 1 ? s - 1 : 0));
+      setQueueSecondsLeft((s) => {
+        if (s <= 1) {
+          setQueueTimedOut(true);
+          return 0;
+        }
+        return s - 1;
+      });
     }, 1000);
     return () => clearInterval(t);
   }, [queueSecondsLeft]);
@@ -413,6 +421,7 @@ export function DuelsTab({
       if (lobby?.inQueue) {
         await studentApi("/api/learning/duels/queue/leave", { method: "POST" });
         setQueueSecondsLeft(0);
+        setQueueTimedOut(false);
       } else {
         await studentApi("/api/learning/duels/queue/join", {
           method: "POST",
@@ -422,6 +431,7 @@ export function DuelsTab({
             lesson: selectedLesson.lesson,
           }),
         });
+        setQueueTimedOut(false);
         setQueueSecondsLeft(60);
       }
       await loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
@@ -466,6 +476,69 @@ export function DuelsTab({
       });
     } finally {
       setChallengingId(null);
+    }
+  };
+
+  const handleStartSoloTrial = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("solo");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/solo-trial", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      setQueueTimedOut(false);
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء المحاولة الفردية",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleStartDeferred = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("deferred");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/deferred", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      setQueueTimedOut(false);
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر إنشاء التحدي المؤجل",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleJoinDeferred = async (duelId: number) => {
+    try {
+      await studentApi(`/api/learning/duels/${duelId}/join-deferred`, { method: "POST" });
+      await loadDuel(duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر قبول التحدي المؤجل",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
     }
   };
 
@@ -668,8 +741,8 @@ export function DuelsTab({
             </span>
           </div>
 
-          {/* Player 2 (Opponent) */}
-          {duel.opponent && (
+          {/* Player 2 (Opponent) OR Solo/Deferred Badge */}
+          {duel.opponent ? (
             <div className="flex items-center justify-end gap-2.5 min-w-0 flex-1 text-left">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-muted-foreground truncate">
@@ -690,6 +763,22 @@ export function DuelsTab({
                 id={duel.opponent.studentId + 2}
                 size="md"
               />
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-2 min-w-0 flex-1 text-left">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#2563EB]">
+                  {duel.mode === "solo_trial" ? "ضد الساعة" : "تحدي مؤجل"}
+                </p>
+                <p className="text-[10px] font-bold text-muted-foreground">
+                  {duel.mode === "solo_trial"
+                    ? `هدف: 70% في ${formatClockMMSS(duel.soloTimeLimitMs || 200_000)}`
+                    : "بانتظار منافس"}
+                </p>
+              </div>
+              <div className="h-11 w-11 shrink-0 rounded-2xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] grid place-items-center">
+                <Clock className="h-5 w-5" />
+              </div>
             </div>
           )}
         </div>
@@ -933,6 +1022,7 @@ export function DuelsTab({
     const isWin = result.outcome === "win";
     const isLoss = result.outcome === "loss";
     const isWaiting = result.outcome === "waiting_opponent";
+    const isDeferredWaiting = result.outcome === "deferred_waiting";
     const mistakesOnly = result.review.filter((r) => !r.isCorrect);
 
     return (
@@ -979,15 +1069,21 @@ export function DuelsTab({
               <div>
                 <h2 className="text-xl font-black">
                   {isWin
-                    ? "فوز"
+                    ? result.mode === "solo_trial"
+                      ? "نجحت ضد الساعة!"
+                      : "فوز"
                     : isLoss
                       ? "حظ أوفر"
-                      : isWaiting
-                        ? "بانتظار خصمك..."
-                        : "تعادل"}
+                      : isDeferredWaiting
+                        ? "تم إرسال التحدي المؤجل!"
+                        : isWaiting
+                          ? "بانتظار خصمك..."
+                          : "تعادل"}
                 </h2>
                 <p className="text-xs text-white/85 font-semibold">
-                  كسبت {result.me.score} XP على الدرس ده
+                  {isDeferredWaiting
+                    ? "أول ما منافس يلعب نفس الأسئلة هتصلك النتيجة بإشعار"
+                    : `كسبت ${result.me.score} XP على الدرس ده`}
                 </p>
               </div>
             </div>
@@ -1227,6 +1323,99 @@ export function DuelsTab({
               >
                 إلغاء
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Phase 2: 60s Fallback Options (Deferred Challenge OR Solo Time-Trial) */}
+        {(queueTimedOut || (lobby && lobby.opponents.length === 0) || lobby?.inQueue) && (
+          <div
+            className={`rounded-3xl border p-4 space-y-3 ${
+              queueTimedOut
+                ? "border-amber-400 bg-amber-50/70 dark:bg-amber-500/10"
+                : "border-border bg-card"
+            }`}
+          >
+            <div>
+              <p className="text-sm font-black">
+                {queueTimedOut
+                  ? "مرّت 60 ثانية بدون منافس — اختر طريقتك الآن!"
+                  : "بدائل فورية بدون انتظار"}
+              </p>
+              <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">
+                العب الآن بتحدي مؤجل لمنافس لاحق، أو جرّب المحاولة الفردية ضد الساعة لفتح المستوى.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                disabled={startingFallback !== null}
+                onClick={() => void handleStartDeferred()}
+                className="h-11 rounded-2xl font-extrabold text-xs gap-1.5 border-[#2563EB]/40 text-[#2563EB] hover:bg-[#EFF6FF]"
+              >
+                {startingFallback === "deferred" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Swords className="h-3.5 w-3.5" />
+                )}
+                تحدي مؤجل (24 ساعة)
+              </Button>
+              <Button
+                variant="outline"
+                disabled={startingFallback !== null}
+                onClick={() => void handleStartSoloTrial()}
+                className="h-11 rounded-2xl font-extrabold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-50"
+              >
+                {startingFallback === "solo" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Clock className="h-3.5 w-3.5" />
+                )}
+                محاولة فردية ضد الساعة
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Phase 2: Open Deferred Challenges from Other Students */}
+        {lobby?.deferredChallenges && lobby.deferredChallenges.length > 0 && (
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black">تحديات مؤجلة جاهزة للرد</h3>
+              <span className="text-xs font-bold text-[#2563EB]">
+                {lobby.deferredChallenges.length} تحدي
+              </span>
+            </div>
+            <div className="space-y-2">
+              {lobby.deferredChallenges.map((dc) => (
+                <div
+                  key={dc.duelId}
+                  className="rounded-3xl border border-[#2563EB]/30 bg-[#EFF6FF]/40 dark:bg-[#2563EB]/10 p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PlayerBadgeAvatar
+                      name={dc.challengerName}
+                      avatarUrl={dc.challengerAvatar}
+                      id={dc.challengerId}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-black truncate">{dc.challengerName}</p>
+                      <p className="text-[11px] font-bold text-muted-foreground">
+                        تحدي مؤجل · {dc.totalQuestions} أسئلة جاهزة
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!dc.canAccept}
+                    onClick={() => void handleJoinDeferred(dc.duelId)}
+                    className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black px-3.5"
+                  >
+                    {dc.canAccept ? "اقبل التحدي" : "حدّك اليوم"}
+                  </Button>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -1570,7 +1759,9 @@ export function DuelsTab({
               <Flame className="h-4 w-4 text-orange-500 shrink-0" />
               <div className="text-right">
                 <p className="text-sm font-black leading-none">{prof.currentStreak} أيام</p>
-                <p className="text-[10px] font-bold text-muted-foreground mt-0.5">ستريك متواصل</p>
+                <p className="text-[10px] font-bold text-muted-foreground mt-0.5">
+                  {prof.streakProtectedToday ? "محفوظة اليوم ✓" : "العب اليوم للحفاظ عليها"}
+                </p>
               </div>
             </div>
             <div className="flex items-center justify-center gap-2 px-2">
