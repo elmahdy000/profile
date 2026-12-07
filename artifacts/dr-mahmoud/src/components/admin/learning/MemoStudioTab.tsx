@@ -72,6 +72,8 @@ interface NormalizedQuestion {
   modelAnswer?: string;
   explanation: string;
   translation: string;
+  unit?: string;
+  lesson?: string;
   enabled: boolean;
   _source?: number;
 }
@@ -120,6 +122,7 @@ interface MemoSettings {
   showSubHeader?: boolean;
   showFooter?: boolean;
   showPageNumbers?: boolean;
+  groupByLesson?: boolean;
   _v2Margins?: boolean;
   _v3Editorial?: boolean;
 }
@@ -191,6 +194,7 @@ const DEFAULT_SETTINGS: MemoSettings = {
   showSubHeader: true,
   showFooter: true,
   showPageNumbers: true,
+  groupByLesson: true,
   _v2Margins: true,
   _v3Editorial: true,
 };
@@ -530,6 +534,8 @@ function normalizeQuestion(raw: any, i: number = 0): NormalizedQuestion {
     answer: String(ans),
     explanation: textValue(raw.explanation ?? raw.reason ?? raw.justification ?? ""),
     translation,
+    unit: textValue(raw.unit ?? raw._unit ?? raw.unit_title ?? raw.question?.unit ?? "").trim() || undefined,
+    lesson: textValue(raw.lesson ?? raw._lesson ?? raw.lesson_title ?? raw.question?.lesson ?? "").trim() || undefined,
     enabled: raw.enabled !== false,
     _source: i,
   };
@@ -969,7 +975,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const densityConfig = getDensityMetrics(settings.density);
 
     const sectionBannerHtml = sectionHeader
-      ? `<div style="margin-top:1.5mm;margin-bottom:${densityConfig.qGap}mm;padding-bottom:1.2mm;border-bottom:1.5px solid ${theme.accentColor};font-size:1em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};">${escapeMemoHtml(sectionHeader)}</div>`
+      ? `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(sectionHeader)}</div>`
       : "";
 
     if (q.type === "TEXT") {
@@ -1081,11 +1087,82 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   }, [questions]);
 
   const arrangedQuestions = useMemo(() => {
+    const shouldGroupByLesson = settings.groupByLesson !== false;
+    const distinctLessonKeys = new Set(
+      activeQuestions
+        .map((q) => {
+          const u = (q.unit || "").trim();
+          const l = (q.lesson || "").trim();
+          return u || l ? `${u}|||${l}` : "";
+        })
+        .filter(Boolean),
+    );
+    const hasMultipleLessons = shouldGroupByLesson && distinctLessonKeys.size > 1;
+
+    if (hasMultipleLessons) {
+      // Group questions cleanly by (Unit -> Lesson) preserving original appearance order
+      const groupOrder: string[] = [];
+      const groups = new Map<string, { unit: string; lesson: string; items: Array<{ q: NormalizedQuestion; rawIndex: number }> }>();
+
+      activeQuestions.forEach((q) => {
+        const origIdx = questions.indexOf(q);
+        const u = (q.unit || "").trim();
+        const l = (q.lesson || "").trim();
+        const key = u || l ? `${u}|||${l}` : "__OTHER__";
+        if (!groups.has(key)) {
+          groupOrder.push(key);
+          groups.set(key, { unit: u, lesson: l, items: [] });
+        }
+        groups.get(key)!.items.push({ q, rawIndex: origIdx });
+      });
+
+      const grouped: Array<{ q: NormalizedQuestion; qNumber: number; rawIndex: number; sectionHeader?: string }> = [];
+      let runningNumber = settings.questionStart;
+      const isRtlDoc = settings.contentDir === "rtl";
+
+      groupOrder.forEach((key) => {
+        const g = groups.get(key)!;
+        const countLabel = isRtlDoc ? `(${g.items.length} سؤال)` : `(${g.items.length} Qs)`;
+        const bannerText =
+          g.unit && g.lesson
+            ? `${g.unit} — ${g.lesson} ${countLabel}`
+            : g.lesson || g.unit || (isRtlDoc ? `أسئلة عامة ${countLabel}` : `General Questions ${countLabel}`);
+
+        if (settings.numberingStyle === "per_type") {
+          const typeOrder: Array<NormalizedQuestion["type"]> = ["MCQ", "TRUE_FALSE", "ESSAY", "DEFINITION", "TEXT"];
+          let firstInLesson = true;
+          typeOrder.forEach((t) => {
+            const subItems = g.items.filter((x) => x.q.type === t);
+            subItems.forEach((item, subIdx) => {
+              grouped.push({
+                q: item.q,
+                qNumber: subIdx + 1,
+                rawIndex: item.rawIndex,
+                sectionHeader: firstInLesson ? bannerText : undefined,
+              });
+              firstInLesson = false;
+            });
+          });
+        } else {
+          g.items.forEach((item, subIdx) => {
+            grouped.push({
+              q: item.q,
+              qNumber: runningNumber++,
+              rawIndex: item.rawIndex,
+              sectionHeader: subIdx === 0 ? bannerText : undefined,
+            });
+          });
+        }
+      });
+
+      return grouped;
+    }
+
     if (settings.numberingStyle !== "per_type") {
       return activeQuestions.map((q, idx) => ({
         q,
         qNumber: settings.questionStart + idx,
-        rawIndex: idx,
+        rawIndex: questions.indexOf(q),
         sectionHeader: undefined as string | undefined,
       }));
     }
@@ -1103,13 +1180,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         grouped.push({
           q: item.q,
           qNumber: subIdx + 1,
-          rawIndex: item.idx,
+          rawIndex: questions.indexOf(item.q),
           sectionHeader: subIdx === 0 ? header : undefined,
         });
       });
     });
     return grouped;
-  }, [activeQuestions, settings.numberingStyle, settings.questionStart, settings.contentDir]);
+  }, [questions, activeQuestions, settings.numberingStyle, settings.questionStart, settings.contentDir, settings.groupByLesson]);
 
   // Quick Answer Summary block HTML for the end of the sheet
   const answerSummaryHtml = useMemo(() => {
@@ -3551,6 +3628,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                     type="checkbox"
                     checked={settings.showFooter !== false}
                     onChange={(e) => setSettings((s) => ({ ...s, showFooter: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span>تقسيم الأسئلة بعناوين الوحدات والدروس:</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.groupByLesson !== false}
+                    onChange={(e) => setSettings((s) => ({ ...s, groupByLesson: e.target.checked }))}
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
