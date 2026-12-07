@@ -1,0 +1,372 @@
+// Publication-grade extras for A4 Memo & Exam Studio:
+// - Curated Arabic & bilingual Google Fonts + print stylesheet
+// - Deterministic Model A / Model B shuffler (questions + MCQ options)
+// - Auto A4 Cover Page, Auto Table of Contents (with real page numbers)
+// - Exam Meta Bar, Bubble Sheet (OMR) paginated generator, Watermark & QR helper
+
+export const MEMO_GOOGLE_FONTS_URL =
+  "https://fonts.googleapis.com/css2?family=Alexandria:wght@400;600;700;800&family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=El+Messiri:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;600;700&family=Tajawal:wght@400;500;700;800&display=swap";
+
+export const PREMIUM_FONT_OPTIONS = [
+  {
+    value: "'IBM Plex Sans Arabic', 'Cairo', 'Tahoma', sans-serif",
+    label: "IBM Plex Arabic — الأفضل للبرمجة والذكاء الاصطناعي ⭐",
+    wordFamily: "Cairo, Tahoma, Arial, sans-serif",
+    category: "تقني وتعليمي",
+  },
+  {
+    value: "'Noto Naskh Arabic', 'Amiri', 'Tahoma', serif",
+    label: "نسخ جوجل — Noto Naskh (الأفضل للطباعة والكتب)",
+    wordFamily: "Simplified Arabic, Traditional Arabic, serif",
+    category: "كتب وطباعة",
+  },
+  {
+    value: "'Cairo', 'Tahoma', sans-serif",
+    label: "كايرو — Cairo (واضح ومتوازن)",
+    wordFamily: "Cairo, Tahoma, Arial, sans-serif",
+    category: "عصري",
+  },
+  {
+    value: "'Alexandria', 'Cairo', sans-serif",
+    label: "الإسكندرية — Alexandria (هندسي فخم)",
+    wordFamily: "Cairo, Segoe UI, Arial, sans-serif",
+    category: "عصري",
+  },
+  {
+    value: "'Tajawal', 'Cairo', sans-serif",
+    label: "تجول — Tajawal (ممتاز للعمودين والكثافة العالية)",
+    wordFamily: "Tahoma, Arial, sans-serif",
+    category: "عصري",
+  },
+  {
+    value: "'Almarai', 'Cairo', sans-serif",
+    label: "المراعي — Almarai (نظيف وسريع للامتحانات)",
+    wordFamily: "Tahoma, Arial, sans-serif",
+    category: "امتحانات",
+  },
+  {
+    value: "'Readex Pro', 'Cairo', sans-serif",
+    label: "ريدكس برو — Readex Pro (مريح للعين في القراءة)",
+    wordFamily: "Segoe UI, Tahoma, Arial, sans-serif",
+    category: "قراءة",
+  },
+  {
+    value: "'Amiri', 'Noto Naskh Arabic', serif",
+    label: "أميري — Amiri (فخم بطابع مطبعة بولاق)",
+    wordFamily: "Traditional Arabic, Simplified Arabic, serif",
+    category: "كتب وطباعة",
+  },
+  {
+    value: "'El Messiri', 'Cairo', sans-serif",
+    label: "المسيري — El Messiri (أنيق ومميز للمذكرات)",
+    wordFamily: "Cairo, Tahoma, Arial, sans-serif",
+    category: "مميز",
+  },
+  {
+    value: "'Tahoma', 'Segoe UI', 'Arial', sans-serif",
+    label: "تاهوما — Tahoma (كلاسيكي ممتاز لبرنامج Word)",
+    wordFamily: "Tahoma, Segoe UI, Arial, sans-serif",
+    category: "كلاسيكي",
+  },
+  {
+    value: "'Sakkal Majalla', 'Noto Naskh Arabic', serif",
+    label: "صقل مجلة — Sakkal Majalla (أنيق للمقالات)",
+    wordFamily: "Sakkal Majalla, Simplified Arabic, serif",
+    category: "كلاسيكي",
+  },
+  {
+    value: "'Times New Roman', 'Simplified Arabic', serif",
+    label: "رسمي كلاسيكي — Times / Simplified Arabic",
+    wordFamily: "Times New Roman, Simplified Arabic, serif",
+    category: "كلاسيكي",
+  },
+] as const;
+
+export function ensureMemoGoogleFontsLoaded() {
+  if (typeof document === "undefined") return;
+  const id = "memo-studio-google-fonts";
+  if (document.getElementById(id)) return;
+  const link = document.createElement("link");
+  link.id = id;
+  link.rel = "stylesheet";
+  link.href = MEMO_GOOGLE_FONTS_URL;
+  document.head.appendChild(link);
+}
+
+// Deterministic seeded PRNG for reproducible Model A / Model B shuffling
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function seededShuffle<T>(arr: T[], seed: number): T[] {
+  const copy = [...arr];
+  const rand = mulberry32(seed);
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+const esc = (s: string) =>
+  String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+export interface CoverPageOptions {
+  title: string;
+  subtitle: string;
+  stageText: string;
+  academicYear: string;
+  contactText: string;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  isRtl: boolean;
+  totalQuestions: number;
+  mcqCount: number;
+  tfCount: number;
+  essayCount: number;
+  unitList: Array<{ unit: string; lessonCount: number; questionCount: number }>;
+  qrDataUrl?: string;
+  qrUrl?: string;
+  modelBadge?: string;
+}
+
+export function buildCoverPageHtml(opts: CoverPageOptions): string {
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  const unitsHtml = opts.unitList
+    .slice(0, 8)
+    .map(
+      (u) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:3mm;padding:2mm 3mm;border-bottom:1px dashed ${opts.borderColor};font-size:9.2pt;">
+        <span style="font-weight:700;color:#0f172a;">◆ ${esc(u.unit)}</span>
+        <span style="font-size:8.2pt;font-weight:700;color:${opts.accentColor};white-space:nowrap;">${u.questionCount} ${opts.isRtl ? "سؤال" : "Qs"}</span>
+      </div>`,
+    )
+    .join("");
+
+  const statsPills = [
+    opts.totalQuestions > 0 ? `${opts.totalQuestions} ${opts.isRtl ? "سؤال إجمالي" : "Total Qs"}` : "",
+    opts.mcqCount > 0 ? `${opts.mcqCount} ${opts.isRtl ? "اختيار من متعدد" : "MCQ"}` : "",
+    opts.tfCount > 0 ? `${opts.tfCount} ${opts.isRtl ? "صح وخطأ" : "True/False"}` : "",
+    opts.essayCount > 0 ? `${opts.essayCount} ${opts.isRtl ? "مقالي" : "Essay"}` : "",
+  ]
+    .filter(Boolean)
+    .map(
+      (txt) =>
+        `<span style="display:inline-block;padding:1.4mm 3.5mm;border-radius:999px;background:#ffffff;border:1px solid ${opts.borderColor};font-size:8.5pt;font-weight:700;color:${opts.accentColor};">${esc(txt)}</span>`,
+    )
+    .join("");
+
+  return `
+    <div style="box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;border:2px solid ${opts.accentColor};border-radius:3mm;padding:9mm;position:relative;direction:${dir};background:#ffffff;">
+      <div style="position:absolute;inset:2.2mm;border:0.6px solid ${opts.borderColor};border-radius:2mm;pointer-events:none;"></div>
+
+      <!-- Top Header Strip -->
+      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid ${opts.accentColor};padding-bottom:3.5mm;position:relative;z-index:1;">
+        <div>
+          <div style="font-size:10.5pt;font-weight:800;color:${opts.accentColor};">${opts.isRtl ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</div>
+          <div style="font-size:8.5pt;font-weight:600;color:#475569;">${opts.isRtl ? "الحاسب الآلي والبرمجة والذكاء الاصطناعي" : "Computer Science, Programming & AI"}</div>
+        </div>
+        <div style="text-align:${opts.isRtl ? "left" : "right"};">
+          ${opts.modelBadge ? `<div style="display:inline-block;padding:1mm 3.5mm;border-radius:1.5mm;background:${opts.accentColor};color:#ffffff;font-size:9pt;font-weight:800;margin-bottom:1mm;">${esc(opts.modelBadge)}</div>` : ""}
+          <div style="font-size:8.5pt;font-weight:700;color:#334155;">${esc(opts.academicYear)}</div>
+        </div>
+      </div>
+
+      <!-- Center Hero -->
+      <div style="text-align:center;padding:8mm 4mm;position:relative;z-index:1;">
+        ${opts.stageText ? `<div style="display:inline-block;padding:1.6mm 5mm;border-radius:999px;background:${opts.softTint};border:1px solid ${opts.borderColor};color:${opts.accentColor};font-size:9.5pt;font-weight:800;margin-bottom:5mm;">${esc(opts.stageText)}</div>` : ""}
+        <div style="font-family:'El Messiri','Cairo',sans-serif;font-size:25pt;font-weight:800;line-height:1.35;color:#0f172a;margin-bottom:3.5mm;">
+          ${esc(opts.title)}
+        </div>
+        ${opts.subtitle ? `<div style="font-size:11.5pt;font-weight:600;color:#475569;line-height:1.5;max-width:140mm;margin:0 auto 6mm;">${esc(opts.subtitle)}</div>` : ""}
+        <div style="width:42mm;height:1.2mm;background:${opts.accentColor};border-radius:999px;margin:0 auto 6mm;"></div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:2.2mm;">${statsPills}</div>
+      </div>
+
+      <!-- Units / Topics Summary Box -->
+      ${
+        unitsHtml
+          ? `<div style="background:${opts.softTint};border:1px solid ${opts.borderColor};border-radius:2.5mm;padding:4mm 5mm;position:relative;z-index:1;">
+               <div style="font-size:9.5pt;font-weight:800;color:${opts.accentColor};margin-bottom:2mm;">${opts.isRtl ? "محتويات المذكرة:" : "Included Curriculum:"}</div>
+               <div>${unitsHtml}</div>
+             </div>`
+          : `<div></div>`
+      }
+
+      <!-- Bottom Brand + QR Code -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:4mm;border-top:1.5px solid ${opts.borderColor};padding-top:4mm;position:relative;z-index:1;">
+        <div>
+          <div style="font-size:9.5pt;font-weight:800;color:#0f172a;">${opts.isRtl ? "إعداد: د. محمود المهدي" : "Prepared by: Dr. Mahmoud Elmahdy"}</div>
+          ${opts.contactText ? `<div style="font-size:8.5pt;font-weight:600;color:#475569;margin-top:0.8mm;">${esc(opts.contactText)}</div>` : ""}
+          ${opts.qrUrl ? `<div style="font-size:8pt;font-weight:700;color:${opts.accentColor};margin-top:0.6mm;direction:ltr;text-align:${opts.isRtl ? "right" : "left"};">${esc(opts.qrUrl)}</div>` : ""}
+        </div>
+        ${
+          opts.qrDataUrl
+            ? `<div style="display:flex;align-items:center;gap:2.5mm;background:#ffffff;border:1px solid ${opts.borderColor};border-radius:2mm;padding:1.8mm 2.5mm;">
+                 <div style="text-align:${opts.isRtl ? "left" : "right"};font-size:7.6pt;font-weight:700;color:#334155;line-height:1.35;">
+                   <div>${opts.isRtl ? "امسح الكود" : "Scan QR"}</div>
+                   <div style="color:${opts.accentColor};">${opts.isRtl ? "للدخول على المنصة" : "Visit Platform"}</div>
+                 </div>
+                 <img src="${opts.qrDataUrl}" alt="QR" style="width:17mm;height:17mm;display:block;" />
+               </div>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
+}
+
+export interface TocEntry {
+  title: string;
+  count: number;
+  pageNumber: number;
+}
+
+export function buildTocPageHtml(opts: {
+  entries: TocEntry[];
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  isRtl: boolean;
+  title: string;
+}): string {
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  const rows = opts.entries
+    .map(
+      (entry, i) => `
+      <div style="display:flex;align-items:baseline;gap:2.5mm;padding:2.4mm 2mm;border-bottom:1px dotted #cbd5e1;font-size:9.6pt;">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:6mm;height:6mm;border-radius:1.2mm;background:${opts.softTint};color:${opts.accentColor};font-size:8.2pt;font-weight:800;flex-shrink:0;">${i + 1}</span>
+        <span style="font-weight:700;color:#0f172a;flex:1;">${esc(entry.title)}</span>
+        <span style="font-size:8.2pt;font-weight:600;color:#64748b;white-space:nowrap;">(${entry.count} ${opts.isRtl ? "سؤال" : "Qs"})</span>
+        <span style="font-weight:800;color:${opts.accentColor};min-width:14mm;text-align:${opts.isRtl ? "left" : "right"};white-space:nowrap;">${opts.isRtl ? "ص" : "p."} ${entry.pageNumber}</span>
+      </div>`,
+    )
+    .join("");
+
+  return `
+    <div style="direction:${dir};width:100%;box-sizing:border-box;">
+      <div style="padding:3mm 4mm;background:${opts.softTint};border-${opts.isRtl ? "right" : "left"}:3.5px solid ${opts.accentColor};border-radius:1.5mm;margin-bottom:4mm;">
+        <div style="font-size:12pt;font-weight:800;color:${opts.accentColor};">${opts.isRtl ? "فهرس المحتويات" : "Table of Contents"}</div>
+        <div style="font-size:8.4pt;font-weight:600;color:#475569;margin-top:0.5mm;">${esc(opts.title)}</div>
+      </div>
+      <div>${rows}</div>
+    </div>
+  `;
+}
+
+export function buildExamMetaBarHtml(opts: {
+  durationText: string;
+  totalScore: number;
+  questionCount: number;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  isRtl: boolean;
+  modelBadge?: string;
+}): string {
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  return `
+    <div style="direction:${dir};display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:2mm;padding:1.8mm 2.5mm;margin-bottom:2.8mm;background:${opts.softTint};border:1px solid ${opts.borderColor};border-radius:1.5mm;font-size:8.2pt;color:#0f172a;box-sizing:border-box;">
+      <div><strong>${opts.isRtl ? "الزمن:" : "Time:"}</strong> ${esc(opts.durationText || (opts.isRtl ? "45 دقيقة" : "45 min"))}</div>
+      <div><strong>${opts.isRtl ? "عدد الأسئلة:" : "Questions:"}</strong> ${opts.questionCount}</div>
+      <div><strong>${opts.isRtl ? "الدرجة الكلية:" : "Total Score:"}</strong> ${opts.totalScore} ${opts.isRtl ? "درجة" : "pts"}</div>
+      <div style="text-align:${opts.isRtl ? "left" : "right"};font-weight:800;color:${opts.accentColor};">${opts.modelBadge ? esc(opts.modelBadge) : opts.isRtl ? "الدرجة: [ &nbsp; / " + opts.totalScore + " ]" : "Score: [ &nbsp; / " + opts.totalScore + " ]"}</div>
+    </div>
+  `;
+}
+
+// Paginated Bubble Sheet (OMR) pages — 60 questions per A4 page (3 columns × 20 rows) so it NEVER overflows footer
+export function buildBubbleSheetPagesHtml(opts: {
+  questionNumbers: Array<{ qNumber: number; isTrueFalse: boolean }>;
+  isRtl: boolean;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  title: string;
+  modelBadge?: string;
+}): string[] {
+  if (opts.questionNumbers.length === 0) return [];
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  const PER_PAGE = 60; // 3 columns × 20 rows fits comfortably in ~200mm
+  const pages: string[] = [];
+
+  for (let start = 0; start < opts.questionNumbers.length; start += PER_PAGE) {
+    const chunk = opts.questionNumbers.slice(start, start + PER_PAGE);
+    const isCont = start > 0;
+
+    const cells = chunk
+      .map((item) => {
+        const letters = item.isTrueFalse
+          ? opts.isRtl
+            ? ["✓", "✗"]
+            : ["T", "F"]
+          : opts.isRtl
+            ? ["أ", "ب", "ج", "د"]
+            : ["A", "B", "C", "D"];
+        const circles = letters
+          .map(
+            (l) =>
+              `<span style="display:inline-flex;align-items:center;justify-content:center;width:5.4mm;height:5.4mm;border-radius:999px;border:1.1px solid #334155;font-size:7.6pt;font-weight:700;color:#334155;line-height:1;">${l}</span>`,
+          )
+          .join("");
+        return `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:1.5mm;padding:1.2mm 2mm;border:1px solid #e2e8f0;border-radius:1mm;background:#ffffff;">
+            <strong style="font-size:8.2pt;color:${opts.accentColor};min-width:6.5mm;font-family:Tahoma,Arial,sans-serif;">${item.qNumber}.</strong>
+            <div style="display:flex;align-items:center;gap:1.6mm;">${circles}</div>
+          </div>`;
+      })
+      .join("");
+
+    const headerBanner = `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:2.5mm 3.5mm;background:${opts.softTint};border:1px solid ${opts.borderColor};border-${opts.isRtl ? "right" : "left"}:3.5px solid ${opts.accentColor};border-radius:1.5mm;margin-bottom:3mm;">
+        <div>
+          <div style="font-size:10.5pt;font-weight:800;color:${opts.accentColor};">${opts.isRtl ? (isCont ? "ورقة إجابة البابل شيت (تابع)" : "ورقة إجابة البابل شيت (Bubble Sheet)") : isCont ? "Answer Bubble Sheet (Continued)" : "Answer Bubble Sheet (OMR)"}</div>
+          <div style="font-size:7.8pt;color:#475569;margin-top:0.5mm;">${opts.isRtl ? "ظلّل الدائرة المقابلة للإجابة الصحيحة بالكامل بقلم رصاص أو جاف أزرق" : "Completely shade the circle matching the correct answer"}</div>
+        </div>
+        ${opts.modelBadge ? `<span style="padding:1mm 3mm;border-radius:1.2mm;background:${opts.accentColor};color:#fff;font-size:8.5pt;font-weight:800;">${esc(opts.modelBadge)}</span>` : ""}
+      </div>
+    `;
+
+    const studentBox = !isCont
+      ? `<div style="display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:2.5mm;padding:2mm 3mm;border:1px solid #cbd5e1;border-radius:1.5mm;margin-bottom:3mm;font-size:8.3pt;font-weight:700;color:#0f172a;">
+           <div>${opts.isRtl ? "الاسم:" : "Name:"} <span style="display:inline-block;width:34mm;border-bottom:1px dotted #64748b;"></span></div>
+           <div>${opts.isRtl ? "الكود / المجموعة:" : "Code:"} <span style="display:inline-block;width:20mm;border-bottom:1px dotted #64748b;"></span></div>
+           <div>${opts.isRtl ? "الدرجة: [ &nbsp; / &nbsp; ]" : "Score: [ &nbsp; / &nbsp; ]"}</div>
+         </div>`
+      : "";
+
+    pages.push(`
+      <div style="direction:${dir};width:100%;box-sizing:border-box;">
+        ${headerBanner}
+        ${studentBox}
+        <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:1.6mm;">${cells}</div>
+      </div>
+    `);
+  }
+
+  return pages;
+}
+
+export function buildWatermarkLayerHtml(text: string, opacity: number): string {
+  const safeOpacity = Math.max(0.02, Math.min(0.18, opacity || 0.05));
+  return `
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;z-index:0;">
+      <div style="transform:rotate(-32deg);font-size:28pt;font-weight:800;color:#0f172a;opacity:${safeOpacity};white-space:nowrap;user-select:none;letter-spacing:0.5mm;">
+        ${esc(text)}
+      </div>
+    </div>
+  `;
+}

@@ -1,4 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import QRCode from "qrcode";
+import {
+  MEMO_GOOGLE_FONTS_URL,
+  PREMIUM_FONT_OPTIONS,
+  ensureMemoGoogleFontsLoaded,
+  seededShuffle,
+  buildCoverPageHtml,
+  buildTocPageHtml,
+  buildExamMetaBarHtml,
+  buildBubbleSheetPagesHtml,
+  buildWatermarkLayerHtml,
+  type TocEntry,
+} from "./memoStudioExtras";
 import {
   Printer,
   Sparkles,
@@ -123,32 +136,24 @@ interface MemoSettings {
   showFooter?: boolean;
   showPageNumbers?: boolean;
   groupByLesson?: boolean;
+  showCoverPage?: boolean;
+  coverStageText?: string;
+  coverAcademicYear?: string;
+  coverContactText?: string;
+  showTableOfContents?: boolean;
+  showExamMetaBar?: boolean;
+  examDurationText?: string;
+  showQuestionPoints?: boolean;
+  pointsPerQuestion?: number;
+  showBubbleSheet?: boolean;
+  examModelVariant?: "none" | "A" | "B";
+  showQrCode?: boolean;
+  qrUrl?: string;
   _v2Margins?: boolean;
   _v3Editorial?: boolean;
 }
 
-const FONT_OPTIONS = [
-  {
-    value: "'Cairo', 'Tahoma', sans-serif",
-    label: "كايرو — Cairo (افتراضي واضح)",
-    wordFamily: "Cairo, Tahoma, Arial, sans-serif",
-  },
-  {
-    value: "'Tahoma', 'Segoe UI', 'Arial', sans-serif",
-    label: "تاهوما — Tahoma (ممتاز للطباعة وWord)",
-    wordFamily: "Tahoma, Segoe UI, Arial, sans-serif",
-  },
-  {
-    value: "'Segoe UI', 'Cairo', 'Arial', sans-serif",
-    label: "عصري متوازن — Segoe UI (عربي ولغات)",
-    wordFamily: "Segoe UI, Tahoma, Arial, sans-serif",
-  },
-  {
-    value: "'Times New Roman', 'Simplified Arabic', serif",
-    label: "كلاسيكي رسمي — Times / Arabic",
-    wordFamily: "Times New Roman, Simplified Arabic, serif",
-  },
-] as const;
+const FONT_OPTIONS = PREMIUM_FONT_OPTIONS;
 
 const DEFAULT_SETTINGS: MemoSettings = {
   templateStyle: "minimal",
@@ -195,6 +200,19 @@ const DEFAULT_SETTINGS: MemoSettings = {
   showFooter: true,
   showPageNumbers: true,
   groupByLesson: true,
+  showCoverPage: false,
+  coverStageText: "الصف الثاني الثانوي — البكالوريا المصرية",
+  coverAcademicYear: "2025 / 2026",
+  coverContactText: "منصة د. محمود المهدي التعليمية",
+  showTableOfContents: false,
+  showExamMetaBar: false,
+  examDurationText: "45 دقيقة",
+  showQuestionPoints: false,
+  pointsPerQuestion: 1,
+  showBubbleSheet: false,
+  examModelVariant: "none",
+  showQrCode: true,
+  qrUrl: "https://drelmahdy.com",
   _v2Margins: true,
   _v3Editorial: true,
 };
@@ -756,6 +774,30 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
   const paperAreaRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+
+  useEffect(() => {
+    ensureMemoGoogleFontsLoaded();
+  }, []);
+
+  useEffect(() => {
+    const targetUrl = (settings.qrUrl || "https://drelmahdy.com").trim();
+    if (!targetUrl || (!settings.showQrCode && !settings.showCoverPage)) {
+      setQrDataUrl("");
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(targetUrl, { width: 180, margin: 1, color: { dark: "#0f172a", light: "#ffffff" } })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.qrUrl, settings.showQrCode, settings.showCoverPage]);
 
   const isArabicText = (text: string) => /[\u0600-\u06FF]/.test(text || "");
 
@@ -1077,6 +1119,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           <div>
             ${settings.showQuestionType ? `<span style="display:inline-block;color:${theme.secondaryAccent};font-size:0.75em;font-weight:700;margin-inline-end:1.5mm;">[${typeLabel}]</span>` : ""}
             <span style="white-space:pre-wrap;font-weight:600;line-height:inherit;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanStatement)}</span>
+            ${settings.showQuestionPoints ? `<span style="display:inline-block;margin-inline-start:1.8mm;padding:0.2mm 1.6mm;border-radius:1mm;background:${theme.softTint};border:0.8px solid ${theme.cardBorderColor};color:${theme.accentColor};font-size:0.74em;font-weight:700;vertical-align:middle;">[${settings.pointsPerQuestion || 1} ${stmtIsArabic ? ((settings.pointsPerQuestion || 1) === 1 ? "درجة" : "درجات") : "pt"}]</span>` : ""}
           </div>
           ${settings.showTranslations && cleanTranslation ? `<div style="white-space:pre-wrap;color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;direction:${transDir};text-align:${transAlign};">${escapeMemoHtml(cleanTranslation)}</div>` : ""}
           ${optionsHtml}
@@ -1088,16 +1131,44 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     </article></div>`;
   };
 
-  // Compile active enabled questions + handle continuous vs per_type numbering & sections
+  // Compile active enabled questions + deterministic Model A/B shuffle when selected
   const activeQuestions = useMemo(() => {
-    return questions.filter((q) => q.enabled);
-  }, [questions]);
+    const enabled = questions
+      .map((q, rawIndex) => ({ q, rawIndex }))
+      .filter((x) => x.q.enabled);
+
+    const variant = settings.examModelVariant || "none";
+    if (variant === "none") return enabled;
+
+    const seed = variant === "A" ? 1013 : 2027;
+    const shuffled = seededShuffle(enabled, seed);
+    return shuffled.map((entry, idx) => {
+      if (entry.q.type === "MCQ" && entry.q.options && entry.q.options.length > 1) {
+        const shuffledOpts = seededShuffle(entry.q.options, seed + idx * 31 + 7);
+        return {
+          rawIndex: entry.rawIndex,
+          q: {
+            ...entry.q,
+            options: shuffledOpts,
+          },
+        };
+      }
+      return entry;
+    });
+  }, [questions, settings.examModelVariant]);
+
+  const modelBadgeText = useMemo(() => {
+    const v = settings.examModelVariant || "none";
+    if (v === "none") return "";
+    const isRtl = settings.contentDir === "rtl";
+    return v === "A" ? (isRtl ? "نموذج (أ)" : "Model A") : (isRtl ? "نموذج (ب)" : "Model B");
+  }, [settings.examModelVariant, settings.contentDir]);
 
   const arrangedQuestions = useMemo(() => {
-    const shouldGroupByLesson = settings.groupByLesson !== false;
+    const shouldGroupByLesson = settings.groupByLesson !== false && (settings.examModelVariant || "none") === "none";
     const distinctLessonKeys = new Set(
       activeQuestions
-        .map((q) => {
+        .map(({ q }) => {
           const u = (q.unit || "").trim();
           const l = (q.lesson || "").trim();
           return u || l ? `${u}|||${l}` : "";
@@ -1111,8 +1182,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       const groupOrder: string[] = [];
       const groups = new Map<string, { unit: string; lesson: string; items: Array<{ q: NormalizedQuestion; rawIndex: number }> }>();
 
-      activeQuestions.forEach((q) => {
-        const origIdx = questions.indexOf(q);
+      activeQuestions.forEach(({ q, rawIndex }) => {
         const u = (q.unit || "").trim();
         const l = (q.lesson || "").trim();
         const key = u || l ? `${u}|||${l}` : "__OTHER__";
@@ -1120,7 +1190,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           groupOrder.push(key);
           groups.set(key, { unit: u, lesson: l, items: [] });
         }
-        groups.get(key)!.items.push({ q, rawIndex: origIdx });
+        groups.get(key)!.items.push({ q, rawIndex });
       });
 
       const grouped: Array<{ q: NormalizedQuestion; qNumber: number; rawIndex: number; sectionHeader?: string }> = [];
@@ -1166,10 +1236,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     }
 
     if (settings.numberingStyle !== "per_type") {
-      return activeQuestions.map((q, idx) => ({
+      return activeQuestions.map(({ q, rawIndex }, idx) => ({
         q,
         qNumber: settings.questionStart + idx,
-        rawIndex: questions.indexOf(q),
+        rawIndex,
         sectionHeader: undefined as string | undefined,
       }));
     }
@@ -1177,9 +1247,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const grouped: Array<{ q: NormalizedQuestion; qNumber: number; rawIndex: number; sectionHeader?: string }> = [];
     let sectionIdx = 0;
     typeOrder.forEach((t) => {
-      const items = activeQuestions
-        .map((q, idx) => ({ q, idx }))
-        .filter((x) => x.q.type === t);
+      const items = activeQuestions.filter((x) => x.q.type === t);
       if (items.length === 0) return;
       const header = getSectionHeading(t, sectionIdx);
       sectionIdx += 1;
@@ -1187,13 +1255,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         grouped.push({
           q: item.q,
           qNumber: subIdx + 1,
-          rawIndex: questions.indexOf(item.q),
+          rawIndex: item.rawIndex,
           sectionHeader: subIdx === 0 ? header : undefined,
         });
       });
     });
     return grouped;
-  }, [questions, activeQuestions, settings.numberingStyle, settings.questionStart, settings.contentDir, settings.groupByLesson]);
+  }, [activeQuestions, settings.numberingStyle, settings.questionStart, settings.contentDir, settings.groupByLesson, settings.examModelVariant]);
 
   // Quick Answer Summary cells for the end of the sheet (paginated across A4 pages cleanly)
   const answerSummaryCells = useMemo(() => {
@@ -1287,17 +1355,54 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     return measureHeight(testHtml, region.width);
   }, [settings.continuationHeader, settings.headerText, region.width, settings.fontSelect, settings.fontSize]);
 
-  // Content-Aware A4 Pagination Engine supporting both 1-Column Formal Exam & 2-Column Compact Workbook
-  type PageCardItem = { html: string; h: number; qNumber: number; rawQuestion?: any; qIndex?: number };
-  type StudioPage = { col1: PageCardItem[]; col2: PageCardItem[]; trailerHtml?: string };
+  // Exam Meta Bar HTML (Duration, Question Count, Total Score, Model Badge)
+  const examMetaBarHtml = useMemo(() => {
+    if (!settings.showExamMetaBar) return "";
+    const theme = getThemeConfig(settings.templateStyle);
+    const max = settings.maxQuestions || 99999;
+    const count = Math.min(arrangedQuestions.length, max);
+    const pts = Math.max(1, settings.pointsPerQuestion || 1);
+    return buildExamMetaBarHtml({
+      durationText: settings.examDurationText || "45 دقيقة",
+      totalScore: count * pts,
+      questionCount: count,
+      accentColor: theme.accentColor,
+      softTint: theme.softTint,
+      borderColor: theme.cardBorderColor,
+      isRtl: settings.contentDir === "rtl",
+      modelBadge: modelBadgeText || undefined,
+    });
+  }, [
+    settings.showExamMetaBar,
+    settings.templateStyle,
+    settings.maxQuestions,
+    settings.pointsPerQuestion,
+    settings.examDurationText,
+    settings.contentDir,
+    arrangedQuestions.length,
+    modelBadgeText,
+  ]);
+
+  // Content-Aware A4 Pagination Engine supporting 1-Col, 2-Col, Cover Page, Auto TOC, Answer Key, and Bubble Sheet
+  type PageCardItem = { html: string; h: number; qNumber: number; rawQuestion?: any; qIndex?: number; sectionHeader?: string };
+  type StudioPage = {
+    pageKind?: "cover" | "toc" | "questions" | "answer-key" | "bubble-sheet";
+    col1: PageCardItem[];
+    col2: PageCardItem[];
+    trailerHtml?: string;
+    rawHtml?: string;
+  };
 
   const pages = useMemo<StudioPage[]>(() => {
     const warns: string[] = [];
     const max = settings.maxQuestions || 99999;
     const isTwoCol = settings.layoutColumns === 2;
     const colWidthMm = isTwoCol ? (region.width - 6) / 2 : region.width;
+    const theme = getThemeConfig(settings.templateStyle);
+    const isRtlDoc = settings.contentDir === "rtl";
 
     const studentH = settings.studentFields ? measureHeight(studentStripHtml, region.width) : 0;
+    const examMetaH = examMetaBarHtml ? measureHeight(examMetaBarHtml, region.width) : 0;
     const safetyBuffer = 8.0;
     const footerReserveMm = settings.showFooter !== false ? 11.5 : 0;
     const effectiveBottom = Math.max(region.bottom, 8) + footerReserveMm;
@@ -1308,6 +1413,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       p1Top -
       (settings.headerEnabled ? p1HeaderMeasuredH + 3.0 : 0) -
       (settings.studentFields ? studentH + 3.2 : 0) -
+      (examMetaBarHtml ? examMetaH + 2.8 : 0) -
       effectiveBottom -
       safetyBuffer;
 
@@ -1363,7 +1469,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         );
       }
 
-      const cardItem: PageCardItem = { html, h, qNumber, rawQuestion: q, qIndex: rawIndex };
+      const cardItem: PageCardItem = { html, h, qNumber, rawQuestion: q, qIndex: rawIndex, sectionHeader };
       if (isTwoCol && activeCol === 2) {
         currentCol2.push(cardItem);
         col2UsedH += h;
@@ -1439,15 +1545,143 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     }
 
     if (currentCol1.length > 0 || currentCol2.length > 0) {
-      all.push({ col1: currentCol1, col2: currentCol2 });
+      all.push({ pageKind: "questions", col1: currentCol1, col2: currentCol2 });
     }
 
+    // Append paginated Bubble Sheet (OMR) pages if enabled
+    if (settings.showBubbleSheet) {
+      const objectiveNums = arrangedQuestions
+        .slice(0, max)
+        .filter((x) => x.q.type === "MCQ" || x.q.type === "TRUE_FALSE")
+        .map((x) => ({ qNumber: x.qNumber, isTrueFalse: x.q.type === "TRUE_FALSE" }));
+      const omrPages = buildBubbleSheetPagesHtml({
+        questionNumbers: objectiveNums,
+        isRtl: isRtlDoc,
+        accentColor: theme.accentColor,
+        softTint: theme.softTint,
+        borderColor: theme.cardBorderColor,
+        title: sanitizeMemoText(settings.headerText),
+        modelBadge: modelBadgeText || undefined,
+      });
+      for (const omrHtml of omrPages) {
+        all.push({ pageKind: "bubble-sheet", col1: [], col2: [], rawHtml: omrHtml });
+      }
+    }
+
+    // Build final pages array with optional Cover Page + Auto Table of Contents (with real page numbers!)
+    const finalPages: StudioPage[] = [];
+    const hasCover = Boolean(settings.showCoverPage);
+    const hasToc = Boolean(settings.showTableOfContents);
+    const contentStartOffset = (hasCover ? 1 : 0) + (hasToc ? 1 : 0);
+
+    if (hasCover) {
+      const sliceQs = arrangedQuestions.slice(0, max);
+      const unitMap = new Map<string, { lessons: Set<string>; count: number }>();
+      let mcqCount = 0;
+      let tfCount = 0;
+      let essayCount = 0;
+      for (const item of sliceQs) {
+        if (item.q.type === "MCQ") mcqCount++;
+        else if (item.q.type === "TRUE_FALSE") tfCount++;
+        else if (item.q.type === "ESSAY") essayCount++;
+        const uName = (item.q.unit || "").trim() || (isRtlDoc ? "تدريبات وبنك أسئلة" : "Practice Question Bank");
+        if (!unitMap.has(uName)) unitMap.set(uName, { lessons: new Set(), count: 0 });
+        const entry = unitMap.get(uName)!;
+        if (item.q.lesson) entry.lessons.add(item.q.lesson);
+        entry.count++;
+      }
+      const coverHtml = buildCoverPageHtml({
+        title: sanitizeMemoText(settings.headerText) || (isRtlDoc ? "مذكرة التدريبات الشاملة" : "Comprehensive Workbook"),
+        subtitle: sanitizeMemoText(settings.subHeaderText),
+        stageText: settings.coverStageText || "الصف الثاني الثانوي — البكالوريا المصرية",
+        academicYear: settings.coverAcademicYear || "2025 / 2026",
+        contactText: settings.coverContactText || "منصة د. محمود المهدي التعليمية",
+        accentColor: theme.accentColor,
+        softTint: theme.softTint,
+        borderColor: theme.cardBorderColor,
+        isRtl: isRtlDoc,
+        totalQuestions: sliceQs.length,
+        mcqCount,
+        tfCount,
+        essayCount,
+        unitList: Array.from(unitMap.entries()).map(([unit, v]) => ({
+          unit,
+          lessonCount: v.lessons.size,
+          questionCount: v.count,
+        })),
+        qrDataUrl: settings.showQrCode !== false ? qrDataUrl : undefined,
+        qrUrl: settings.showQrCode !== false ? settings.qrUrl || "https://drelmahdy.com" : undefined,
+        modelBadge: modelBadgeText || undefined,
+      });
+      finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverHtml });
+    }
+
+    if (hasToc) {
+      const tocEntries: TocEntry[] = [];
+      const pageStartNum = settings.pageStart || 1;
+      all.forEach((p, idx) => {
+        const realPageNo = pageStartNum + contentStartOffset + idx;
+        const pageItems = [...p.col1, ...p.col2];
+        for (const it of pageItems) {
+          if (it.sectionHeader) {
+            const matchCount = it.sectionHeader.match(/\((\d+)/);
+            const cleanTitle = it.sectionHeader.replace(/\s*\(\d+\s*(?:سؤال|Qs)\)\s*$/i, "").trim();
+            tocEntries.push({
+              title: cleanTitle,
+              count: matchCount ? Number(matchCount[1]) : 1,
+              pageNumber: realPageNo,
+            });
+          }
+        }
+      });
+      if (tocEntries.length === 0 && all.length > 0) {
+        tocEntries.push({
+          title: sanitizeMemoText(settings.headerText) || (isRtlDoc ? "الأسئلة والتدريبات" : "Questions"),
+          count: Math.min(arrangedQuestions.length, max),
+          pageNumber: pageStartNum + contentStartOffset,
+        });
+      }
+      if (settings.showAnswerSummary) {
+        const akIdx = all.findIndex((p) => p.col1.length === 0 && p.col2.length === 0 && p.trailerHtml);
+        if (akIdx >= 0) {
+          tocEntries.push({
+            title: isRtlDoc ? "مفتاح الإجابات السريع" : "Quick Answer Key",
+            count: answerSummaryCells.length,
+            pageNumber: pageStartNum + contentStartOffset + akIdx,
+          });
+        }
+      }
+      if (settings.showBubbleSheet) {
+        const omrIdx = all.findIndex((p) => p.pageKind === "bubble-sheet");
+        if (omrIdx >= 0) {
+          tocEntries.push({
+            title: isRtlDoc ? "ورقة إجابة البابل شيت (OMR)" : "Bubble Sheet (OMR)",
+            count: arrangedQuestions.slice(0, max).filter((x) => x.q.type === "MCQ" || x.q.type === "TRUE_FALSE").length,
+            pageNumber: pageStartNum + contentStartOffset + omrIdx,
+          });
+        }
+      }
+      const tocHtml = buildTocPageHtml({
+        entries: tocEntries,
+        accentColor: theme.accentColor,
+        softTint: theme.softTint,
+        borderColor: theme.cardBorderColor,
+        isRtl: isRtlDoc,
+        title: sanitizeMemoText(settings.headerText),
+      });
+      finalPages.push({ pageKind: "toc", col1: [], col2: [], rawHtml: tocHtml });
+    }
+
+    finalPages.push(...all);
     setWarnings(warns);
-    return all;
+    return finalPages;
   }, [
     arrangedQuestions,
     answerSummaryCells,
     buildAnswerSummaryBlock,
+    examMetaBarHtml,
+    modelBadgeText,
+    qrDataUrl,
     settings,
     region,
     p1HeaderMeasuredH,
@@ -1534,10 +1768,29 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             ? "التقييم الشامل والتدريبات"
             : "مذكرة تدريبات وبنك أسئلة";
 
+    const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
+    const watermarkHtml = settings.showWatermark && settings.watermarkText
+      ? buildWatermarkLayerHtml(settings.watermarkText, settings.watermarkOpacity)
+      : "";
+
     let htmlPages = "";
     pages.forEach((pageData, pageIdx) => {
-      const isP1 = pageIdx === 0;
+      if (pageData.pageKind === "cover" && pageData.rawHtml) {
+        htmlPages += `
+          <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:12mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
+            ${pageData.rawHtml}
+          </div>
+        `;
+        return;
+      }
+
+      const isP1 = pageIdx === firstContentPageIdx;
       const topPaddingMm = isP1 ? region.top : region.contTop;
+      const effectiveBadge = modelBadgeText
+        ? `${settings.showAnswers ? "نموذج إجابة المعلم" : badgeText} — ${modelBadgeText}`
+        : settings.showAnswers
+          ? "نموذج إجابة المعلم"
+          : badgeText;
 
       let pHeader = "";
       if (isP1 && settings.headerEnabled) {
@@ -1549,7 +1802,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           <div style="width:100%;margin-bottom:3mm;padding-bottom:2mm;border-bottom:${theme.headerBorder};color:#0f172a;box-sizing:border-box;">
             ${showBrand || showBadge ? `<div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;color:${theme.drSubTextColor};">
               <span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
-              <span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? (settings.showAnswers ? "نموذج إجابة المعلم" : badgeText) : ""}</span>
+              <span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? effectiveBadge : modelBadgeText}</span>
             </div>` : ""}
             ${showTitle || (showSub && cleanSub) ? `<div style="width:100%;padding:0 1mm;text-align:center;">
               ${showTitle ? `<div style="font-size:12.5pt;font-weight:800;line-height:1.35;color:#0f172a;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>` : ""}
@@ -1560,21 +1813,24 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       } else if (!isP1 && settings.continuationHeader === "minimal") {
         pHeader = `
           <div style="width:100%;display:flex;align-items:center;justify-content:space-between;padding-bottom:1.2mm;margin-bottom:2.8mm;border-bottom:1px solid ${theme.cardBorderColor};color:#475569;box-sizing:border-box;">
-            <span style="font-size:7.8pt;font-weight:700;">${cleanTitle}</span>
+            <span style="font-size:7.8pt;font-weight:700;">${cleanTitle}${modelBadgeText ? ` (${escapeMemoHtml(modelBadgeText)})` : ""}</span>
             <span style="font-size:7.5pt;font-weight:600;">د. محمود المهدي</span>
           </div>
         `;
       }
 
       const pStudent = isP1 && settings.studentFields ? studentStripHtml : "";
+      const pExamMeta = isP1 && examMetaBarHtml ? examMetaBarHtml : "";
       const col1Html = pageData.col1.map((item) => item.html).join("");
       const col2Html = pageData.col2.map((item) => item.html).join("");
-      const questionsBody = isTwoCol
-        ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;align-items:start;width:100%;position:relative;">
-             <div style="min-width:0;">${col1Html}</div>
-             <div style="min-width:0;${pageData.col2.length > 0 ? `border-${isRtlDoc ? "right" : "left"}:1px solid #e2e8f0;padding-${isRtlDoc ? "right" : "left"}:3mm;` : ""}">${col2Html}</div>
-           </div>`
-        : col1Html;
+      const questionsBody = pageData.rawHtml
+        ? pageData.rawHtml
+        : isTwoCol
+          ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;align-items:start;width:100%;position:relative;">
+               <div style="min-width:0;">${col1Html}</div>
+               <div style="min-width:0;${pageData.col2.length > 0 ? `border-${isRtlDoc ? "right" : "left"}:1px solid #e2e8f0;padding-${isRtlDoc ? "right" : "left"}:3mm;` : ""}">${col2Html}</div>
+             </div>`
+          : col1Html;
 
       const displayPageNo = (settings.pageStart || 1) + pageIdx;
       const displayTotalPages = (settings.pageStart || 1) + pages.length - 1;
@@ -1584,21 +1840,26 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       const cleanFooter = escapeMemoHtml(sanitizeMemoText(settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي"));
       const footerJustify = settings.numPosition === "center" ? "center" : "space-between";
       const pageNumHtml = settings.showPageNumbers !== false ? `<span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span>` : "";
+      const footerQrHtml = settings.showQrCode && qrDataUrl && !settings.showCoverPage
+        ? `<img src="${qrDataUrl}" alt="QR" style="width:7.5mm;height:7.5mm;display:inline-block;vertical-align:middle;margin-inline-end:1.5mm;border-radius:0.8mm;" />`
+        : "";
+      const footerLeftSpan = `<span style="display:inline-flex;align-items:center;">${footerQrHtml}${cleanFooter}</span>`;
       const footerInner =
         settings.numPosition === "right"
-          ? `${pageNumHtml}<span>${cleanFooter}</span>`
+          ? `${pageNumHtml}${footerLeftSpan}`
           : settings.numPosition === "center"
-            ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0.5mm;"><span>${cleanFooter}</span>${pageNumHtml}</div>`
-            : `<span>${cleanFooter}</span>${pageNumHtml}`;
+            ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0.5mm;">${footerLeftSpan}${pageNumHtml}</div>`
+            : `${footerLeftSpan}${pageNumHtml}`;
 
       const footerBlock = settings.showFooter !== false
-        ? `<div style="flex-shrink:0;margin-top:3mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.5mm;background:#ffffff;">${footerInner}</div>`
+        ? `<div style="flex-shrink:0;margin-top:3mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.5mm;background:#ffffff;position:relative;z-index:1;">${footerInner}</div>`
         : "";
 
       htmlPages += `
         <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;display:flex;flex-direction:column;page-break-after:always;padding:${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
-          <div style="flex-shrink:0;">${pHeader}${pStudent}</div>
-          <div style="flex:1 1 auto;min-height:0;overflow:hidden;width:100%;box-sizing:border-box;">
+          ${watermarkHtml}
+          <div style="flex-shrink:0;position:relative;z-index:1;">${pHeader}${pStudent}${pExamMeta}</div>
+          <div style="flex:1 1 auto;min-height:0;overflow:hidden;width:100%;box-sizing:border-box;position:relative;z-index:1;">
             ${questionsBody}
             ${pageData.trailerHtml || ""}
           </div>
@@ -1613,6 +1874,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       <html dir="${settings.contentDir}">
       <head>
         <title>${cleanTitle}</title>
+        <link rel="stylesheet" href="${MEMO_GOOGLE_FONTS_URL}" />
         <style>
           @page { size: A4 portrait; margin: 0; }
           * { box-sizing: border-box; }
@@ -1625,10 +1887,17 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         ${htmlPages}
         <script>
           window.onload = function() {
-            setTimeout(function() {
-              window.focus();
-              window.print();
-            }, 300);
+            var triggerPrint = function() {
+              setTimeout(function() {
+                window.focus();
+                window.print();
+              }, 250);
+            };
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(triggerPrint, triggerPrint);
+            } else {
+              triggerPrint();
+            }
           };
         </script>
       </body>
@@ -3759,6 +4028,203 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                   />
                 </label>
               </div>
+
+              {/* Publication-Grade Pro Extras: Cover, TOC, Exam Meta, Bubble Sheet, Model A/B, Watermark, QR */}
+              <div className="space-y-2.5 pt-3 border-t border-border">
+                <div className="flex items-center gap-1.5 text-[11px] font-black text-primary">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>إضافات التميّز والطباعة الاحترافية:</span>
+                </div>
+
+                {/* 1. Auto Cover Page */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">صفحة غلاف A4 فخمة تلقائية:</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showCoverPage)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showCoverPage: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                {settings.showCoverPage && (
+                  <div className="pr-3 border-r-2 border-primary/30 space-y-1.5">
+                    <input
+                      type="text"
+                      value={settings.coverStageText || ""}
+                      onChange={(e) => setSettings((s) => ({ ...s, coverStageText: e.target.value }))}
+                      placeholder="الصف / المرحلة (مثال: تانية ثانوي بكالوريا)"
+                      className="w-full h-7 px-2 rounded border border-border bg-background text-[11px]"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={settings.coverAcademicYear || ""}
+                        onChange={(e) => setSettings((s) => ({ ...s, coverAcademicYear: e.target.value }))}
+                        placeholder="العام الدراسي"
+                        className="h-7 px-2 rounded border border-border bg-background text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={settings.coverContactText || ""}
+                        onChange={(e) => setSettings((s) => ({ ...s, coverContactText: e.target.value }))}
+                        placeholder="رقم التواصل / السنتر"
+                        className="h-7 px-2 rounded border border-border bg-background text-[11px]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Auto Table of Contents */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">فهرس تلقائي بأرقام الصفحات الحقيقية:</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showTableOfContents)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showTableOfContents: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+
+                {/* 3. Exam Meta Bar & Points */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">شريط بيانات الامتحان (الزمن والدرجة):</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showExamMetaBar)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showExamMetaBar: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                {settings.showExamMetaBar && (
+                  <div className="pr-3 border-r-2 border-primary/30 space-y-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={settings.examDurationText || ""}
+                        onChange={(e) => setSettings((s) => ({ ...s, examDurationText: e.target.value }))}
+                        placeholder="الزمن (45 دقيقة)"
+                        className="h-7 px-2 rounded border border-border bg-background text-[11px]"
+                      />
+                      <select
+                        value={settings.pointsPerQuestion || 1}
+                        onChange={(e) => setSettings((s) => ({ ...s, pointsPerQuestion: Number(e.target.value) }))}
+                        className="h-7 px-2 rounded border border-border bg-background text-[11px] font-bold"
+                      >
+                        <option value={1}>1 درجة / سؤال</option>
+                        <option value={2}>2 درجة / سؤال</option>
+                        <option value={3}>3 درجات / سؤال</option>
+                        <option value={5}>5 درجات / سؤال</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between text-[11px] text-muted-foreground cursor-pointer">
+                      <span>إظهار شارة الدرجة بجانب كل سؤال:</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.showQuestionPoints)}
+                        onChange={(e) => setSettings((s) => ({ ...s, showQuestionPoints: e.target.checked }))}
+                        className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* 4. Auto Bubble Sheet (OMR) */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">ورقة بابل شيت (Bubble Sheet) في النهاية:</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showBubbleSheet)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showBubbleSheet: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+
+                {/* 5. Model A / Model B Exam Variant */}
+                <div className="space-y-1">
+                  <span className="text-[11px] font-bold text-foreground block">
+                    توليد نماذج امتحان لمنع الغش (خلط الأسئلة والاختيارات):
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: "none", label: "الترتيب العادي" },
+                        { id: "A", label: "نموذج (أ)" },
+                        { id: "B", label: "نموذج (ب)" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, examModelVariant: opt.id }))}
+                        className={`rounded-lg border py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                          (settings.examModelVariant || "none") === opt.id
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 6. Light Watermark */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">علامة مائية خفيفة لحماية المذكرة:</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showWatermark)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showWatermark: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                {settings.showWatermark && (
+                  <div className="pr-3 border-r-2 border-primary/30 space-y-1.5">
+                    <input
+                      type="text"
+                      value={settings.watermarkText}
+                      onChange={(e) => setSettings((s) => ({ ...s, watermarkText: e.target.value }))}
+                      placeholder="نص العلامة المائية..."
+                      className="w-full h-7 px-2 rounded border border-border bg-background text-[11px]"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>الشفافية: {Math.round((settings.watermarkOpacity || 0.05) * 100)}%</span>
+                      <input
+                        type="range"
+                        min={0.02}
+                        max={0.14}
+                        step={0.01}
+                        value={settings.watermarkOpacity || 0.05}
+                        onChange={(e) => setSettings((s) => ({ ...s, watermarkOpacity: Number(e.target.value) }))}
+                        className="w-28 accent-primary"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 7. QR Code */}
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="font-bold">رمز QR للمنصة (في الغلاف أو التذييل):</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.showQrCode !== false}
+                    onChange={(e) => setSettings((s) => ({ ...s, showQrCode: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                {settings.showQrCode !== false && (
+                  <div className="pr-3 border-r-2 border-primary/30">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={settings.qrUrl || "https://drelmahdy.com"}
+                      onChange={(e) => setSettings((s) => ({ ...s, qrUrl: e.target.value }))}
+                      placeholder="https://drelmahdy.com"
+                      className="w-full h-7 px-2 rounded border border-border bg-background text-[11px] font-mono"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -4055,7 +4521,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
               (showAllPages ? pages : [pages[pageIndex] || { col1: [], col2: [] }]).map((pageData, pageOffset) => {
                 const actualPageIdx = showAllPages ? pageOffset : pageIndex;
                 const pageNumber = actualPageIdx + 1;
-                const isP1 = actualPageIdx === 0;
+                const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
+                const isCoverPage = pageData.pageKind === "cover";
+                const isP1 = actualPageIdx === firstContentPageIdx;
                 const isTwoCol = settings.layoutColumns === 2;
                 const theme = getThemeConfig(settings.templateStyle);
                 const badgeText =
@@ -4067,7 +4535,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         ? "التقييم الشامل والتدريبات"
                         : "مذكرة تدريبات وبنك أسئلة";
 
-                const topPaddingMm = isP1 ? region.top : region.contTop;
+                const topPaddingMm = isCoverPage ? 12 : isP1 ? region.top : region.contTop;
 
                 const a4PixelW = Math.round((210 * 96) / 25.4);
                 const a4PixelH = Math.round((297 * 96) / 25.4);
@@ -4105,12 +4573,29 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           fontFamily: settings.fontSelect,
                           fontSize: `${settings.fontSize}pt`,
                           lineHeight: `${settings.lineHeight}`,
-                          padding: `${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm`,
+                          padding: isCoverPage
+                            ? "12mm"
+                            : `${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm`,
                           position: "relative",
                           display: "flex",
                           flexDirection: "column",
                         }}
                       >
+                        {isCoverPage && pageData.rawHtml ? (
+                          <div
+                            style={{ width: "100%", height: "100%" }}
+                            dangerouslySetInnerHTML={{ __html: pageData.rawHtml }}
+                          />
+                        ) : (
+                        <>
+                        {/* Subtle Diagonal Watermark Layer */}
+                        {settings.showWatermark && settings.watermarkText && (
+                          <div
+                            dangerouslySetInnerHTML={{
+                              __html: buildWatermarkLayerHtml(settings.watermarkText, settings.watermarkOpacity),
+                            }}
+                          />
+                        )}
                         {/* Clean Editorial Page 1 Masthead */}
                         {isP1 && settings.headerEnabled && (
                           <div
@@ -4254,13 +4739,19 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
                         {/* Student Strip */}
                         {isP1 && settings.studentFields && (
-                          <div style={{ flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
+                          <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
+                        )}
+
+                        {/* Exam Meta Bar (Duration, Questions, Total Score, Model Badge) */}
+                        {isP1 && examMetaBarHtml && (
+                          <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: examMetaBarHtml }} />
                         )}
 
                         {/* Dedicated flex content zone — physically cannot overlap the footer */}
-                        <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box" }}>
-                        {/* Questions List on this page (1 or 2 columns) with direct hover-to-delete */}
-                        {isTwoCol ? (
+                        <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1 }}>
+                        {pageData.rawHtml ? (
+                          <div dangerouslySetInnerHTML={{ __html: pageData.rawHtml }} />
+                        ) : isTwoCol ? (
                           <div
                             style={{
                               display: "grid",
@@ -4412,21 +4903,30 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                             </div>
                           ) : (
                             <>
-                              <span>
-                                {sanitizeMemoText(
-                                  settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
-                                )}
-                              </span>
-                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>
-                                {settings.showPageNumbers !== false ? pageNumLabel : ""}
-                              </span>
-                            </>
-                          )}
-                        </div>
+                            <span style={{ display: "inline-flex", alignItems: "center" }}>
+                              {settings.showQrCode && qrDataUrl && !settings.showCoverPage && (
+                                <img
+                                  src={qrDataUrl}
+                                  alt="QR"
+                                  style={{ width: "7.5mm", height: "7.5mm", marginInlineEnd: "1.5mm", borderRadius: "0.8mm" }}
+                                />
+                              )}
+                              {sanitizeMemoText(
+                                settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
+                              )}
+                            </span>
+                            <span style={{ color: theme.accentColor, fontWeight: 700 }}>
+                              {settings.showPageNumbers !== false ? pageNumLabel : ""}
+                            </span>
+                          </>
                         )}
                       </div>
+                      )}
+                      </>
+                      )}
                     </div>
                   </div>
+                </div>
                 );
               })
             )}
