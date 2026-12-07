@@ -866,7 +866,7 @@ export function DuelsTab({
                 <XCircle className="h-4 w-4 shrink-0" />
               )}
               {lastFeedback.isCorrect
-                ? `إجابة صحيحة! +${lastFeedback.pointsAwarded} XP`
+                ? `إجابة صحيحة! +${lastFeedback.pointsAwarded} نقطة`
                 : "إجابة غير صحيحة — ستظهر في مراجعة الأخطاء"}
             </span>
             {lastFeedback.isCorrect && (
@@ -1118,12 +1118,12 @@ export function DuelsTab({
                     ? result.unitBlitzEvaluation.tierLabel
                     : isDeferredWaiting
                       ? "أول ما منافس يلعب نفس الأسئلة هتصلك النتيجة بإشعار"
-                      : `كسبت ${result.me.score} XP على الدرس ده`}
+                      : `حصلت على ${result.me.score} نقطة على هذا الدرس`}
                 </p>
               </div>
             </div>
             <span className="rounded-2xl bg-white text-[#1D4ED8] px-3.5 py-1.5 text-sm font-black shadow-sm shrink-0">
-              +{result.me.score} XP
+              +{result.me.score} نقطة
             </span>
           </div>
 
@@ -1727,7 +1727,7 @@ export function DuelsTab({
                       </span>
                     </div>
                     <span className="text-xs font-black text-[#2563EB] tabular-nums shrink-0">
-                      {entry.points.toLocaleString("en-US")} XP
+                      {entry.points.toLocaleString("en-US")} نقطة
                     </span>
                   </div>
                 );
@@ -1747,13 +1747,13 @@ export function DuelsTab({
                       {leaderboard.myRank.rank === 1
                         ? "أنت في المركز الأول حاليًا! 👑"
                         : leaderboard.nextRankNumber
-                          ? `فاضل ${leaderboard.pointsToNextRank} XP تطلع لرقم ${leaderboard.nextRankNumber}`
+                          ? `متبقي ${leaderboard.pointsToNextRank} نقطة لتصل للمركز ${leaderboard.nextRankNumber}`
                           : `من إجمالي ${leaderboard.totalParticipants} طالب`}
                     </p>
                   </div>
                 </div>
                 <span className="text-sm font-black text-[#2563EB] tabular-nums shrink-0">
-                  {leaderboard.myRank.points.toLocaleString("en-US")} XP
+                  {leaderboard.myRank.points.toLocaleString("en-US")} نقطة
                 </span>
               </div>
             )}
@@ -1823,7 +1823,7 @@ export function DuelsTab({
             </div>
 
             <div className="shrink-0 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 px-3 py-1.5 text-xs font-black text-amber-700 dark:text-amber-300 tabular-nums">
-              {prof.totalPoints.toLocaleString("en-US")} XP
+              {prof.totalPoints.toLocaleString("en-US")} نقطة
             </div>
           </div>
 
@@ -1876,10 +1876,10 @@ export function DuelsTab({
             <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-muted-foreground">
               <span className="flex items-center gap-1">
                 <Award className="h-3.5 w-3.5 text-[#2563EB]" />
-                رتبة XP: مستوى {lp.xpLevel}
+                الرتبة التنافسية: المستوى {lp.xpLevel}
               </span>
               <span className="tabular-nums">
-                {lp.xpInCurrentLevel} / {lp.xpForNextLevel} XP
+                {lp.xpInCurrentLevel} / {lp.xpForNextLevel} نقطة
               </span>
             </div>
           </div>
@@ -2007,7 +2007,7 @@ export function DuelsTab({
 
                       {lessonCard.completed ? (
                         <span className="shrink-0 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 text-xs font-black">
-                          ✓ {lessonCard.bestScore} XP
+                          ✓ {lessonCard.bestScore} نقطة
                         </span>
                       ) : lessonCard.unlocked ? (
                         <span className="shrink-0 rounded-xl bg-[#2563EB] text-white px-3.5 py-1.5 text-xs font-black shadow-xs">

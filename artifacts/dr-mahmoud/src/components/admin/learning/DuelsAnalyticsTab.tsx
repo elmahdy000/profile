@@ -306,7 +306,7 @@ export const DuelsAnalyticsTab: React.FC = () => {
                       <span>•</span>
                       <span>إجمالي المبارزات: {lu.totalDuelsPlayed}</span>
                       <span>•</span>
-                      <span>متوسط أعلى XP: {lu.avgBestScore}</span>
+                      <span>متوسط أعلى نقاط: {lu.avgBestScore}</span>
                     </div>
 
                     {lu.unlockedStudents.length > 0 && (
@@ -356,7 +356,7 @@ export const DuelsAnalyticsTab: React.FC = () => {
                         {st.attempts} محاولات بدون فوز
                       </span>
                       <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1">
-                        أعلى نتيجة: {st.bestScore} XP
+                        أعلى نتيجة: {st.bestScore} نقطة
                       </span>
                     </div>
                   </div>
