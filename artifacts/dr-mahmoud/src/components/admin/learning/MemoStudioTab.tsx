@@ -879,11 +879,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     return () => window.removeEventListener("resize", updateScale);
   }, [autoScale]);
 
-  // Offscreen measurement engine
+  // Offscreen measurement engine (includes exact top/bottom margins so pagination never overflows footer)
   const measureHeight = (html: string, widthMm: number): number => {
     if (!measureRef.current) return 30;
     const holder = measureRef.current;
     holder.style.width = `${widthMm}mm`;
+    holder.style.display = "flow-root";
+    holder.style.padding = "0";
+    holder.style.border = "0";
+    holder.style.boxSizing = "border-box";
     holder.style.direction = settings.contentDir;
     holder.style.fontFamily = settings.fontSelect;
     holder.style.fontSize = `${settings.fontSize}pt`;
@@ -891,7 +895,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     holder.innerHTML = html;
     const el = holder.firstElementChild as HTMLElement;
     if (!el) return 30;
-    const px = el.getBoundingClientRect().height;
+    const style = window.getComputedStyle(el);
+    const mt = parseFloat(style.marginTop) || 0;
+    const mb = parseFloat(style.marginBottom) || 0;
+    const px = Math.max(holder.getBoundingClientRect().height, el.getBoundingClientRect().height + mt + mb);
     return px / (96 / 25.4);
   };
 
@@ -1291,8 +1298,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const colWidthMm = isTwoCol ? (region.width - 6) / 2 : region.width;
 
     const studentH = settings.studentFields ? measureHeight(studentStripHtml, region.width) : 0;
-    const safetyBuffer = 5.0;
-    const effectiveBottom = settings.showFooter !== false ? Math.max(region.bottom, 14) : region.bottom;
+    const safetyBuffer = 8.0;
+    const footerReserveMm = settings.showFooter !== false ? 11.5 : 0;
+    const effectiveBottom = Math.max(region.bottom, 8) + footerReserveMm;
 
     const p1Top = region.top;
     const p1AvailableH =
@@ -1322,7 +1330,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     for (let idx = 0; idx < arrangedQuestions.length; idx++) {
       const { q, qNumber, rawIndex, sectionHeader } = arrangedQuestions[idx];
       const html = getCardHtml(q, qNumber, sectionHeader);
-      const h = measureHeight(html, colWidthMm);
+      const h = measureHeight(html, colWidthMm) * 1.02;
 
       if (count >= max) break;
 
@@ -1584,14 +1592,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             : `<span>${cleanFooter}</span>${pageNumHtml}`;
 
       const footerBlock = settings.showFooter !== false
-        ? `<div style="position:absolute;bottom:3.8mm;left:${region.left}mm;right:${region.right}mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.2mm;">${footerInner}</div>`
+        ? `<div style="flex-shrink:0;margin-top:3mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.5mm;background:#ffffff;">${footerInner}</div>`
         : "";
 
       htmlPages += `
-        <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:${topPaddingMm}mm ${region.right}mm ${region.bottom}mm ${region.left}mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
-          ${pHeader}
-          ${pStudent}
-          <div style="width:100%;box-sizing:border-box;">
+        <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;display:flex;flex-direction:column;page-break-after:always;padding:${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
+          <div style="flex-shrink:0;">${pHeader}${pStudent}</div>
+          <div style="flex:1 1 auto;min-height:0;overflow:hidden;width:100%;box-sizing:border-box;">
             ${questionsBody}
             ${pageData.trailerHtml || ""}
           </div>
@@ -4098,8 +4105,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           fontFamily: settings.fontSelect,
                           fontSize: `${settings.fontSize}pt`,
                           lineHeight: `${settings.lineHeight}`,
-                          padding: `${topPaddingMm}mm ${region.right}mm ${region.bottom}mm ${region.left}mm`,
+                          padding: `${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm`,
                           position: "relative",
+                          display: "flex",
+                          flexDirection: "column",
                         }}
                       >
                         {/* Clean Editorial Page 1 Masthead */}
@@ -4245,9 +4254,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
                         {/* Student Strip */}
                         {isP1 && settings.studentFields && (
-                          <div dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
+                          <div style={{ flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
                         )}
 
+                        {/* Dedicated flex content zone — physically cannot overlap the footer */}
+                        <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box" }}>
                         {/* Questions List on this page (1 or 2 columns) with direct hover-to-delete */}
                         {isTwoCol ? (
                           <div
@@ -4358,15 +4369,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         {pageData.trailerHtml && (
                           <div dangerouslySetInnerHTML={{ __html: pageData.trailerHtml }} />
                         )}
+                        </div>
 
-                        {/* Page Footer */}
+                        {/* Page Footer (dedicated flex slot — never overlapped by content) */}
                         {settings.showFooter !== false && (
                         <div
                           style={{
-                            position: "absolute",
-                            bottom: "3.5mm",
-                            left: `${region.left}mm`,
-                            right: `${region.right}mm`,
+                            flexShrink: 0,
+                            marginTop: "3mm",
                             display: "flex",
                             justifyContent: settings.numPosition === "center" ? "center" : "space-between",
                             alignItems: "center",
@@ -4374,7 +4384,8 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                             fontWeight: 600,
                             color: "#64748b",
                             borderTop: "1px solid #e2e8f0",
-                            paddingTop: "1.2mm",
+                            paddingTop: "1.5mm",
+                            backgroundColor: "#ffffff",
                           }}
                         >
                           {settings.numPosition === "right" ? (
