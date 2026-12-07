@@ -1,0 +1,1162 @@
+{
+  "language": "en",
+  "unit_number": 4,
+  "unit_title": "Web and Media Design",
+  "question_type": "mcq",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1(1).pdf",
+  "total_questions": 80,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "4-1",
+      "lesson_title": "Types and Characteristics of Media",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L01-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which medium conveys sound only, is generally one-way, and can be received anywhere?",
+          "options": [
+            "Television",
+            "Radio",
+            "Newspaper",
+            "Website"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Radio"
+        },
+        {
+          "id": "EN-U04-L01-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Which of the following is a constraint of websites?",
+          "options": [
+            "Their information cannot be updated at any time.",
+            "Two-way interaction with users is not possible.",
+            "A website normally requires an Internet connection.",
+            "They can display text only and cannot include multimedia."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A website normally requires an Internet connection."
+        },
+        {
+          "id": "EN-U04-L01-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Which medium is most suitable for sending campaign information directly to specific people?",
+          "options": [
+            "Television",
+            "Website",
+            "Email or direct messaging",
+            "Radio"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Email or direct messaging"
+        },
+        {
+          "id": "EN-U04-L01-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "What is meant by two-way interaction in digital media?",
+          "options": [
+            "One-way interaction: from sender to receiver only, with no response.",
+            "Users can respond and participate through features such as forms and comments.",
+            "It is a printed medium and can be read without an Internet connection.",
+            "Appeals only to hearing and can be received while carrying out other tasks."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Users can respond and participate through features such as forms and comments."
+        },
+        {
+          "id": "EN-U04-L01-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which medium remains as a physical printed product and can be read without an Internet connection?",
+          "options": [
+            "Television",
+            "Social media",
+            "Newspaper",
+            "Website"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Newspaper"
+        },
+        {
+          "id": "EN-U04-L01-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which purpose is most suitable for SNS?",
+          "options": [
+            "Presenting detailed, structured information across many pages and sections.",
+            "Accessing printed information without an Internet connection.",
+            "Spreading information rapidly through sharing and word of mouth.",
+            "Delivering information directly and individually to specific people."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Spreading information rapidly through sharing and word of mouth."
+        },
+        {
+          "id": "EN-U04-L01-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "What distinguishes SNS from traditional media such as television and radio?",
+          "options": [
+            "It is limited to one-way interaction.",
+            "It can spread information rapidly and users can post and share information.",
+            "It is a physical printed medium that does not require electricity.",
+            "It conveys sound only no Images, texts."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "It can spread information rapidly and users can post and share information."
+        },
+        {
+          "id": "EN-U04-L01-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "When selecting a suitable medium to transfer information, which factors should be considered?",
+          "options": [
+            "Purpose, target audience, and available resources.",
+            "Printed media should always be preferred.",
+            "Internet-based media should always be avoided.",
+            "One medium should be used for every audience."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Purpose, target audience, and available resources."
+        },
+        {
+          "id": "EN-U04-L01-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Which medium combines video and sound and is generally one-way interaction to reach a large audience?",
+          "options": [
+            "Newspaper",
+            "Television",
+            "Radio",
+            "Email"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Television"
+        },
+        {
+          "id": "EN-U04-L01-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is a strength of websites?",
+          "options": [
+            "They are always one-way medium and do not allow comments.",
+            "All website functions require an Internet connection without exception.",
+            "Information can be updated at any time and users can interact with the site.",
+            "They cannot display images or video."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Information can be updated at any time and users can interact with the site."
+        },
+        {
+          "id": "EN-U04-L01-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Which medium most appropriately provides a large amount of detailed information structured into pages and sections?",
+          "options": [
+            "Radio",
+            "Printed newspaper",
+            "Website",
+            "Direct text messages"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Website"
+        },
+        {
+          "id": "EN-U04-L01-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Which medium allows users to post and share information rapidly?",
+          "options": [
+            "Newspaper",
+            "Television",
+            "SNS",
+            "Radio"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "SNS"
+        },
+        {
+          "id": "EN-U04-L01-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which medium depends on sound only and can be used while carrying out other tasks, subject to coverage?",
+          "options": [
+            "Television",
+            "Radio",
+            "Website",
+            "Newspaper"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Radio"
+        },
+        {
+          "id": "EN-U04-L01-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Which medium supports direct, individual delivery to specified people?",
+          "options": [
+            "Television",
+            "SNS",
+            "Email or direct messaging",
+            "Daily newspaper"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Email or direct messaging"
+        },
+        {
+          "id": "EN-U04-L01-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is a constraint of websites?",
+          "options": [
+            "Their information can never be updated after publication.",
+            "Users generally need to open the website to access its content unless notifications are available.",
+            "Images and text cannot be combined.",
+            "A website is entirely a printed paper medium."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Users generally need to open the website to access its content unless notifications are available."
+        },
+        {
+          "id": "EN-U04-L01-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Which statement best expresses the main principle for selecting the most appropriate media?",
+          "options": [
+            "One medium is always ideal for every purpose.",
+            "No single medium is best for every purpose; selection should depend on purpose and audience, and media may be combined.",
+            "Television should always be used alone to avoid Internet costs.",
+            "SNS completely replaces websites and all other media."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "No single medium is best for every purpose; selection should depend on purpose and audience, and media may be combined."
+        },
+        {
+          "id": "EN-U04-L01-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Printed medium, that remains physically available, can be read without an Internet connection, and contains text and images.",
+          "options": [
+            "Television",
+            "Newspaper",
+            "Website",
+            "Radio"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Newspaper"
+        },
+        {
+          "id": "EN-U04-L01-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Which medium is most appropriate for widespread through user sharing and word of mouth?",
+          "options": [
+            "Radio",
+            "Printed newspaper",
+            "Social media",
+            "Individual email"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Social media"
+        },
+        {
+          "id": "EN-U04-L01-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Which statement describes a key characteristic of a website?",
+          "options": [
+            "It is mainly one-way interaction, but two-way interaction can be provided through forms and comments.",
+            "It conveys sound only.",
+            "It can never be updated after publication.",
+            "It cannot be accessed through mobile browsers."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "It is mainly one-way interaction, but two-way interaction can be provided through forms and comments."
+        },
+        {
+          "id": "EN-U04-L01-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "What is the main purpose of television or social-media advertising?",
+          "options": [
+            "To provide detailed and structured information across many pages.",
+            "To inform many people at once.",
+            "To send a confidential message to one person.",
+            "To provide long articles that can be read offline."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "To inform many people at once."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "4-2",
+      "lesson_title": "Information Design and User Experience for Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L02-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which option best defines a persona?",
+          "options": [
+            "A final visual design containing colors and decorative details.",
+            "A representation of a user type or persona, based as much as possible on research or data regarding their goals, needs, behavior, and context.",
+            "A tool for measuring server performance and response time.",
+            "A design approach that prioritizes only the convenience of the website creator and developers."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A representation of a user type or persona, based as much as possible on research or data regarding their goals, needs, behavior, and context."
+        },
+        {
+          "id": "EN-U04-L02-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "What does a wireframe represent when planning a website?",
+          "options": [
+            "A final visual design containing all colors and decorative fonts.",
+            "A backend algorithm for organizing databases.",
+            "A rough blueprint of the layout of a web page to determine the placement and priority of information without considering visual design.",
+            "A tool for measuring page-loading speed on smartphones."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A rough blueprint of the layout of a web page to determine the placement and priority of information without considering visual design."
+        },
+        {
+          "id": "EN-U04-L02-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Which term refers to how easily users can navigate the website and achieve their goals?",
+          "options": [
+            "Accessibility",
+            "Usability",
+            "Visual contrast",
+            "Proximity"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Usability"
+        },
+        {
+          "id": "EN-U04-L02-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Which statement best describes accessibility in web design?",
+          "options": [
+            "Designing content and interfaces so that people with disabilities can use and interact with the website.",
+            "Determining the placement and priority of elements with minimal visual detail.",
+            "Grouping related information close together.",
+            "Using the same font and color for headings on every page."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Designing content and interfaces so that people with disabilities can use and interact with the website."
+        },
+        {
+          "id": "EN-U04-L02-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which action is an appropriate application of the Repetition principle in web-page design (CRAP)?",
+          "options": [
+            "Making headings large and changing their color randomly on every page.",
+            "Standardizing the font and color of headings across all pages to match the design of bullet point icons.",
+            "Distracting user’s attention by scattering elements across the screen.",
+            "Hiding primary navigation buttons inside complex submenus."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Standardizing the font and color of headings across all pages to match the design of bullet point icons."
+        },
+        {
+          "id": "EN-U04-L02-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which statement best describes the primary rule of \"Alignment\" when designing an Arabic-language interface?",
+          "options": [
+            "Align the left edges of text and elements precisely.",
+            "Elements should be positioned randomly without a common baseline.",
+            "Elements should follow the language direction and design grid, with main Arabic text consistently right-to-left.",
+            "Complex geometric decoration should be used to fill empty space."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Elements should follow the language direction and design grid, with main Arabic text consistently right-to-left."
+        },
+        {
+          "id": "EN-U04-L02-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Which CRAP design principle involves grouping product photos, names, and prices close together while leaving meaningful space between them?",
+          "options": [
+            "Contrast",
+            "Repetition",
+            "Alignment",
+            "Proximity"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Proximity"
+        },
+        {
+          "id": "EN-U04-L02-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Choose the one that is NOT an appropriate piece of information to include in setting up a persona for the target user:",
+          "options": [
+            "The user's purpose for using the website.",
+            "The performance of the website's server.",
+            "The user's age and occupation.",
+            "The challenges the user faces."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The performance of the website's server."
+        },
+        {
+          "id": "EN-U04-L02-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "What does good web design start with?",
+          "options": [
+            "Understanding the users, their needs, and their usage context, rather than relying on the designer's personal taste.",
+            "the selection of colors and luxurious visual elements, first.",
+            "writing backend code and managing databases.",
+            "increasing hosting server speed."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Understanding the users, their needs, and their usage context, rather than relying on the designer's personal taste."
+        },
+        {
+          "id": "EN-U04-L02-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "What is the correct description of a wireframe?",
+          "options": [
+            "A preliminary layout featuring minimal visual detail to determine the placement and prioritization of elements prior to the final design.",
+            "Final design incorporating graphics and high-resolution images.",
+            "A software file for processing electronic payments.",
+            "Mobile internet browsing speed test tool."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A preliminary layout featuring minimal visual detail to determine the placement and prioritization of elements prior to the final design."
+        },
+        {
+          "id": "EN-U04-L02-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "What is the purpose of applying the principle of contrast in web page design?",
+          "options": [
+            "Make headings clear and highlight important elements immediately.",
+            "Standardizing the font and color of headings across all pages.",
+            "Grouping related elements close together.",
+            "Aligning text along a common baseline"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Make headings clear and highlight important elements immediately."
+        },
+        {
+          "id": "EN-U04-L02-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Which statement best defines user-centered design (UCD)?",
+          "options": [
+            "A design approach based on users, their needs, and their context of use.",
+            "An approach that prioritizes the convenience of website creators and developers.",
+            "An approach that relies entirely on the individual designer’s preferences.",
+            "An approach that skips evaluating and reviewing the website with actual users."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A design approach based on users, their needs, and their context of use."
+        },
+        {
+          "id": "EN-U04-L02-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "What is the main benefit of using a persona in a web project?",
+          "options": [
+            "It helps the team discuss the needs of a user type rather than relying on personal assumptions.",
+            "It increases website traffic through search engines.",
+            "It reduces image and media file sizes.",
+            "It increases page-loading speed on smart devices."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "It helps the team discuss the needs of a user type rather than relying on personal assumptions."
+        },
+        {
+          "id": "EN-U04-L02-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Which of the four principles of design involves aligning elements along a common baseline to give the screen a sense of order?",
+          "options": [
+            "Contrast",
+            "Repetition",
+            "Alignment",
+            "Proximity"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Alignment"
+        },
+        {
+          "id": "EN-U04-L02-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "What does the Repetition principle do in web page design?",
+          "options": [
+            "Repeats selected properties such as color, size, and font to create consistency and support navigation.",
+            "Groups related elements together.",
+            "Highlights important elements through clear visual differences.",
+            "Defines element placement before visual design"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Repeats selected properties such as color, size, and font to create consistency and support navigation."
+        },
+        {
+          "id": "EN-U04-L02-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Why are usability and accessibility studied?",
+          "options": [
+            "To measure technical server performance.",
+            "To improve ease and effectiveness of task completion and enable people with disabilities to use the website effectively.",
+            "To reduce domain and hosting costs.",
+            "to design backend program code."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "To improve ease and effectiveness of task completion and enable people with disabilities to use the website effectively."
+        },
+        {
+          "id": "EN-U04-L02-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Which principle is responsible for grouping related information, such as product photos and prices, close together?",
+          "options": [
+            "Proximity",
+            "Contrast",
+            "Repetition",
+            "Alignment"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Proximity"
+        },
+        {
+          "id": "EN-U04-L02-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "What does user-centered design (UCD) mean?",
+          "options": [
+            "A design approach in which users, their needs, and context guide design decisions.",
+            "An advanced database-programming method.",
+            "An approach based entirely on developer intuition.",
+            "A network-error evaluation tool."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A design approach in which users, their needs, and context guide design decisions."
+        },
+        {
+          "id": "EN-U04-L02-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Why is visual styling delayed until after wireframing?",
+          "options": [
+            "To keep discussion focused on information structure rather than personal visual preferences and help stakeholders agree on it.",
+            "To increase browser graphics speed.",
+            "To reduce server storage.",
+            "To avoid modern programming languages."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "To keep discussion focused on information structure rather than personal visual preferences and help stakeholders agree on it."
+        },
+        {
+          "id": "EN-U04-L02-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Which is correct for Arabic-language alignment?",
+          "options": [
+            "Use a consistent right-to-left direction for main text.",
+            "Always use left-to-right direction.",
+            "Place words randomly.",
+            "Hide text in complex menus."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Use a consistent right-to-left direction for main text."
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "4-3",
+      "lesson_title": "Methods for Evaluating Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L03-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which method is a qualitative evaluation tool used to understand the reasons behind users’ behavior and experience?",
+          "options": [
+            "Usability testing",
+            "Web analytics",
+            "A/B testing",
+            "Conversion rate (CVR)"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Usability testing"
+        },
+        {
+          "id": "EN-U04-L03-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Which evaluation approach measures behavior and outcomes using numerical data and clearly defined metrics?",
+          "options": [
+            "Qualitative evaluation",
+            "Heuristic evaluation",
+            "Quantitative evaluation",
+            "Interview"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Quantitative evaluation"
+        },
+        {
+          "id": "EN-U04-L03-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "In web analytics, what does PV metric represent?",
+          "options": [
+            "The proportion of visits that achieved a target action.",
+            "The number of times a page has been viewed.",
+            "The proportion of visits that ended after viewing only the first page.",
+            "Bounce rate."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The number of times a page has been viewed."
+        },
+        {
+          "id": "EN-U04-L03-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Which indicator measures the proportion of visits that achieved a target action such as purchase and registration?",
+          "options": [
+            "Page views (PV)",
+            "Bounce rate",
+            "Conversion rate",
+            "Heuristic evaluation"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Conversion rate"
+        },
+        {
+          "id": "EN-U04-L03-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "What is meant by the term “Heuristic Evaluation”?",
+          "options": [
+            "Measuring behavior using numerical data.",
+            "A method in which experts check UI (User Interface) by rules of thumb.",
+            "Testing two options to verify which leads to better results.",
+            "The total number of page views."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A method in which experts check UI (User Interface) by rules of thumb."
+        },
+        {
+          "id": "EN-U04-L03-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which of the following is a basic heuristic for user interface design?",
+          "options": [
+            "Bounce Rate",
+            "Page Views (PV)",
+            "Error prevention",
+            "Conversion Rate (CVR)"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Error prevention"
+        },
+        {
+          "id": "EN-U04-L03-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Which of the following metrics represents the percentage of sessions or users who left the site after viewing the first page only?",
+          "options": [
+            "Page views (PV)",
+            "Conversion rate",
+            "Bounce rate",
+            "Heuristic evaluation"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Bounce rate"
+        },
+        {
+          "id": "EN-U04-L03-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "When web analytics show a high PV with a low CVR, this indicates that:",
+          "options": [
+            "All visitors have successfully completed their purchases.",
+            "Many users reach the page but do not complete the intended action.",
+            "The website has received no visits.",
+            "The design is completely successful and requires no qualitative evaluation."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Many users reach the page but do not complete the intended action."
+        },
+        {
+          "id": "EN-U04-L03-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Which method focuses on detailed understanding of the user experience and the reasons for behavior?",
+          "options": [
+            "Qualitative evaluation",
+            "Quantitative evaluation",
+            "Web analytics",
+            "A/B testing"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Qualitative evaluation"
+        },
+        {
+          "id": "EN-U04-L03-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "What does PV measure in web analytics?",
+          "options": [
+            "The percentage of users who leave the website.",
+            "The total number of page views.",
+            "The percentage of completed conversions only.",
+            "The exact number of unique visitors."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The total number of page views."
+        },
+        {
+          "id": "EN-U04-L03-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "What term is used for an expert to check a user interface by thumb rules?",
+          "options": [
+            "Heuristic evaluation",
+            "Usability testing",
+            "Bounce rate",
+            "Quantitative evaluation"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Heuristic evaluation"
+        },
+        {
+          "id": "EN-U04-L03-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following correctly describes usability testing?",
+          "options": [
+            "Measuring users’ behavior using numerical data.",
+            "Observing users performing actual tasks to identify areas that are difficult to use.",
+            "Comparing two options to determine which performs better.",
+            "Analyzing web data automatically."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Observing users performing actual tasks to identify areas that are difficult to use."
+        },
+        {
+          "id": "EN-U04-L03-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which technique begins by observing users carrying out real tasks and may include interviews?",
+          "options": [
+            "A/B testing",
+            "Usability testing",
+            "Heuristic evaluation",
+            "Web analytics"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Usability testing"
+        },
+        {
+          "id": "EN-U04-L03-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Which technique compares two options to verify which leads to better results?",
+          "options": [
+            "Web analytics",
+            "Heuristic evaluation",
+            "A/B testing",
+            "Usability testing"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A/B testing"
+        },
+        {
+          "id": "EN-U04-L03-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "What does PV measure?",
+          "options": [
+            "Total number of views",
+            "Conversion rate",
+            "Bounce rate",
+            "Guidelines for Experts"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Total number of views"
+        },
+        {
+          "id": "EN-U04-L03-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Which indicator expresses the proportion of visits that ended after viewing only the first page?",
+          "options": [
+            "Conversion rate (CVR)",
+            "Page views (PV)",
+            "Bounce rate",
+            "Heuristic evaluation"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Bounce rate"
+        },
+        {
+          "id": "EN-U04-L03-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following tools is used to gather direct feedback from users to understand their needs and frustrations?",
+          "options": [
+            "Interviews",
+            "Web analytics",
+            "A/B testing",
+            "Bounce rate"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Interviews"
+        },
+        {
+          "id": "EN-U04-L03-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Which approach measures users’ behavior and outcomes using numerical data and clearly defined metrics?",
+          "options": [
+            "Qualitative evaluation",
+            "Quantitative evaluation",
+            "Heuristic evaluation",
+            "Usability testing"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Quantitative evaluation"
+        },
+        {
+          "id": "EN-U04-L03-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "What platforms or tools collect, measure, and analyze website usage data to understand accessibility and user engagement?",
+          "options": [
+            "Web analytics",
+            "Usability testing",
+            "Interviews",
+            "Heuristic evaluation"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Web analytics"
+        },
+        {
+          "id": "EN-U04-L03-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following heuristics aims to reduce the likelihood of users making errors?",
+          "options": [
+            "Consistency",
+            "Visibility of system status",
+            "Error prevention",
+            "Conversion rate"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Error prevention"
+        }
+      ]
+    },
+    {
+      "lesson_number": 4,
+      "lesson_code": "4-4",
+      "lesson_title": "The Iterative Improvement Process for Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L04-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which term describes a method that drives improvement by repeatedly applying Plan, Do, Check, and Act?",
+          "options": [
+            "Design thinking",
+            "PDCA cycle",
+            "A/B testing",
+            "Continuous improvement"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "PDCA cycle"
+        },
+        {
+          "id": "EN-U04-L04-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "During the Plan stage of PDCA, what should the team do?",
+          "options": [
+            "Implement changes immediately.",
+            "Measure results and compare them with the baseline.",
+            "Set a clear goal and plan an appropriate change.",
+            "Adopt what worked and revise the plan."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Set a clear goal and plan an appropriate change."
+        },
+        {
+          "id": "EN-U04-L04-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "What does the \"Act\" step in the PDCA cycle mean if the change achieves the desired goal??",
+          "options": [
+            "Completely changing the plan and cancelling the site",
+            "Approving or expanding the change",
+            "Restarting the Empathize phase",
+            "Measuring the bounce rate only, without making adjustments"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Approving or expanding the change"
+        },
+        {
+          "id": "EN-U04-L04-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Which statement best describes continuous improvement?",
+          "options": [
+            "Build the website perfectly once and never modify it.",
+            "Change multiple elements at the same time.",
+            "Improve gradually through repeated cycles.",
+            "Rely only on developer's perspective and not on users."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Improve gradually through repeated cycles."
+        },
+        {
+          "id": "EN-U04-L04-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which design-thinking stage involves understanding users’ experiences and needs through observation, questions, and appropriate research?",
+          "options": [
+            "Define",
+            "Ideate",
+            "Empathize",
+            "Test"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Empathize"
+        },
+        {
+          "id": "EN-U04-L04-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which stage involves quickly creating a prototype based on ideas?",
+          "options": [
+            "Prototype",
+            "Test",
+            "Define",
+            "Empathize"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Prototype"
+        },
+        {
+          "id": "EN-U04-L04-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Which definition best describes A/B testing?",
+          "options": [
+            "Prepare two versions and compare them using a predefined metric and distribute users or visits between them as randomly as possible.",
+            "A method for creating a wireframe.",
+            "A computing approach based on quantum mechanics.",
+            "A method for analyzing only numerical website data."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Prepare two versions and compare them using a predefined metric and distribute users or visits between them as randomly as possible."
+        },
+        {
+          "id": "EN-U04-L04-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "In an A/B test intended to isolate the effect of changing one element, such as the color of a purchase button, what should be done?",
+          "options": [
+            "Change multiple elements at the same time.",
+            "Make the difference between the two versions clear and limited to that element.",
+            "Rely on intuition without collecting enough data.",
+            "Avoid numerical metrics."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Make the difference between the two versions clear and limited to that element."
+        },
+        {
+          "id": "EN-U04-L04-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "What is the term for the improvement method that repeats the four steps Plan → Do → Check → Act?",
+          "options": [
+            "Design thinking",
+            "PDCA cycle",
+            "A/B testing",
+            "Prototype"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "PDCA cycle"
+        },
+        {
+          "id": "EN-U04-L04-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "What is the term for the way of thinking for discovering problems and generating solutions from the perspective of the user?",
+          "options": [
+            "PDCA cycle",
+            "A/B testing",
+            "Design thinking",
+            "Continuous improvement"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Design thinking"
+        },
+        {
+          "id": "EN-U04-L04-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "What is the term for the method in which two versions are prepared and compared with data to see which is more effective?",
+          "options": [
+            "PDCA cycle",
+            "Design thinking",
+            "A/B testing",
+            "Empathize"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A/B testing"
+        },
+        {
+          "id": "EN-U04-L04-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Which description best matches the Test stage of design thinking?",
+          "options": [
+            "Understand users through observation and questions.",
+            "Define the problem precisely.",
+            "Generate many possible ideas.",
+            "Allow users to try the prototype and collect their feedback."
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Allow users to try the prototype and collect their feedback."
+        },
+        {
+          "id": "EN-U04-L04-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which action corresponds to Check in the PDCA cycle?",
+          "options": [
+            "Set the goal of reducing the bounce rate by 10%.",
+            "Change the design of the homepage.",
+            "Measure the bounce rate after the change and compare it with the baseline.",
+            "Adopt or extend the change."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Measure the bounce rate after the change and compare it with the baseline."
+        },
+        {
+          "id": "EN-U04-L04-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Which is NOT appropriate when conducting an A/B test intended to isolate the effect of one element?",
+          "options": [
+            "Prepare two versions and compare those two using real data.",
+            "Change multiple elements at the same time.",
+            "Make decisions only after collecting a sufficient amount of data.",
+            "Show each version to actual users."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Change multiple elements at the same time."
+        },
+        {
+          "id": "EN-U04-L04-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Which statement best describes the concept of the website improvement process?",
+          "options": [
+            "If a perfect website is built initially, no improvement is needed.",
+            "It is enough to improve only the visual design.",
+            "It is important to gradually improve by repeating evaluation and improvement.",
+            "All improvements should be done with A/B testing alone."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "It is important to gradually improve by repeating evaluation and improvement."
+        },
+        {
+          "id": "EN-U04-L04-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Which statement best describes design thinking?",
+          "options": [
+            "A method that uses numerical data to analyze website usage.",
+            "A way of thinking that leads to discovering problems and generating solutions from the perspective of the user.",
+            "A method in which experts identify UI problems based on rules of thumb.",
+            "A method for creating JavaScript code diagrams."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A way of thinking that leads to discovering problems and generating solutions from the perspective of the user."
+        },
+        {
+          "id": "EN-U04-L04-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "A flexible method for understanding a problem from the user’s perspective, testing solutions, and then improving them through five steps is called:",
+          "options": [
+            "PDCA cycle",
+            "Design thinking",
+            "A/B testing",
+            "Continuous improvement"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Design thinking"
+        },
+        {
+          "id": "EN-U04-L04-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "A quick, testable prototype created based on ideas generated during the design thinking process is called:",
+          "options": [
+            "Prototype",
+            "Classical bit",
+            "Edge computing",
+            "Check cycle"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Prototype"
+        },
+        {
+          "id": "EN-U04-L04-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "A method that compares two versions, A and B, using a predefined measure to determine which option performs better is called:",
+          "options": [
+            "PDCA cycle",
+            "Design thinking",
+            "A/B testing",
+            "Baseline"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A/B testing"
+        },
+        {
+          "id": "EN-U04-L04-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "The cycle that consists of (Plan, Do, Check, Act) and is widely used in business improvement and quality management is:",
+          "options": [
+            "PDCA cycle",
+            "A/B testing",
+            "Design thinking",
+            "Empathy model"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "PDCA cycle"
+        }
+      ]
+    }
+  ]
+}

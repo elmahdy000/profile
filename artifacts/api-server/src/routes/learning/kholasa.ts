@@ -46,6 +46,14 @@ import {
   parseOptionalDurationMinutes,
   resolveQuizAvailability,
 } from "./shared";
+import {
+  formatAssessmentCategoryLabel,
+  getAllOfficialAssessments,
+  getAssessmentMeta,
+  getOfficialLessonAssessments,
+  normalizeAssessmentPrompt,
+  normalizeSearchText,
+} from "../../lib/official-assessments";
 
 const router: IRouter = Router();
 
@@ -392,6 +400,591 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
         translation: r.translation || r.question?.translation || null,
         question: sanitizeQuestionForStudent(r.question),
       })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── 2.6. Student: Search Any Question Across Accessible Bank & Get Instant Answer ──
+router.get("/learning/kholasa/questions/search", requireStudent, async (req, res, next) => {
+  try {
+    const student = assertActivePaidStudent(res);
+    if (!student) return;
+
+    const rawQuery = String(req.query.q || "").trim().slice(0, 140);
+    const typeParam = String(req.query.type || "all").trim(); // all | mcq | true_false | essay
+    const unitFilter = String(req.query.unit || "").trim();
+    const limit = Math.min(60, Math.max(5, Number(req.query.limit) || 30));
+
+    const normQuery = normalizeSearchText(rawQuery);
+    const tokens = normQuery ? normQuery.split(" ").filter((t) => t.length >= 1) : [];
+
+    // Collect distinct accessible units for filter dropdown
+    const [qbRows, essayRows] = await Promise.all([
+      db
+        .select({
+          id: questionBankTable.id,
+          courseId: questionBankTable.courseId,
+          category: questionBankTable.category,
+          stage: questionBankTable.stage,
+          stages: questionBankTable.stages,
+          unit: questionBankTable.unit,
+          lesson: questionBankTable.lesson,
+          difficulty: questionBankTable.difficulty,
+          tags: questionBankTable.tags,
+          concept: questionBankTable.concept,
+          translation: questionBankTable.translation,
+          question: questionBankTable.question,
+        })
+        .from(questionBankTable),
+      db
+        .select({
+          id: essayQuestionBankTable.id,
+          courseId: essayQuestionBankTable.courseId,
+          category: essayQuestionBankTable.category,
+          stage: essayQuestionBankTable.stage,
+          stages: essayQuestionBankTable.stages,
+          unit: essayQuestionBankTable.unit,
+          lesson: essayQuestionBankTable.lesson,
+          difficulty: essayQuestionBankTable.difficulty,
+          tags: essayQuestionBankTable.tags,
+          prompt: essayQuestionBankTable.prompt,
+          modelAnswer: essayQuestionBankTable.modelAnswer,
+          explanation: essayQuestionBankTable.explanation,
+          translation: essayQuestionBankTable.translation,
+          imageUrl: essayQuestionBankTable.imageUrl,
+        })
+        .from(essayQuestionBankTable),
+    ]);
+
+    const accessibleUnits = new Set<string>();
+    const accessibleQb = qbRows.filter((row) => {
+      const ok = canStudentAccessContent(student, row.category, row.stage, row.stages, row.courseId);
+      if (ok && row.unit) accessibleUnits.add(row.unit);
+      return ok && typeParam !== "essay";
+    });
+    const accessibleEssay = essayRows.filter((row) => {
+      const ok = canStudentAccessContent(student, row.category, row.stage, row.stages, row.courseId);
+      if (ok && row.unit) accessibleUnits.add(row.unit);
+      return ok && typeParam !== "mcq" && typeParam !== "true_false";
+    });
+
+    const sortedUnits = Array.from(accessibleUnits).sort(
+      (a, b) => parseUnitSortOrder(a) - parseUnitSortOrder(b) || a.localeCompare(b, "ar"),
+    );
+
+    if (normQuery.length < 2) {
+      res.json({
+        query: rawQuery,
+        totalMatched: 0,
+        units: sortedUnits,
+        items: [],
+      });
+      return;
+    }
+
+    const scoreMatch = (promptStr: string, secondaryStr: string): number => {
+      const normPrompt = normalizeSearchText(promptStr);
+      const normSecondary = normalizeSearchText(secondaryStr);
+      const combined = `${normPrompt} ${normSecondary}`;
+
+      if (normPrompt.includes(normQuery)) return 100;
+      if (tokens.length > 0 && tokens.every((t) => normPrompt.includes(t))) return 70;
+      if (combined.includes(normQuery)) return 55;
+      if (tokens.length > 0 && tokens.every((t) => combined.includes(t))) return 40;
+      if (tokens.length >= 2) {
+        const matchedCount = tokens.filter((t) => normPrompt.includes(t)).length;
+        if (matchedCount / tokens.length >= 0.7) return 25;
+      }
+      return 0;
+    };
+
+    type SearchResultItem = {
+      id: string;
+      sourceType: "mcq" | "true_false" | "essay";
+      unit: string;
+      lesson: string;
+      difficulty: string;
+      prompt: string;
+      translation: string | null;
+      options: string[];
+      correctIndex: number | null;
+      correctAnswer: string | null;
+      modelAnswer: string | null;
+      explanation: string | null;
+      imageUrl: string | null;
+      assessmentBadge: string | null;
+      _score: number;
+    };
+
+    const results: SearchResultItem[] = [];
+    const seenPrompts = new Set<string>();
+
+    for (const row of accessibleQb) {
+      if (unitFilter && (row.unit || "") !== unitFilter) continue;
+      const qObj = row.question;
+      if (!qObj?.prompt) continue;
+      const qType: "mcq" | "true_false" =
+        qObj.questionType === "true_false" ? "true_false" : "mcq";
+      if (typeParam === "mcq" && qType !== "mcq") continue;
+      if (typeParam === "true_false" && qType !== "true_false") continue;
+
+      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+      const correctIdx = resolveCorrectOptionIndex(qObj);
+      const correctAns =
+        (correctIdx >= 0 && options[correctIdx]) ||
+        (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : "") ||
+        null;
+      const secondary = [
+        ...options,
+        row.translation || qObj.translation || "",
+        row.concept || qObj.concept || "",
+        qObj.explanation || "",
+        row.lesson || "",
+        row.unit || "",
+      ].join(" ");
+
+      const score = scoreMatch(qObj.prompt, secondary);
+      if (score <= 0) continue;
+
+      const pKey = `${qType}:${normalizeAssessmentPrompt(qObj.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      seenPrompts.add(pKey);
+
+      const assessMeta = getAssessmentMeta(qObj.prompt, row.tags);
+      results.push({
+        id: `qb-${row.id}`,
+        sourceType: qType,
+        unit: row.unit || "",
+        lesson: row.lesson || "",
+        difficulty: row.difficulty || "medium",
+        prompt: qObj.prompt,
+        translation: row.translation || qObj.translation || null,
+        options,
+        correctIndex: correctIdx >= 0 ? correctIdx : null,
+        correctAnswer: correctAns,
+        modelAnswer: null,
+        explanation: qObj.explanation || null,
+        imageUrl: qObj.imageUrl || null,
+        assessmentBadge: assessMeta?.label || null,
+        _score: score,
+      });
+    }
+
+    for (const row of accessibleEssay) {
+      if (unitFilter && (row.unit || "") !== unitFilter) continue;
+      if (!row.prompt) continue;
+      const secondary = [
+        row.modelAnswer || "",
+        row.explanation || "",
+        row.translation || "",
+        row.lesson || "",
+        row.unit || "",
+      ].join(" ");
+
+      const score = scoreMatch(row.prompt, secondary);
+      if (score <= 0) continue;
+
+      const pKey = `essay:${normalizeAssessmentPrompt(row.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      seenPrompts.add(pKey);
+
+      const assessMeta = getAssessmentMeta(row.prompt, row.tags);
+      results.push({
+        id: `es-${row.id}`,
+        sourceType: "essay",
+        unit: row.unit || "",
+        lesson: row.lesson || "",
+        difficulty: row.difficulty || "medium",
+        prompt: row.prompt,
+        translation: row.translation || null,
+        options: [],
+        correctIndex: null,
+        correctAnswer: null,
+        modelAnswer: row.modelAnswer || null,
+        explanation: row.explanation || null,
+        imageUrl: row.imageUrl || null,
+        assessmentBadge: assessMeta?.label || null,
+        _score: score,
+      });
+    }
+
+    // Also include official Unit 3–4 assessment items matching student's track (deduplicated)
+    const isLangStudent = Boolean(
+      (student.languageTrack && /lang|لغات/i.test(student.languageTrack)) ||
+        (student.academicTrack && /lang|لغات/i.test(student.academicTrack)) ||
+        (student.schoolType && /lang|لغات/i.test(student.schoolType)) ||
+        (student.grade && /lang|لغات/i.test(student.grade)),
+    );
+    const officialBank = getAllOfficialAssessments(isLangStudent ? "en" : "ar");
+
+    if (typeParam === "all" || typeParam === "mcq") {
+      for (const item of officialBank.mcq) {
+        if (unitFilter && !unitFilter.includes(item.unitTitle) && parseUnitSortOrder(unitFilter) !== item.unitNumber) {
+          continue;
+        }
+        const pKey = `mcq:${normalizeAssessmentPrompt(item.prompt)}`;
+        if (seenPrompts.has(pKey)) continue;
+        const secondary = [...item.options, item.correctAnswer, item.lessonTitle, item.unitTitle].join(" ");
+        const score = scoreMatch(item.prompt, secondary);
+        if (score <= 0) continue;
+        seenPrompts.add(pKey);
+        results.push({
+          id: `off-mcq-${item.id}`,
+          sourceType: "mcq",
+          unit: isLangStudent ? `Unit ${item.unitNumber}: ${item.unitTitle}` : `الوحدة ${item.unitNumber}: ${item.unitTitle}`,
+          lesson: item.lessonTitle,
+          difficulty: "medium",
+          prompt: item.prompt,
+          translation: null,
+          options: item.options,
+          correctIndex: item.correctIndex,
+          correctAnswer: item.correctAnswer,
+          modelAnswer: null,
+          explanation: item.explanation || null,
+          imageUrl: null,
+          assessmentBadge: formatAssessmentCategoryLabel(item.category, !isLangStudent),
+          _score: score + 5,
+        });
+      }
+    }
+
+    if (typeParam === "all" || typeParam === "essay") {
+      for (const item of officialBank.essay) {
+        if (unitFilter && !unitFilter.includes(item.unitTitle) && parseUnitSortOrder(unitFilter) !== item.unitNumber) {
+          continue;
+        }
+        const pKey = `essay:${normalizeAssessmentPrompt(item.prompt)}`;
+        if (seenPrompts.has(pKey)) continue;
+        const secondary = [item.modelAnswer, item.lessonTitle, item.unitTitle].join(" ");
+        const score = scoreMatch(item.prompt, secondary);
+        if (score <= 0) continue;
+        seenPrompts.add(pKey);
+        results.push({
+          id: `off-es-${item.id}`,
+          sourceType: "essay",
+          unit: isLangStudent ? `Unit ${item.unitNumber}: ${item.unitTitle}` : `الوحدة ${item.unitNumber}: ${item.unitTitle}`,
+          lesson: item.lessonTitle,
+          difficulty: "medium",
+          prompt: item.prompt,
+          translation: null,
+          options: [],
+          correctIndex: null,
+          correctAnswer: null,
+          modelAnswer: item.modelAnswer,
+          explanation: item.explanation || null,
+          imageUrl: null,
+          assessmentBadge: formatAssessmentCategoryLabel(item.category, !isLangStudent),
+          _score: score + 5,
+        });
+      }
+    }
+
+    results.sort((a, b) => b._score - a._score);
+    const totalMatched = results.length;
+    const sliced = results.slice(0, limit).map(({ _score: _unused, ...rest }) => rest);
+
+    res.json({
+      query: rawQuery,
+      totalMatched,
+      units: sortedUnits,
+      items: sliced,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── 2.7. Student: Get Lesson Official Assessments (تقييمات الدرس) ────────────
+router.get("/learning/kholasa/materials/:id/assessments", requireStudent, async (req, res, next) => {
+  try {
+    const student = assertActivePaidStudent(res);
+    if (!student) return;
+
+    const materialId = Number(req.params.id);
+    if (!Number.isInteger(materialId) || materialId <= 0) {
+      res.status(400).json({ error: "معرف الدرس غير صالح" });
+      return;
+    }
+
+    const [material] = await db
+      .select()
+      .from(lessonKholasaMaterialsTable)
+      .where(
+        and(
+          eq(lessonKholasaMaterialsTable.id, materialId),
+          eq(lessonKholasaMaterialsTable.isPublished, true),
+        ),
+      )
+      .limit(1);
+
+    if (!material) {
+      res.status(404).json({ error: "الدرس غير موجود" });
+      return;
+    }
+
+    if (!canStudentAccessContent(student, "عام", material.stage, material.stages, material.courseId)) {
+      res.status(403).json({ error: "هذا الدرس غير متاح لمرحلتك الدراسية" });
+      return;
+    }
+
+    const isLangMaterial = /lang|لغات/i.test(material.stage || "") || /^lesson\s+/i.test(material.lesson || "");
+    const lang: "ar" | "en" = isLangMaterial ? "en" : "ar";
+    const unitNum = parseUnitSortOrder(material.unit);
+    const lessonNum = parseLessonSortOrder(material.lesson);
+
+    const lessonMatchQb = material.videoId
+      ? or(eq(questionBankTable.lesson, material.lesson), eq(questionBankTable.lessonId, material.videoId))
+      : eq(questionBankTable.lesson, material.lesson);
+
+    const [qbRows, essayRows, publishedQuizzes] = await Promise.all([
+      db
+        .select({
+          id: questionBankTable.id,
+          difficulty: questionBankTable.difficulty,
+          tags: questionBankTable.tags,
+          concept: questionBankTable.concept,
+          translation: questionBankTable.translation,
+          question: questionBankTable.question,
+        })
+        .from(questionBankTable)
+        .where(
+          and(
+            eq(questionBankTable.stage, material.stage),
+            eq(questionBankTable.unit, material.unit),
+            lessonMatchQb,
+          ),
+        )
+        .orderBy(questionBankTable.id),
+      db
+        .select({
+          id: essayQuestionBankTable.id,
+          difficulty: essayQuestionBankTable.difficulty,
+          points: essayQuestionBankTable.points,
+          tags: essayQuestionBankTable.tags,
+          prompt: essayQuestionBankTable.prompt,
+          modelAnswer: essayQuestionBankTable.modelAnswer,
+          explanation: essayQuestionBankTable.explanation,
+          translation: essayQuestionBankTable.translation,
+          imageUrl: essayQuestionBankTable.imageUrl,
+        })
+        .from(essayQuestionBankTable)
+        .where(
+          and(
+            eq(essayQuestionBankTable.stage, material.stage),
+            eq(essayQuestionBankTable.unit, material.unit),
+            eq(essayQuestionBankTable.lesson, material.lesson),
+          ),
+        )
+        .orderBy(essayQuestionBankTable.id),
+      db
+        .select({
+          id: quizzesTable.id,
+          title: quizzesTable.title,
+          category: quizzesTable.category,
+          stage: quizzesTable.stage,
+          stages: quizzesTable.stages,
+          courseId: quizzesTable.courseId,
+          durationMinutes: quizzesTable.durationMinutes,
+          passingScore: quizzesTable.passingScore,
+          questions: quizzesTable.questions,
+        })
+        .from(quizzesTable)
+        .where(eq(quizzesTable.isPublished, true))
+        .orderBy(desc(quizzesTable.id)),
+    ]);
+
+    type AssessmentMcqOut = {
+      id: string;
+      prompt: string;
+      options: string[];
+      correctIndex: number;
+      correctAnswer: string;
+      explanation: string | null;
+      translation: string | null;
+      imageUrl: string | null;
+      categoryLabel: string;
+      isDirectOfficial: boolean;
+    };
+
+    type AssessmentEssayOut = {
+      id: string;
+      prompt: string;
+      modelAnswer: string;
+      explanation: string | null;
+      translation: string | null;
+      imageUrl: string | null;
+      categoryLabel: string;
+      isDirectOfficial: boolean;
+    };
+
+    const mcqItems: AssessmentMcqOut[] = [];
+    const essayItems: AssessmentEssayOut[] = [];
+    const seenMcq = new Set<string>();
+    const seenEssay = new Set<string>();
+
+    // 1. Official Ministry Assessment JSON dataset for this exact lesson (Units 3 & 4 AR+EN)
+    const officialForLesson = getOfficialLessonAssessments(lang, unitNum, lessonNum);
+    for (const q of officialForLesson.mcq) {
+      const key = normalizeAssessmentPrompt(q.prompt);
+      if (!key || seenMcq.has(key)) continue;
+      seenMcq.add(key);
+      mcqItems.push({
+        id: `off-mcq-${q.id}`,
+        prompt: q.prompt,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation || null,
+        translation: null,
+        imageUrl: null,
+        categoryLabel: formatAssessmentCategoryLabel(q.category, lang === "ar"),
+        isDirectOfficial: true,
+      });
+    }
+
+    for (const q of officialForLesson.essay) {
+      const key = normalizeAssessmentPrompt(q.prompt);
+      if (!key || seenEssay.has(key)) continue;
+      seenEssay.add(key);
+      essayItems.push({
+        id: `off-es-${q.id}`,
+        prompt: q.prompt,
+        modelAnswer: q.modelAnswer,
+        explanation: q.explanation || null,
+        translation: null,
+        imageUrl: null,
+        categoryLabel: formatAssessmentCategoryLabel(q.category, lang === "ar"),
+        isDirectOfficial: true,
+      });
+    }
+
+    // 2. DB questions tagged or matched as Official Ministry Assessments (Units 1–4)
+    for (const r of qbRows) {
+      const qObj = r.question;
+      if (!qObj?.prompt) continue;
+      const meta = getAssessmentMeta(qObj.prompt, r.tags);
+      if (!meta) continue;
+      const key = normalizeAssessmentPrompt(qObj.prompt);
+      if (!key || seenMcq.has(key)) continue;
+      seenMcq.add(key);
+      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+      const correctIndex = resolveCorrectOptionIndex(qObj);
+      const correctAnswer =
+        (correctIndex >= 0 && options[correctIndex]) ||
+        (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : "");
+      mcqItems.push({
+        id: `qb-${r.id}`,
+        prompt: qObj.prompt,
+        options,
+        correctIndex: correctIndex >= 0 ? correctIndex : 0,
+        correctAnswer,
+        explanation: qObj.explanation || null,
+        translation: r.translation || qObj.translation || null,
+        imageUrl: qObj.imageUrl || null,
+        categoryLabel: meta.label,
+        isDirectOfficial: meta.isDirect,
+      });
+    }
+
+    for (const r of essayRows) {
+      if (!r.prompt) continue;
+      const meta = getAssessmentMeta(r.prompt, r.tags);
+      if (!meta) continue;
+      const key = normalizeAssessmentPrompt(r.prompt);
+      if (!key || seenEssay.has(key)) continue;
+      seenEssay.add(key);
+      essayItems.push({
+        id: `es-${r.id}`,
+        prompt: r.prompt,
+        modelAnswer: r.modelAnswer,
+        explanation: r.explanation || null,
+        translation: r.translation || null,
+        imageUrl: r.imageUrl || null,
+        categoryLabel: meta.label,
+        isDirectOfficial: meta.isDirect,
+      });
+    }
+
+    // 3. Curated fallback when a lesson (e.g., English Units 1–2) has no explicit Ministry tag yet
+    let isOfficialOnly = true;
+    if (mcqItems.length === 0 && qbRows.length > 0) {
+      isOfficialOnly = false;
+      const curatedMcq = qbRows
+        .filter((r) => r.question?.prompt && r.question?.questionType !== "true_false")
+        .slice(0, 15);
+      for (const r of curatedMcq) {
+        const qObj = r.question;
+        const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+        const correctIndex = resolveCorrectOptionIndex(qObj);
+        mcqItems.push({
+          id: `qb-${r.id}`,
+          prompt: qObj.prompt,
+          options,
+          correctIndex: correctIndex >= 0 ? correctIndex : 0,
+          correctAnswer:
+            (correctIndex >= 0 && options[correctIndex]) ||
+            (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : ""),
+          explanation: qObj.explanation || null,
+          translation: r.translation || qObj.translation || null,
+          imageUrl: qObj.imageUrl || null,
+          categoryLabel: lang === "ar" ? "تقييم شامل للدرس" : "Lesson Assessment Practice",
+          isDirectOfficial: false,
+        });
+      }
+    }
+
+    if (essayItems.length === 0 && essayRows.length > 0) {
+      isOfficialOnly = false;
+      for (const r of essayRows.slice(0, 10)) {
+        essayItems.push({
+          id: `es-${r.id}`,
+          prompt: r.prompt,
+          modelAnswer: r.modelAnswer,
+          explanation: r.explanation || null,
+          translation: r.translation || null,
+          imageUrl: r.imageUrl || null,
+          categoryLabel: lang === "ar" ? "تقييم مقالي للدرس" : "Lesson Essay Assessment",
+          isDirectOfficial: false,
+        });
+      }
+    }
+
+    // 4. Matching published platform quizzes for this lesson
+    const lessonShort = normalizeSearchText(material.lesson.replace(/^.*?:+/, "").trim() || material.lesson);
+    const matchingQuizzes = publishedQuizzes
+      .filter((qz) => canStudentAccessContent(student, qz.category, qz.stage, qz.stages, qz.courseId))
+      .filter((qz) => {
+        const normTitle = normalizeSearchText(qz.title || "");
+        if (lessonShort.length >= 4 && normTitle.includes(lessonShort)) return true;
+        if (unitNum > 0 && lessonNum > 0 && normTitle.includes(`${unitNum} ${lessonNum}`)) return true;
+        return false;
+      })
+      .slice(0, 6)
+      .map((qz) => ({
+        id: qz.id,
+        title: qz.title,
+        category: qz.category,
+        durationMinutes: qz.durationMinutes,
+        passingScore: qz.passingScore,
+        questionCount: Array.isArray(qz.questions) ? qz.questions.length : 0,
+      }));
+
+    res.json({
+      materialId: material.id,
+      unit: material.unit,
+      lesson: material.lesson,
+      isOfficialOnly,
+      counts: {
+        mcq: mcqItems.length,
+        essay: essayItems.length,
+        quizzes: matchingQuizzes.length,
+        total: mcqItems.length + essayItems.length,
+      },
+      mcqItems,
+      essayItems,
+      quizzes: matchingQuizzes,
     });
   } catch (error) {
     next(error);

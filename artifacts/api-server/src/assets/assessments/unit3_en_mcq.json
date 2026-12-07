@@ -1,0 +1,874 @@
+{
+  "language": "en",
+  "unit_number": 3,
+  "unit_title": "Web Applications",
+  "question_type": "mcq",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1(1).pdf",
+  "total_questions": 60,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "3-1",
+      "lesson_title": "The Overall Structure of Web Applications",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L01-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "A web application is usually built from:",
+          "options": [
+            "Three layers.",
+            "Two layers.",
+            "One layer.",
+            "Several layers."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Three layers."
+        },
+        {
+          "id": "EN-U03-L01-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "The layer responsible for displaying screens and collecting user data and actions is:",
+          "options": [
+            "Backend.",
+            "Database.",
+            "Frontend.",
+            "Processing server."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Frontend."
+        },
+        {
+          "id": "EN-U03-L01-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "In a video-sharing website, collecting the number of views and selecting recommended videos belongs to:",
+          "options": [
+            "Frontend",
+            "Backend",
+            "Database",
+            "Communication network"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Backend"
+        },
+        {
+          "id": "EN-U03-L01-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Storing post data, follower relationships, and messages in a social networking service is the function of:",
+          "options": [
+            "Processing server",
+            "Database",
+            "Frontend",
+            "Backend"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Database"
+        },
+        {
+          "id": "EN-U03-L01-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Sending payment requests and handling their results in an E-commerce website is a shared task of processing and control in:",
+          "options": [
+            "Frontend",
+            "Database",
+            "Backend",
+            "User browser"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Backend"
+        },
+        {
+          "id": "EN-U03-L01-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "The main role of the database layer in web applications is:",
+          "options": [
+            "Receiving user actions",
+            "storing and retrieving data",
+            "Processing calculations",
+            "Displaying screens and interfaces"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "storing and retrieving data"
+        },
+        {
+          "id": "EN-U03-L01-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "In a video-sharing website, viewing history and user information are stored in:",
+          "options": [
+            "Search screens",
+            "Backend",
+            "Frontend",
+            "Database layer"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Database layer"
+        },
+        {
+          "id": "EN-U03-L01-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Controlling push notifications and determining the target audience for posts are performed through:",
+          "options": [
+            "Backend",
+            "Frontend",
+            "Database",
+            "Timeline"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Backend"
+        },
+        {
+          "id": "EN-U03-L01-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following represents the role of the frontend in a web application?",
+          "options": [
+            "Processing requests",
+            "Displaying content and receiving user input",
+            "Storing data",
+            "Verifying login information"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Displaying content and receiving user input"
+        },
+        {
+          "id": "EN-U03-L01-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "When searching for a product in an online store, which layer sends the request to the database?",
+          "options": [
+            "Frontend",
+            "Backend",
+            "Database itself",
+            "Browser"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Backend"
+        },
+        {
+          "id": "EN-U03-L01-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is an example of data stored in an e-commerce website's database?",
+          "options": [
+            "Search screen",
+            "Order Log",
+            "Verify login",
+            "User interface"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Order Log"
+        },
+        {
+          "id": "EN-U03-L01-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "The main idea of the overall structure of web applications is:",
+          "options": [
+            "The application is built from only one layer.",
+            "cooperation of three layers together: Frontend, Backend, and Database.",
+            "use the browser only.",
+            "Relying on the backend without the database."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "cooperation of three layers together: Frontend, Backend, and Database."
+        },
+        {
+          "id": "EN-U03-L01-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is an example of a web application?",
+          "options": [
+            "A video player program installed on a device",
+            "An online map website",
+            "A desktop calculator application",
+            "An image editing program"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "An online map website"
+        },
+        {
+          "id": "EN-U03-L01-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "In a video-sharing website, which layer stores video and user data?",
+          "options": [
+            "Frontend",
+            "Backend",
+            "Database",
+            "Browser"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Database"
+        },
+        {
+          "id": "EN-U03-L01-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following represents a function of the backend in a web application?",
+          "options": [
+            "Displaying product pages",
+            "displaying the search box to the user",
+            "Verifying login information",
+            "Storing order history"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Verifying login information"
+        },
+        {
+          "id": "EN-U03-L01-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "The main idea of the overall structure of web applications is:",
+          "options": [
+            "The application is built from three layers that cooperate together.",
+            "Each layer works separately without cooperation.",
+            "The application works only through the browser.",
+            "The application depends only on the database."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "The application is built from three layers that cooperate together."
+        },
+        {
+          "id": "EN-U03-L01-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "The main idea of the overall structure of web applications is:",
+          "options": [
+            "Each layer works separately without cooperation",
+            "The application depends only on the database.",
+            "The application works only through the browser.",
+            "The application is built from three layers that cooperate together."
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "The application is built from three layers that cooperate together."
+        },
+        {
+          "id": "EN-U03-L01-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "In a video-sharing website, which layer stores video and user data?",
+          "options": [
+            "Frontend",
+            "Backend",
+            "Database",
+            "Browser"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Database"
+        },
+        {
+          "id": "EN-U03-L01-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is an example of a web application?",
+          "options": [
+            "A video player program installed on a device",
+            "An online map website",
+            "A desktop calculator application",
+            "An image editing program"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "An online map website"
+        },
+        {
+          "id": "EN-U03-L01-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following represents a function of the backend in a web application?",
+          "options": [
+            "Displaying product pages",
+            "Displaying the search box to the user",
+            "Storing order history",
+            "Verifying login information"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Verifying login information"
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "3-2",
+      "lesson_title": "Web Application Communication Methods",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L02-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "The client in web applications is:",
+          "options": [
+            "The server that processes requests.",
+            "The program or device that sends requests.",
+            "The database.",
+            "The communication protocol."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The program or device that sends requests."
+        },
+        {
+          "id": "EN-U03-L02-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "When sending login information, it is preferable to use:",
+          "options": [
+            "GET",
+            "POST",
+            "200",
+            "404"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "POST"
+        },
+        {
+          "id": "EN-U03-L02-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Status code 200 means:",
+          "options": [
+            "Internal server error.",
+            "Successful request.",
+            "Resource not found.",
+            "Unauthorized request."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Successful request."
+        },
+        {
+          "id": "EN-U03-L02-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Status code 404 indicates:",
+          "options": [
+            "Successful request.",
+            "Internal server error.",
+            "Resource not found.",
+            "Secure connection."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Resource not found."
+        },
+        {
+          "id": "EN-U03-L02-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "The main difference between HTTP and HTTPS is:",
+          "options": [
+            "HTTPS uses TLS encryption.",
+            "HTTP is always faster.",
+            "HTTPS does not support POST.",
+            "HTTP uses JSON."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "HTTPS uses TLS encryption."
+        },
+        {
+          "id": "EN-U03-L02-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "JSON format is used for:",
+          "options": [
+            "Designing the user interface.",
+            "Exchanging structured data.",
+            "Encrypting communication.",
+            "Determining status codes."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Exchanging structured data."
+        },
+        {
+          "id": "EN-U03-L02-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "The API is:",
+          "options": [
+            "database.",
+            "A set of rules for inter-program communication.",
+            "Security protocol.",
+            "Data format."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A set of rules for inter-program communication."
+        },
+        {
+          "id": "EN-U03-L02-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "When displaying data from the server, it is typically used:",
+          "options": [
+            "POST.",
+            "GET.",
+            "500.",
+            "HTTPS."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET."
+        },
+        {
+          "id": "EN-U03-L02-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following represents the role of the Client in a web application?",
+          "options": [
+            "Processing requests on the server.",
+            "Sending requests to obtain data.",
+            "Storing data in the database.",
+            "Determining the target audience for posts."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Sending requests to obtain data."
+        },
+        {
+          "id": "EN-U03-L02-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is usually used to request a resource or data from the server?",
+          "options": [
+            "POST",
+            "GET",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET"
+        },
+        {
+          "id": "EN-U03-L02-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is a common format for exchanging data between applications?",
+          "options": [
+            "HTML",
+            "JSON",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "EN-U03-L02-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Status code 404 means:",
+          "options": [
+            "Successful request.",
+            "Internal server error.",
+            "The requested resource does not exist.",
+            "The request was not sent."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "The requested resource does not exist."
+        },
+        {
+          "id": "EN-U03-L02-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following status codes indicates a successful request?",
+          "options": [
+            "200",
+            "404",
+            "500",
+            "302"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "200"
+        },
+        {
+          "id": "EN-U03-L02-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is usually used to send form data to the server?",
+          "options": [
+            "GET",
+            "POST",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "POST"
+        },
+        {
+          "id": "EN-U03-L02-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Which interface allows applications to communicate and exchange data?",
+          "options": [
+            "HTML",
+            "API",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "API"
+        },
+        {
+          "id": "EN-U03-L02-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Choose an example of a data format used for exchanging information between applications.",
+          "options": [
+            "XML",
+            "JSON",
+            "PHP",
+            "Java"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "EN-U03-L02-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following status codes indicates an internal server error?",
+          "options": [
+            "200",
+            "404",
+            "500",
+            "302"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "500"
+        },
+        {
+          "id": "EN-U03-L02-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "One of these techniques typically involves requesting a web page or search results.",
+          "options": [
+            "POST",
+            "GET",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET"
+        },
+        {
+          "id": "EN-U03-L02-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Which text format is used to represent structured data using objects and arrays?",
+          "options": [
+            "HTML",
+            "JSON",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "EN-U03-L02-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is used to secure communication between the client and server and prevent eavesdropping?",
+          "options": [
+            "HTTP",
+            "HTTPS",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "HTTPS"
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "3-3",
+      "lesson_title": "Fundamentals of Frontend Technology",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L03-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "HTML is responsible for:",
+          "options": [
+            "Visual appearance.",
+            "The basic structure of the page.",
+            "Interactive behavior.",
+            "Performance improvement."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The basic structure of the page."
+        },
+        {
+          "id": "EN-U03-L03-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Which of the following is NOT an HTML semantic element?",
+          "options": [
+            "<header>",
+            "<e-mail>",
+            "<main>",
+            "<footer>"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "<e-mail>"
+        },
+        {
+          "id": "EN-U03-L03-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "CSS is used for:",
+          "options": [
+            "Building the structure.",
+            "Adding interaction.",
+            "Styling the appearance.",
+            "Managing databases."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Styling the appearance."
+        },
+        {
+          "id": "EN-U03-L03-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "JavaScript adds:",
+          "options": [
+            "Headings and paragraphs.",
+            "Colors and fonts.",
+            "Interactive behavior.",
+            "Semantic elements."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Interactive behavior."
+        },
+        {
+          "id": "EN-U03-L03-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "The semantic HTML element <header> is used for:",
+          "options": [
+            "Main content.",
+            "Navigation.",
+            "Page header.",
+            "Page footer."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Page header."
+        },
+        {
+          "id": "EN-U03-L03-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Responsive design means:",
+          "options": [
+            "Adjusting the layout according to different screen sizes.",
+            "Using JavaScript only.",
+            "Improving databases.",
+            "Hiding unimportant content."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Adjusting the layout according to different screen sizes."
+        },
+        {
+          "id": "EN-U03-L03-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "React is used for:",
+          "options": [
+            "Building user interfaces with reusable components.",
+            "Managing databases.",
+            "Encrypting communication.",
+            "Performance improvement only."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Building user interfaces with reusable components."
+        },
+        {
+          "id": "EN-U03-L03-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "The Next.js framework is built on:",
+          "options": [
+            "Vue",
+            "React",
+            "HTML",
+            "CSS"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "React"
+        },
+        {
+          "id": "EN-U03-L03-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "It is used to define the appearance and styling of a web page:",
+          "options": [
+            "HTML",
+            "CSS",
+            "JavaScript",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "CSS"
+        },
+        {
+          "id": "EN-U03-L03-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Which HTML element is used to define the main content section?",
+          "options": [
+            "<header>",
+            "<footer>",
+            "<main>",
+            "<nav>"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "<main>"
+        },
+        {
+          "id": "EN-U03-L03-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Responsive design means:",
+          "options": [
+            "Making the page work only on computers.",
+            "Automatically adjusting the layout according to different screen sizes.",
+            "Using JavaScript to add interactivity.",
+            "Improving server speed."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Automatically adjusting the layout according to different screen sizes."
+        },
+        {
+          "id": "EN-U03-L03-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is a JavaScript library used for building user interfaces?",
+          "options": [
+            "React",
+            "HTML",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "React"
+        },
+        {
+          "id": "EN-U03-L03-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Which technology is used to build the basic structure of a page?",
+          "options": [
+            "CSS",
+            "HTML",
+            "JavaScript",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "HTML"
+        },
+        {
+          "id": "EN-U03-L03-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "The HTML element <nav> is used for:",
+          "options": [
+            "Displaying the main content.",
+            "Navigation between parts of the website.",
+            "Displaying the main heading.",
+            "Displaying the footer."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Navigation between parts of the website."
+        },
+        {
+          "id": "EN-U03-L03-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "The main advantage of responsive design is:",
+          "options": [
+            "Improving server speed.",
+            "Adapting to different screen sizes.",
+            "Adding interactivity using JavaScript.",
+            "Improving search engines."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Adapting to different screen sizes."
+        },
+        {
+          "id": "EN-U03-L03-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "A framework built on React that provides routing and page rendering is:",
+          "options": [
+            "Next.js",
+            "Vue",
+            "HTML",
+            "CSS"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Next.js"
+        },
+        {
+          "id": "EN-U03-L03-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Which technology is used to add interactive behavior to a page?",
+          "options": [
+            "HTML",
+            "CSS",
+            "JavaScript",
+            "SQL"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "JavaScript"
+        },
+        {
+          "id": "EN-U03-L03-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "The HTML element <footer> is used for:",
+          "options": [
+            "Displaying the main content.",
+            "Displaying the footer at the bottom of the page.",
+            "Displaying the main heading.",
+            "Navigation between parts of the website."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Displaying the footer at the bottom of the page."
+        },
+        {
+          "id": "EN-U03-L03-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "The term mobile-first in responsive design means:",
+          "options": [
+            "Designing the page first for computers.",
+            "Designing the page first for small screens such as smartphones.",
+            "Using JavaScript to add interactivity.",
+            "Improving server speed."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Designing the page first for small screens such as smartphones."
+        },
+        {
+          "id": "EN-U03-L03-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Which of the following is a JavaScript framework that enables building applications progressively?",
+          "options": [
+            "React",
+            "Vue",
+            "Next.js",
+            "HTML"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Vue"
+        }
+      ]
+    }
+  ]
+}

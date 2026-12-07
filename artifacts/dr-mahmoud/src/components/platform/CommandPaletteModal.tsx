@@ -112,6 +112,18 @@ export function CommandPaletteModal({
       },
     },
     {
+      id: "nav-question-search",
+      category: "أقسام المنصة",
+      title: "ابحث عن أي سؤال وإجابته",
+      subtitle: "بحث فوري داخل بنك الأسئلة والتقييمات مع الإجابة النموذجية والشرح",
+      badge: "بحث فوري",
+      icon: Search,
+      onSelect: () => {
+        onSelectTab("question-search");
+        onClose();
+      },
+    },
+    {
       id: "nav-mistakes",
       category: "أقسام المنصة",
       title: "ركن غلطاتي والتشخيص الذكي",

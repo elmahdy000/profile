@@ -106,6 +106,9 @@ const EssayExamsTab = lazy(() =>
 const KholasaLessonsTab = lazy(() =>
   import("@/components/kholasa/KholasaLessonsTab").then((m) => ({ default: m.KholasaLessonsTab })),
 );
+const QuestionSearchTab = lazy(() =>
+  import("@/components/kholasa/QuestionSearchTab").then((m) => ({ default: m.QuestionSearchTab })),
+);
 const MistakeHubTab = lazy(() =>
   import("@/components/kholasa/MistakeHubTab").then((m) => ({ default: m.MistakeHubTab })),
 );
@@ -397,6 +400,7 @@ export type PlatformTab =
   | "lessons"
   | "offline-vault"
   | "kholasa"
+  | "question-search"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -419,6 +423,10 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
       return "offline-vault";
     case "kholasa":
       return "kholasa";
+    case "question-search":
+    case "search":
+    case "search-questions":
+      return "question-search";
     case "mistakes":
       return "mistakes";
     case "essay-exams":
@@ -476,6 +484,7 @@ export function StudentPlatform() {
       lessons: "فيديوهات المنصة والدروس",
       "offline-vault": "محفظة الأوفلاين والمحتوى المحفوظ ⚡",
       kholasa: "الخلاصة والخرائط الذهنية",
+      "question-search": "ابحث عن سؤال وإجابته",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -1938,6 +1947,7 @@ export function StudentPlatform() {
     ["lessons", "فيديوهات الشرح", BookOpen],
     ["homework", "الواجب المنزلي", BookCheck],
     ["kholasa", "الخلاصة والخرائط", Sparkles],
+    ["question-search", "ابحث عن سؤال", Search],
     ["mistakes", "ركن غلطاتي", Target],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
@@ -1962,6 +1972,7 @@ export function StudentPlatform() {
       items: [
         { id: "lessons" as const, label: "فيديوهات الشرح", icon: BookOpen },
         { id: "kholasa" as const, label: "الخلاصة والخرائط", icon: Sparkles },
+        { id: "question-search" as const, label: "ابحث عن سؤال", icon: Search },
         { id: "files" as const, label: "الملازم والملفات", icon: FolderOpen },
         { id: "summaries" as const, label: "مذكراتي وتلخيصاتي", icon: FileText },
         { id: "offline-vault" as const, label: "محفظة الأوفلاين", icon: FolderDown },
@@ -2000,6 +2011,7 @@ export function StudentPlatform() {
     homework: "الواجب المنزلي",
     "offline-vault": "محفظة الأوفلاين",
     kholasa: "الخلاصة والخرائط",
+    "question-search": "ابحث عن سؤال وإجابته",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2136,7 +2148,7 @@ export function StudentPlatform() {
                   {!isCollapsed && (
                     <div className="space-y-0.5 pt-0.5">
                       {section.items.map((item) => {
-                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "mistakes", "files", "summaries"].includes(item.id);
+                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "question-search", "mistakes", "files", "summaries"].includes(item.id);
                         const isPreviewTab = isUnpaid && item.id === "lessons";
                         const isActive = tab === item.id;
                         const Icon = item.icon;
@@ -2244,6 +2256,7 @@ export function StudentPlatform() {
                   {tab === "lessons" && <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
                   {tab === "offline-vault" && <FolderDown className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "kholasa" && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
+                  {tab === "question-search" && <Search className="h-3.5 w-3.5 text-primary" />}
                   {tab === "mistakes" && <Target className="h-3.5 w-3.5 text-rose-500" />}
                   {tab === "homework" && <BookCheck className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "quizzes" && <ClipboardCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
@@ -2537,9 +2550,41 @@ export function StudentPlatform() {
                   initialUnit={kholasaTarget?.unit}
                   initialLesson={kholasaTarget?.lesson}
                   onInitialTargetHandled={() => setKholasaTarget(null)}
+                  onOpenQuestionSearch={() => setTab("question-search")}
+                  onStartQuizById={(quizId) => {
+                    const targetQuiz = quizzes.find((qz) => qz.id === quizId);
+                    if (targetQuiz) {
+                      void startQuiz(targetQuiz);
+                    } else {
+                      setTab("quizzes");
+                    }
+                  }}
                   onPlayVideo={(videoId) => {
                     setInitialVideoId(videoId);
                     setTab("lessons");
+                  }}
+                />
+              </Suspense>
+            </PaidGate>
+          ) : tab === "question-search" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="البحث الفوري في بنك الأسئلة"
+              description="تم قفل البحث في بنك الأسئلة والإجابات النموذجية لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <QuestionSearchTab
+                  isLanguages={Boolean(
+                    (student.languageTrack && /lang|لغات/i.test(student.languageTrack)) ||
+                      (student.academicTrack && /lang|لغات/i.test(student.academicTrack)) ||
+                      (student.schoolType && /lang|لغات/i.test(student.schoolType)) ||
+                      (student.grade && /lang|لغات/i.test(student.grade)),
+                  )}
+                  onOpenLessonInKholasa={(unit, lesson) => {
+                    setKholasaTarget({ unit, lesson });
+                    setTab("kholasa");
                   }}
                 />
               </Suspense>

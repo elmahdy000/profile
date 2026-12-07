@@ -1,0 +1,874 @@
+{
+  "language": "ar",
+  "unit_number": 3,
+  "unit_title": "تطبيقات الويب",
+  "question_type": "mcq",
+  "source_document": "Programming-ArtificialIntelligence-Ar-EB-Assessments-1.pdf",
+  "total_questions": 60,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "3-1",
+      "lesson_title": "البنية العامة لتطبيقات الويب",
+      "count": 20,
+      "questions": [
+        {
+          "id": "AR-U03-L01-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "يبنى عادة تطبيق الويب من..",
+          "options": [
+            "ثلاث طبقات.",
+            "طبقتان.",
+            "طبقة واحدة.",
+            "عدة طبقات."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "ثلاث طبقات."
+        },
+        {
+          "id": "AR-U03-L01-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "الطبقة المسؤولة عن عرض الشاشات وتجمع بيانات وإجراءات المستخدم هي:",
+          "options": [
+            "الواجهة الخلفية.",
+            "قاعدة البيانات.",
+            "الواجهة الأمامية.",
+            "خادم المعالجة."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "الواجهة الأمامية."
+        },
+        {
+          "id": "AR-U03-L01-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "في موقع مشاركة الفيديو، تتبع عملية تجميع عدد المشاهدات واختيار الفيديوهات الموصى بها لـ:",
+          "options": [
+            "الواجهة الأمامية.",
+            "الواجهة الخلفية.",
+            "قاعدة البيانات.",
+            "شبكة الاتصال."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "الواجهة الخلفية."
+        },
+        {
+          "id": "AR-U03-L01-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "تخزين بيانات المنشورات وعلاقات المتابعة والرسائل في شبكة تواصل اجتماعي هي وظيفة:",
+          "options": [
+            "خادم المعالجة.",
+            "قاعدة البيانات.",
+            "الواجهة الأمامية.",
+            "الواجهة الخلفية."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "قاعدة البيانات."
+        },
+        {
+          "id": "AR-U03-L01-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "إرسال طلبات الدفع والتعامل مع نتائجها في موقع التجارة الإلكترونية هو عمل مشترك بين المعالجة والتحكم في:",
+          "options": [
+            "الواجهة الأمامية.",
+            "قاعدة البيانات.",
+            "الواجهة الخلفية.",
+            "متصفح المستخدم."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "الواجهة الخلفية."
+        },
+        {
+          "id": "AR-U03-L01-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "الدور الرئيسي لطبقة قاعدة البيانات في تطبيقات الويب هو:",
+          "options": [
+            "استقبال إجراءات المستخدم.",
+            "تخزين البيانات واسترجاعها.",
+            "معالجة العمليات الحسابية.",
+            "عرض الشاشات والواجهات."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "تخزين البيانات واسترجاعها."
+        },
+        {
+          "id": "AR-U03-L01-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "في موقع مشاركة الفيديو، يتم تخزين سجل المشاهدات ومعلومات المستخدمين في:",
+          "options": [
+            "شاشات البحث.",
+            "الواجهة الخلفية.",
+            "الواجهة الأمامية.",
+            "طبقة قاعدة البيانات."
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "طبقة قاعدة البيانات."
+        },
+        {
+          "id": "AR-U03-L01-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "التحكم في الإشعارات الفورية وتحديد الجمهور المستهدف للمنشورات يتم عبر:",
+          "options": [
+            "الواجهة الخلفية.",
+            "الواجهة الأمامية.",
+            "قاعدة البيانات.",
+            "الخط الزمني."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "الواجهة الخلفية."
+        },
+        {
+          "id": "AR-U03-L01-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "أي مما يأتي يمثل دور الواجهة الأمامية في تطبيق الويب؟",
+          "options": [
+            "معالجة الطلبات.",
+            "عرض المحتوى واستقبال إدخال المستخدم.",
+            "تخزين البيانات.",
+            "التحقق من تسجيل الدخول."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "عرض المحتوى واستقبال إدخال المستخدم."
+        },
+        {
+          "id": "AR-U03-L01-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "عند البحث عن منتج في متجر إلكتروني، أي طبقة ترسل الطلب إلى قاعدة البيانات؟",
+          "options": [
+            "الواجهة الأمامية.",
+            "الواجهة الخلفية.",
+            "قاعدة البيانات نفسها.",
+            "المتصفح."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "الواجهة الخلفية."
+        },
+        {
+          "id": "AR-U03-L01-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يعتبر مثالا على البيانات المخزنة في قاعدة بيانات موقع تجارة إلكترونية؟",
+          "options": [
+            "شاشة البحث.",
+            "سجل الطلبات.",
+            "التحقق من تسجيل الدخول.",
+            "واجهة المستخدم."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "سجل الطلبات."
+        },
+        {
+          "id": "AR-U03-L01-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "الفكرة الرئيسة للبنية العامة لتطبيقات الويب هي:",
+          "options": [
+            "بناء التطبيق من طبقة واحدة فقط.",
+            "تعاون ثلاث طبقات: واجهة أمامية، واجهة خلفية، قاعدة بيانات.",
+            "استخدام المتصفح فقط.",
+            "الاعتماد على الواجهة الخلفية دون قاعدة بيانات."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "تعاون ثلاث طبقات: واجهة أمامية، واجهة خلفية، قاعدة بيانات."
+        },
+        {
+          "id": "AR-U03-L01-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يعتبر مثالا على تطبيق ويب؟",
+          "options": [
+            "برنامج تشغيل فيديو على الجهاز.",
+            "موقع خرائط على الإنترنت.",
+            "تطبيق حاسبة على سطح المكتب.",
+            "برنامج تحرير الصور."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "موقع خرائط على الإنترنت."
+        },
+        {
+          "id": "AR-U03-L01-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "في موقع مشاركة الفيديو، أي طبقة تخزن بيانات الفيديو والمستخدمين؟",
+          "options": [
+            "الواجهة الأمامية.",
+            "الواجهة الخلفية.",
+            "قاعدة البيانات.",
+            "المتصفح."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "قاعدة البيانات."
+        },
+        {
+          "id": "AR-U03-L01-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "تمثل وظيفة الواجهة الخلفية في تطبيق ويب:",
+          "options": [
+            "عرض صفحات المنتجات.",
+            "عرض مربع البحث للمستخدم.",
+            "التحقق من تسجيل الدخول.",
+            "تخزين سجل الطلبات."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "التحقق من تسجيل الدخول."
+        },
+        {
+          "id": "AR-U03-L01-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "الفكرة الرئيسة للبنية العامة لتطبيقات الويب هي:",
+          "options": [
+            "أن التطبيق يبنى من ثلاث طبقات تتعاون معا.",
+            "أن كل طبقة تعمل منفردة دون تعاون.",
+            "أن التطبيق يعمل من خلال المتصفح فقط.",
+            "أن التطبيق يعتمد فقط على قاعدة البيانات."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "أن التطبيق يبنى من ثلاث طبقات تتعاون معا."
+        },
+        {
+          "id": "AR-U03-L01-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "الفكرة الرئيسة للبنية العامة لتطبيقات الويب هي:",
+          "options": [
+            "أن كل طبقة تعمل منفردة دون تعاون.",
+            "أن التطبيق يعتمد فقط على قاعدة البيانات.",
+            "أن التطبيق يعمل من خلال المتصفح فقط.",
+            "أن التطبيق يبنى من ثلاث طبقات تتعاون معا."
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "أن التطبيق يبنى من ثلاث طبقات تتعاون معا."
+        },
+        {
+          "id": "AR-U03-L01-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "في موقع مشاركة الفيديو، أي طبقة تخزن بيانات الفيديو والمستخدمين؟",
+          "options": [
+            "الواجهة الأمامية.",
+            "الواجهة الخلفية.",
+            "قاعدة البيانات.",
+            "المتصفح."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "قاعدة البيانات."
+        },
+        {
+          "id": "AR-U03-L01-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يعتبر مثالا على تطبيق ويب؟",
+          "options": [
+            "برنامج تشغيل فيديو على الجهاز.",
+            "موقع خرائط على الإنترنت.",
+            "تطبيق حاسبة على سطح المكتب.",
+            "برنامج تحرير الصور."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "موقع خرائط على الإنترنت."
+        },
+        {
+          "id": "AR-U03-L01-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يمثل وظيفة الواجهة الخلفية في تطبيق ويب؟",
+          "options": [
+            "عرض صفحات المنتجات.",
+            "عرض مربع البحث للمستخدم.",
+            "تخزين سجل الطلبات.",
+            "التحقق من تسجيل الدخول."
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "التحقق من تسجيل الدخول."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "3-2",
+      "lesson_title": "طرق اتصال تطبيقات الويب",
+      "count": 20,
+      "questions": [
+        {
+          "id": "AR-U03-L02-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "العميل في تطبيقات الويب هو:",
+          "options": [
+            "الخادم الذي يعالج الطلبات.",
+            "البرنامج أو الجهاز الذي يرسل الطلبات.",
+            "قاعدة البيانات.",
+            "بروتوكول الاتصال."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "البرنامج أو الجهاز الذي يرسل الطلبات."
+        },
+        {
+          "id": "AR-U03-L02-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "عند إرسال بيانات تسجيل الدخول يفضل استخدام:",
+          "options": [
+            "GET",
+            "POST",
+            "200",
+            "404"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "POST"
+        },
+        {
+          "id": "AR-U03-L02-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "رمز الحالة 200 يعني:",
+          "options": [
+            "خطأ داخلي في الخادم.",
+            "نجاح الطلب.",
+            "المورد غير موجود.",
+            "طلب غير مصرح به."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "نجاح الطلب."
+        },
+        {
+          "id": "AR-U03-L02-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "رمز الحالة 404 يشير إلى:",
+          "options": [
+            "نجاح الطلب.",
+            "خطأ داخلي في الخادم.",
+            "المورد غير موجود.",
+            "الاتصال آمن."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "المورد غير موجود."
+        },
+        {
+          "id": "AR-U03-L02-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "الفرق الأساسي بين HTTP و HTTPS هو:",
+          "options": [
+            "HTTPS يستخدم تشفير TLS.",
+            "HTTP أسرع دائما.",
+            "HTTPS لا يدعم POST.",
+            "HTTP يستخدم JSON."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "HTTPS يستخدم تشفير TLS."
+        },
+        {
+          "id": "AR-U03-L02-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "صيغة JSON تستخدم في:",
+          "options": [
+            "تصميم واجهة المستخدم.",
+            "تبادل البيانات المهيكلة.",
+            "تشفير الاتصال.",
+            "تحديد رمز الحالة."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "تبادل البيانات المهيكلة."
+        },
+        {
+          "id": "AR-U03-L02-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "الـ API هو:",
+          "options": [
+            "قاعدة بيانات.",
+            "مجموعة قواعد للتواصل بين البرامج.",
+            "بروتوكول أمني.",
+            "صيغة بيانات."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "مجموعة قواعد للتواصل بين البرامج."
+        },
+        {
+          "id": "AR-U03-L02-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "عند عرض نتائج البحث من الخادم يستخدم عادة:",
+          "options": [
+            "POST",
+            "GET",
+            "500",
+            "HTTPS"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET"
+        },
+        {
+          "id": "AR-U03-L02-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يمثل دور العميل (Client) في تطبيق ويب؟",
+          "options": [
+            "معالجة الطلبات على الخادم.",
+            "إرسال الطلبات للحصول على البيانات.",
+            "تخزين البيانات في قاعدة البيانات.",
+            "تحديد الجمهور المستهدف للمنشورات."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "إرسال الطلبات للحصول على البيانات."
+        },
+        {
+          "id": "AR-U03-L02-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يستخدم عادة لطلب مورد أو بيانات من الخادم؟",
+          "options": [
+            "POST",
+            "GET",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET"
+        },
+        {
+          "id": "AR-U03-L02-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يعتبر صيغة شائعة لتبادل البيانات بين التطبيقات؟",
+          "options": [
+            "HTML",
+            "JSON",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "AR-U03-L02-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "رمز الحالة 404 يعني:",
+          "options": [
+            "نجاح الطلب.",
+            "خطأ داخلي في الخادم.",
+            "المورد المطلوب غير موجود.",
+            "الطلب لم يرسل."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "المورد المطلوب غير موجود."
+        },
+        {
+          "id": "AR-U03-L02-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "أي من رموز الحالة التالية يشير إلى نجاح الطلب؟",
+          "options": [
+            "200",
+            "404",
+            "500",
+            "302"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "200"
+        },
+        {
+          "id": "AR-U03-L02-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يستخدم عادة لإرسال بيانات النموذج إلى الخادم؟",
+          "options": [
+            "GET",
+            "POST",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "POST"
+        },
+        {
+          "id": "AR-U03-L02-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "ما الواجهة التي تسمح للتطبيقات بالتواصل وتبادل البيانات؟",
+          "options": [
+            "HTML",
+            "API",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "API"
+        },
+        {
+          "id": "AR-U03-L02-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "اختر ما يعتبر مثالا على صيغة بيانات تستخدم في تبادل المعلومات بين التطبيقات.",
+          "options": [
+            "XML",
+            "JSON",
+            "PHP",
+            "Java"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "AR-U03-L02-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "أي من رموز الحالة التالية يشير إلى خطأ داخلي في الخادم؟",
+          "options": [
+            "200",
+            "404",
+            "500",
+            "302"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "500"
+        },
+        {
+          "id": "AR-U03-L02-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "أحد هذه التقنيات يستخدم عادة لطلب صفحة ويب أو نتائج بحث.",
+          "options": [
+            "POST",
+            "GET",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "GET"
+        },
+        {
+          "id": "AR-U03-L02-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "ما الصيغة النصية التي تستخدم لتمثيل البيانات المهيكلة باستخدام كائنات ومصفوفات؟",
+          "options": [
+            "HTML",
+            "JSON",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "JSON"
+        },
+        {
+          "id": "AR-U03-L02-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يستخدم لتأمين الاتصال بين العميل والخادم ومنع التجسس؟",
+          "options": [
+            "HTTP",
+            "HTTPS",
+            "API",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "HTTPS"
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "3-3",
+      "lesson_title": "أساسيات تقنية الواجهة الأمامية",
+      "count": 20,
+      "questions": [
+        {
+          "id": "AR-U03-L03-Q01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "لغة HTML مسؤولة عن:",
+          "options": [
+            "المظهر البصري.",
+            "الهيكل الأساسي للصفحة.",
+            "السلوك التفاعلي.",
+            "تحسين الأداء."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "الهيكل الأساسي للصفحة."
+        },
+        {
+          "id": "AR-U03-L03-Q02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "أي مما يلي من عناصر صفحة الويب الدلالي Semantic HTML ما عدا:",
+          "options": [
+            "<header>",
+            "<E-mail>",
+            "<main>",
+            "<footer>"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "<E-mail>"
+        },
+        {
+          "id": "AR-U03-L03-Q03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "لغة CSS تستخدم في:",
+          "options": [
+            "بناء الهيكل.",
+            "إضافة التفاعل.",
+            "تنسيق المظهر.",
+            "إدارة قواعد البيانات."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "تنسيق المظهر."
+        },
+        {
+          "id": "AR-U03-L03-Q04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "لغة JavaScript تضيف:",
+          "options": [
+            "العناوين والفقرات.",
+            "الألوان والخطوط.",
+            "السلوك التفاعلي.",
+            "عناصر دلالية."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "السلوك التفاعلي."
+        },
+        {
+          "id": "AR-U03-L03-Q05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "عنصر <header> في HTML الدلالية يستخدم لـ:",
+          "options": [
+            "المحتوى الرئيسي.",
+            "التنقل.",
+            "رأس الصفحة.",
+            "أسفل الصفحة."
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "رأس الصفحة."
+        },
+        {
+          "id": "AR-U03-L03-Q06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "التصميم المتجاوب يعني:",
+          "options": [
+            "ضبط التخطيط وفقا لأحجام الشاشات المختلفة.",
+            "استخدام JavaScript فقط.",
+            "تحسين قواعد البيانات.",
+            "إخفاء المحتوى غير المهم."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "ضبط التخطيط وفقا لأحجام الشاشات المختلفة."
+        },
+        {
+          "id": "AR-U03-L03-Q07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "إطار العمل React يستخدم لـ:",
+          "options": [
+            "بناء واجهات المستخدم بمكونات قابلة لإعادة الاستخدام.",
+            "إدارة قواعد البيانات.",
+            "تشفير الاتصال.",
+            "تحسين الأداء فقط."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "بناء واجهات المستخدم بمكونات قابلة لإعادة الاستخدام."
+        },
+        {
+          "id": "AR-U03-L03-Q08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "إطار العمل Next.js مبني على:",
+          "options": [
+            "Vue",
+            "React",
+            "CSS",
+            "HTML"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "React"
+        },
+        {
+          "id": "AR-U03-L03-Q09",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "تستخدم لتحديد المظهر والتنسيق في صفحة الويب؟",
+          "options": [
+            "HTML",
+            "CSS",
+            "JavaScript",
+            "JSON"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "CSS"
+        },
+        {
+          "id": "AR-U03-L03-Q10",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "أي من عناصر HTML التالية يستخدم لتحديد القسم الرئيسي للمحتوى؟",
+          "options": [
+            "<header>",
+            "<footer>",
+            "<main>",
+            "<nav>"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "<main>"
+        },
+        {
+          "id": "AR-U03-L03-Q11",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "التصميم المتجاوب يعني:",
+          "options": [
+            "جعل الصفحة تعمل فقط على أجهزة الكمبيوتر.",
+            "ضبط التخطيط تلقائيا وفقا لأحجام الشاشات المختلفة.",
+            "استخدام JavaScript لإضافة تفاعلية.",
+            "تحسين سرعة الخادم."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "ضبط التخطيط تلقائيا وفقا لأحجام الشاشات المختلفة."
+        },
+        {
+          "id": "AR-U03-L03-Q12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "أي من التالي يعتبر مكتبة JavaScript لبناء واجهات المستخدم؟",
+          "options": [
+            "React",
+            "HTML",
+            "CSS",
+            "SQL"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "React"
+        },
+        {
+          "id": "AR-U03-L03-Q13",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "أي من التقنيات التالية تستخدم لبناء الهيكل الأساسي للصفحة؟",
+          "options": [
+            "CSS",
+            "HTML",
+            "JavaScript",
+            "SQL"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "HTML"
+        },
+        {
+          "id": "AR-U03-L03-Q14",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "العنصر <nav> في HTML يستخدم لـ:",
+          "options": [
+            "عرض المحتوى الرئيسي.",
+            "التنقل بين أجزاء الموقع.",
+            "عرض العنوان الرئيسي.",
+            "عرض التذييل."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "التنقل بين أجزاء الموقع."
+        },
+        {
+          "id": "AR-U03-L03-Q15",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "ميزة التصميم المتجاوب الأساسية هي:",
+          "options": [
+            "تحسين سرعة الخادم.",
+            "التكيف مع مختلف أحجام الشاشات.",
+            "إضافة تفاعلية باستخدام Ja vaScript.",
+            "تحسين محركات البحث."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "التكيف مع مختلف أحجام الشاشات."
+        },
+        {
+          "id": "AR-U03-L03-Q16",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "يعتبر إطار عمل مبني على React ويوفر التوجيه وطرق عرض الصفحات.",
+          "options": [
+            "Next.js",
+            "Vue",
+            "HTML",
+            "CSS"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Next.js"
+        },
+        {
+          "id": "AR-U03-L03-Q17",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "أي من التقنيات التالية تستخدم لإضافة السلوك التفاعلي للصفحة؟",
+          "options": [
+            "HTML",
+            "CSS",
+            "JavaScript",
+            "SQL"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "JavaScript"
+        },
+        {
+          "id": "AR-U03-L03-Q18",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "العنصر <footer> في HTML يستخدم لـ:",
+          "options": [
+            "عرض المحتوى الرئيسي.",
+            "عرض التذييل في أسفل الصفحة.",
+            "عرض العنوان الرئيسي.",
+            "التنقل بين أجزاء الموقع."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "عرض التذييل في أسفل الصفحة."
+        },
+        {
+          "id": "AR-U03-L03-Q19",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "رمز «الأولوية للجوال» في التصميم المتجاوب يعني:",
+          "options": [
+            "تصميم الصفحة أولا لأجهزة الكمبيوتر.",
+            "تصميم الصفحة أولا للشاشات الصغيرة مثل الهواتف.",
+            "استخدام JavaScript لإضافة تفاعلية.",
+            "تحسين سرعة الخادم."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "تصميم الصفحة أولا للشاشات الصغيرة مثل الهواتف."
+        },
+        {
+          "id": "AR-U03-L03-Q20",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "أي مما يأتي يعد إطار عمل JavaScript يتيح بناء تطبيقات تدريجيا؟",
+          "options": [
+            "React",
+            "Vue",
+            "Next.js",
+            "HTML"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Vue"
+        }
+      ]
+    }
+  ]
+}

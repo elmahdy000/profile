@@ -19,6 +19,7 @@ import {
   Clock,
   FileText,
   FolderOpen,
+  ClipboardCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -31,11 +32,14 @@ import { KholasaFlashcardsView } from "./KholasaFlashcardsView";
 import { KholasaDefinitionsView } from "./KholasaDefinitionsView";
 import { KholasaExplanationView } from "./KholasaExplanationView";
 import { KholasaLessonQuestionsView } from "./KholasaLessonQuestionsView";
+import { KholasaLessonAssessmentsView } from "./KholasaLessonAssessmentsView";
 import type { KholasaMaterial } from "./types";
 import type { Student } from "@/types/platform";
 
 interface KholasaLessonsTabProps {
   onPlayVideo?: (videoId: number) => void;
+  onStartQuizById?: (quizId: number) => void;
+  onOpenQuestionSearch?: () => void;
   student?: Student | null;
   isLanguages?: boolean;
   initialUnit?: string | null;
@@ -51,10 +55,13 @@ type LessonStudyTab =
   | "mindmap"
   | "flashcards"
   | "questions"
+  | "assessments"
   | "sections";
 
 export function KholasaLessonsTab({
   onPlayVideo,
+  onStartQuizById,
+  onOpenQuestionSearch,
   student,
   isLanguages,
   initialUnit,
@@ -361,6 +368,13 @@ export function KholasaLessonsTab({
         icon: HelpCircle,
         iconTint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
       },
+      {
+        id: "assessments",
+        label: "التقييمات",
+        meta: "تقييمات الدرس",
+        icon: ClipboardCheck,
+        iconTint: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+      },
       ...(showSectionsTab
         ? [
             {
@@ -607,6 +621,14 @@ export function KholasaLessonsTab({
           />
         )}
 
+        {studyTab === "assessments" && (
+          <KholasaLessonAssessmentsView
+            key={activeMaterial.id}
+            materialId={activeMaterial.id}
+            onStartQuizById={onStartQuizById}
+          />
+        )}
+
         {studyTab === "sections" && hasSections && (
           <div className="space-y-4">
             {activeMaterial.structuredSections.map((sec, idx) => (
@@ -663,6 +685,18 @@ export function KholasaLessonsTab({
               className="w-full h-9 rounded-xl border border-border bg-background pr-9 pl-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
           </div>
+          {onOpenQuestionSearch && (
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={onOpenQuestionSearch}
+              className="h-9 rounded-xl text-xs font-extrabold gap-1.5 cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5" />
+              ابحث عن أي سؤال وإجابته
+            </Button>
+          )}
           <Button
             type="button"
             variant={onlyBookmarked ? "default" : "outline"}

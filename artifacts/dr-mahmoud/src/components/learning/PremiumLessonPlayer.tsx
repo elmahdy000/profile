@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  BookOpen, Captions, Check, ChevronLeft, ChevronRight, Clock3, Eye,
+  BookOpen, Captions, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Eye,
   FileText, FolderOpen, Gauge, HelpCircle, Layers, ListVideo, Loader2, Lock, Map as MapIcon, Maximize, MessageCircle,
   Minimize, Pause, PictureInPicture, Play, RefreshCw, RotateCcw, RotateCw, Sparkles, StickyNote,
   UploadCloud, Volume2, VolumeX, X,
@@ -15,6 +15,7 @@ import { KholasaMindMapView } from "@/components/kholasa/KholasaMindMapView";
 import { KholasaFlashcardsView } from "@/components/kholasa/KholasaFlashcardsView";
 import { KholasaDefinitionsView } from "@/components/kholasa/KholasaDefinitionsView";
 import { KholasaLessonQuestionsView } from "@/components/kholasa/KholasaLessonQuestionsView";
+import { KholasaLessonAssessmentsView } from "@/components/kholasa/KholasaLessonAssessmentsView";
 import type { KholasaMaterial } from "@/components/kholasa/types";
 import {
   saveLessonPackage,
@@ -393,7 +394,7 @@ export function PremiumLessonPlayer({ item, lessons, files = [], quizzes = [], o
   const [showSpeed, setShowSpeed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [playlistOpen, setPlaylistOpen] = useState(false);
-  const [tab, setTab] = useState<"overview" | "definitions" | "kholasa" | "mindmap" | "flashcards" | "lesson-questions" | "summary" | "files" | "notes" | "questions">("overview");
+  const [tab, setTab] = useState<"overview" | "definitions" | "kholasa" | "mindmap" | "flashcards" | "lesson-questions" | "lesson-assessments" | "summary" | "files" | "notes" | "questions">("overview");
   const [kholasaMaterial, setKholasaMaterial] = useState<KholasaMaterial | null>(null);
   const [noteText, setNoteText] = useState("");
   const [notes, setNotes] = useState<LessonNote[]>([]);
@@ -1139,6 +1140,7 @@ export function PremiumLessonPlayer({ item, lessons, files = [], quizzes = [], o
                   ['mindmap', `الخرائط الذهنية (${kholasaMaterial.mindmapImages?.length || 0})`, MapIcon] as const,
                   ['flashcards', `التسميع (${kholasaMaterial.flashcards?.length || 0})`, Layers] as const,
                   ['lesson-questions', 'أسئلة الدرس 📝', HelpCircle] as const,
+                  ['lesson-assessments', 'التقييمات ⭐', ClipboardCheck] as const,
                 ] : []),
                 ['summary', 'رفع التلخيص 📝', UploadCloud],
                 ['files', 'ملفات الدرس', FolderOpen],
@@ -1152,6 +1154,7 @@ export function PremiumLessonPlayer({ item, lessons, files = [], quizzes = [], o
                 {tab === "mindmap" && kholasaMaterial && <KholasaMindMapView title={kholasaMaterial.mindmapTitle || kholasaMaterial.lesson} images={kholasaMaterial.mindmapImages} darkSurface />}
                 {tab === "flashcards" && kholasaMaterial && <KholasaFlashcardsView materialId={kholasaMaterial.id} cards={kholasaMaterial.flashcards} darkSurface />}
                 {tab === "lesson-questions" && kholasaMaterial && <KholasaLessonQuestionsView key={kholasaMaterial.id} materialId={kholasaMaterial.id} initialCounts={kholasaMaterial.questionCounts} darkSurface />}
+                {tab === "lesson-assessments" && kholasaMaterial && <KholasaLessonAssessmentsView key={kholasaMaterial.id} materialId={kholasaMaterial.id} darkSurface />}
                 {tab === "summary" && <LessonSummaryUploadPanel videoItem={item} />}
                 {tab === "files" && <div className="grid gap-2 sm:grid-cols-2">{resources.length ? resources.map(file => <a key={file.id} href={`/api/learning/files/${file.id}/preview?deviceId=${encodeURIComponent(localStorage.getItem("dr_mahmoud_device_id") || "")}`} target="_blank" rel="noreferrer" className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-3 hover:border-sky-400/40 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><FileText className="h-5 w-5 text-sky-400" /><span className="min-w-0 flex-1 truncate text-sm font-bold text-white">{file.title}</span><Eye className="h-4 w-4 text-slate-400" /></a>) : <p className="text-sm text-slate-400">لا توجد ملفات مرفقة بهذا الدرس.</p>}</div>}
                 {tab === "notes" && <div><div className="flex gap-2"><textarea value={noteText} onChange={event => setNoteText(event.target.value)} placeholder="اكتب ملاحظة مرتبطة بالوقت الحالي..." className="min-h-20 flex-1 resize-none rounded-xl border border-white/10 bg-slate-950 p-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500" /><button onClick={addNote} disabled={!noteText.trim()} className="h-11 self-end rounded-xl bg-sky-500 px-4 text-sm font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40">حفظ</button></div><div className="mt-4 space-y-2">{notes.map(note => <button key={note.id} onClick={() => { if (videoRef.current) { videoRef.current.currentTime = note.at; void videoRef.current.play(); } }} className="flex w-full gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-right hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><span className="font-mono text-xs font-bold text-sky-400">{formatTime(note.at)}</span><span className="text-sm text-white">{note.text}</span></button>)}</div></div>}

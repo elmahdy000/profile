@@ -1,0 +1,454 @@
+{
+  "language": "en",
+  "unit_number": 3,
+  "unit_title": "Web Applications",
+  "question_type": "essay",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1(1).pdf",
+  "total_questions": 60,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "3-1",
+      "lesson_title": "The Overall Structure of Web Applications",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L01-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Define a web application.",
+          "modelAnswer": "A web application is an application used through a web browser without needing to install dedicated software."
+        },
+        {
+          "id": "EN-U03-L01-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "List the main layers that a web application consists of.",
+          "modelAnswer": "Frontend, Backend, and Database."
+        },
+        {
+          "id": "EN-U03-L01-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Compare the role of the frontend and the backend in a social networking application.",
+          "modelAnswer": "The frontend displays timelines and post screens and receives user input. The backend determines the audience for posts and controls push notifications."
+        },
+        {
+          "id": "EN-U03-L01-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "How does the backend handle the data received from the frontend and the data stored in the database in an E-commerce website?",
+          "modelAnswer": "The backend processes search or order requests from the frontend, retrieves relevant product or customer data from the database, checks stock, handles payment processing, and returns results to the frontend."
+        },
+        {
+          "id": "EN-U03-L01-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Design a structural diagram showing how the three layers cooperate to perform user actions.",
+          "modelAnswer": "Frontend ⇄ Backend ⇄ Database Request: frontend → backend → database. Data returns to the backend, which processes it and returns results to the frontend."
+        },
+        {
+          "id": "EN-U03-L01-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Discuss the importance of the database tier in E-commerce websites.",
+          "modelAnswer": "The database organizes, stores, and manages product information, order history, and customer information. It retrieves data when needed and records new data."
+        },
+        {
+          "id": "EN-U03-L01-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Explain the overall structure of web applications and the three layers.",
+          "modelAnswer": "A web application consists of three cooperating tiers: the frontend displays screens and accepts input; the backend performs server-side processing and makes decisions; the database stores, manages, and retrieves data."
+        },
+        {
+          "id": "EN-U03-L01-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Explain how the three tiers integrate to provide a video-sharing service, mentioning an example of a function for each layer.",
+          "modelAnswer": "The frontend displays video playback and search screens and receives user actions. The backend selects recommended videos and aggregates view counts. The database stores videos, user information, and viewing history."
+        },
+        {
+          "id": "EN-U03-L01-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Explain the difference between the frontend and backend in web applications, providing an example for each.",
+          "modelAnswer": "The frontend is the visible part running in the browser, such as a search screen. The backend performs hidden server-side processing, such as searching for matching products or authenticating a login."
+        },
+        {
+          "id": "EN-U03-L01-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain the role of the database in a web application and how it interacts with the backend to display results to the user.",
+          "modelAnswer": "The database organizes, stores, and retrieves data. The backend requests the required data, processes the returned information, and sends the results to the frontend for display."
+        },
+        {
+          "id": "EN-U03-L01-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Trace the steps of a product search request in an online store across the three-layer architecture, and explain the role of each layer.",
+          "modelAnswer": "The frontend receives search keywords and sends them to the backend. The backend searches the database for matching products. The database returns their data; the backend organizes the results and sends them to the frontend, which displays them."
+        },
+        {
+          "id": "EN-U03-L01-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Design an appropriate distribution of responsibilities for an e-commerce web application and justify your decisions.",
+          "modelAnswer": "Frontend: product listings, cart screens, and order input. Backend: stock checking and payment processing. Database: product, order, and customer records. Each tier handles its own responsibilities, and they cooperate to complete the order."
+        },
+        {
+          "id": "EN-U03-L01-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain the concept of a web application, citing examples from your daily life.",
+          "modelAnswer": "A web application runs through a web browser without requiring dedicated software to be installed. Examples include YouTube, Amazon, Gmail, and Google Maps."
+        },
+        {
+          "id": "EN-U03-L01-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the importance of dividing a web application into main layers.",
+          "modelAnswer": "Dividing the application into tiers separates display and interaction, processing and control, and data storage and management. The three tiers cooperate to turn user actions into results."
+        },
+        {
+          "id": "EN-U03-L01-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Explain how the three layers collaborate when using a social networking site.",
+          "modelAnswer": "The frontend displays timelines and post screens and sends user input. The backend processes it, determines the audience, and controls notifications. The database stores and retrieves posts, follower relationships, and messages."
+        },
+        {
+          "id": "EN-U03-L01-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Analyze the role of the back-end in an e-commerce website.",
+          "modelAnswer": "The backend processes user requests, searches for products, checks stock, handles payment processing, communicates with the database, and returns results to the frontend."
+        },
+        {
+          "id": "EN-U03-L01-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "What is the role of the frontend in a video website?",
+          "modelAnswer": "It displays video playback and search screens and receives user operations such as searching and selecting videos."
+        },
+        {
+          "id": "EN-U03-L01-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "What is the role of the database in a social networking service?",
+          "modelAnswer": "It stores, manages, and retrieves post data, follower relationships, and messages."
+        },
+        {
+          "id": "EN-U03-L01-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Identify the cooperation steps when sending an email.",
+          "modelAnswer": "The frontend receives the recipient, subject, and message and sends the request to the backend. The backend processes the sending operation, uses the database to record message data, and returns a result for the frontend to display."
+        },
+        {
+          "id": "EN-U03-L01-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "What is the importance of having a strong backend layer in E-commerce?",
+          "modelAnswer": "A strong backend performs server-side processing and control, including stock checks, payment processing, and retrieving or recording data through the database. This supports the correct operation of the online store."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "3-2",
+      "lesson_title": "Web Application Communication Methods",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L02-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain the Client-Server Model.",
+          "modelAnswer": "The client requests data or processing from the server. The server receives and processes the request, then returns a response. A web browser or smartphone app can act as the client."
+        },
+        {
+          "id": "EN-U03-L02-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Design a diagram showing how communication occurs between the client and the server.",
+          "modelAnswer": "Client → Request → Server Client ← Response ← Server"
+        },
+        {
+          "id": "EN-U03-L02-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Why is HTTPS considered more secure than HTTP? Give an example.",
+          "modelAnswer": "HTTPS adds TLS encryption to HTTP, reducing the risk of third parties reading communication content. For example, a login page uses HTTPS to protect login information during transmission."
+        },
+        {
+          "id": "EN-U03-L02-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Explain the difference between GET and POST methods, giving an example of each.",
+          "modelAnswer": "GET requests data from the server, such as a web page or search results. POST sends data to the server, such as login information or submitted form contents."
+        },
+        {
+          "id": "EN-U03-L02-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Explain the meaning of status code 200 in HTTP.",
+          "modelAnswer": "200 means success: the server has processed the request successfully."
+        },
+        {
+          "id": "EN-U03-L02-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "What does status code 404 mean? When does it appear?",
+          "modelAnswer": "404 means page or resource not found. It appears when the requested URL or resource does not exist."
+        },
+        {
+          "id": "EN-U03-L02-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "What is the role of status code 500 in communication between the client and server?",
+          "modelAnswer": "500 indicates an internal server error: a problem occurred on the server side while handling the request."
+        },
+        {
+          "id": "EN-U03-L02-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "What is an API? How does it help in web application development?",
+          "modelAnswer": "An API (Application Programming Interface) is a system for exchanging data between different pieces of software. It allows the frontend to send requests to the backend and receive data."
+        },
+        {
+          "id": "EN-U03-L02-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Explain the Client-Server model.",
+          "modelAnswer": "The client sends a request for data or processing. The server receives and processes it and returns a response."
+        },
+        {
+          "id": "EN-U03-L02-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Why should HTTPS be used on a login page?",
+          "modelAnswer": "HTTPS adds TLS encryption to HTTP, reducing the risk of third parties reading login information, such as passwords, during transmission."
+        },
+        {
+          "id": "EN-U03-L02-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "What is the role of the Application Programming Interface (API) in web applications?",
+          "modelAnswer": "An API enables software components to exchange data. In web applications, the frontend often uses an API to send requests to the backend and receive data."
+        },
+        {
+          "id": "EN-U03-L02-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Explain status code 200.",
+          "modelAnswer": "HTTP status code 200 indicates that a request was processed successfully."
+        },
+        {
+          "id": "EN-U03-L02-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain why the request-response model is essential in web applications, including a practical example.",
+          "modelAnswer": "The request-response model enables a client to ask for data or processing and receive the result from the server. For example, a browser requests search results, and the server processes the request and returns the results for display."
+        },
+        {
+          "id": "EN-U03-L02-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Distinguish between GET and POST methods, and identify appropriate uses for each of them.",
+          "modelAnswer": "GET is used to obtain data, such as a web page or search results. POST is used to submit data, such as login details or form contents."
+        },
+        {
+          "id": "EN-U03-L02-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Explain the importance of HTTPS protocol during transmission across the network.",
+          "modelAnswer": "HTTPS adds TLS encryption to HTTP, protecting the content of communication during transmission and reducing the risk of eavesdropping."
+        },
+        {
+          "id": "EN-U03-L02-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Design an appropriate communication method for a web application task, an Example of (registering a new user).",
+          "modelAnswer": "The client collects registration form data and sends it to the server using POST over HTTPS. The server processes the registration and returns a response indicating the result; the frontend displays it."
+        },
+        {
+          "id": "EN-U03-L02-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Explain how the server handles requests received from the client, and what happens if the request is incorrect or does not exist.",
+          "modelAnswer": "The server receives the request, processes the requested operation, and returns a response with a status code. A successful request returns 200, a missing resource returns 404, and a server-side failure returns 500."
+        },
+        {
+          "id": "EN-U03-L02-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Explain the role of Application Programming Interfaces (API) in connecting different applications.",
+          "modelAnswer": "APIs provide a defined way for different software applications to send requests and exchange data. For example, the frontend uses an API to request data from the backend and receives the response."
+        },
+        {
+          "id": "EN-U03-L02-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Explain how JSON format is used in data exchange, and why is it considered suitable for web applications?",
+          "modelAnswer": "JSON (JavaScript Object Notation) represents structured data in a text format using objects and arrays. It is easy for humans to read and for computers to process, so it is commonly used to exchange data through APIs."
+        },
+        {
+          "id": "EN-U03-L02-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Suggest a scenario for a web application that requires using the POST method, and explain the reason for your choice.",
+          "modelAnswer": "Submitting a registration form is a suitable example. POST is used because the client needs to send the entered form data to the server for processing."
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "3-3",
+      "lesson_title": "Fundamentals of Frontend Technology",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U03-L03-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain the role of HTML, CSS, and JavaScript in building a web page.",
+          "modelAnswer": "HTML defines the page structure, including headings, paragraphs, images, and links. CSS specifies appearance, such as colors, layout, and fonts. JavaScript adds behavior and interactivity."
+        },
+        {
+          "id": "EN-U03-L03-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Why is semantic HTML important in building web pages?",
+          "modelAnswer": "Semantic HTML uses tags that indicate the meaning of each part of a page. It improves accessibility by helping screen readers understand the structure and improves SEO by helping search engines understand the content."
+        },
+        {
+          "id": "EN-U03-L03-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Explain how responsive design improves user experience.",
+          "modelAnswer": "Responsive design automatically adjusts the layout to different screen sizes, such as computers, tablets, and smartphones, making the same page easy to view on each device."
+        },
+        {
+          "id": "EN-U03-L03-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Explain the benefit of using a framework in frontend development.",
+          "modelAnswer": "A framework provides commonly used functions and components in advance. Developers can reuse them instead of writing all code from scratch, making development more efficient."
+        },
+        {
+          "id": "EN-U03-L03-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Give an example of a semantic HTML element and write its function.",
+          "modelAnswer": "<header> identifies the header at the top of a web page. Other examples include <nav> for navigation, <main> for main content, and <footer> for the footer."
+        },
+        {
+          "id": "EN-U03-L03-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Discuss how CSS contributes to improving the visual appearance of a page.",
+          "modelAnswer": "CSS specifies colors, layout, sizes, fonts, and other visual properties, giving the web page an organized and readable appearance."
+        },
+        {
+          "id": "EN-U03-L03-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "What is the difference between the React library and the Next.js framework?",
+          "modelAnswer": "React is a library for building user interfaces and efficiently updating parts of the screen. Next.js is a framework built on React that adds features such as faster page rendering and routing."
+        },
+        {
+          "id": "EN-U03-L03-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Why is the mobile-first approach important in responsive design?",
+          "modelAnswer": "Mobile-first prioritizes small screens such as smartphones at the design stage. Since websites are frequently accessed on smartphones, it helps ensure the page is usable on small screens before adapting it to larger displays."
+        },
+        {
+          "id": "EN-U03-L03-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the role of HTML in building a web page.",
+          "modelAnswer": "HTML defines the structure or skeleton of a web page by describing elements such as headings, paragraphs, images, and links."
+        },
+        {
+          "id": "EN-U03-L03-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain how CSS helps improve the appearance of a web page.",
+          "modelAnswer": "CSS controls the appearance of a web page, including colors, layout, sizes, and fonts, making its content easier to view."
+        },
+        {
+          "id": "EN-U03-L03-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "What is responsive design?",
+          "modelAnswer": "Responsive design is a design concept in which the layout automatically adjusts to different screen sizes, such as PCs, smartphones, and tablets."
+        },
+        {
+          "id": "EN-U03-L03-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "What is the benefit of using a framework?",
+          "modelAnswer": "A framework provides ready-made functions and components, reducing the need to write all code from scratch and making development more efficient."
+        },
+        {
+          "id": "EN-U03-L03-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain how HTML, CSS, and JavaScript work together to create a complete web page.",
+          "modelAnswer": "HTML builds the structure, CSS controls the appearance, and JavaScript adds behavior, such as responding to button presses or updating part of a screen. The three technologies work together to create the page."
+        },
+        {
+          "id": "EN-U03-L03-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Provide an example of a semantic HTML element and explain its benefit in improving accessibility.",
+          "modelAnswer": "<main> identifies the main content. Semantic elements help screen readers understand the structure correctly, making information easier to convey to users with visual impairments."
+        },
+        {
+          "id": "EN-U03-L03-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Explain the concept of mobile-first in responsive design, and why it is used?",
+          "modelAnswer": "Mobile-first means prioritizing small screens, especially smartphones, during the design stage. It is used because many users access websites on smartphones and need an easy-to-view layout."
+        },
+        {
+          "id": "EN-U03-L03-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Mention two common web development libraries and frameworks, explaining their characteristics.",
+          "modelAnswer": "React: a JavaScript library for building user interfaces and efficiently updating parts of the screen. Vue: a framework with a simple structure that allows applications to be built incrementally from small features."
+        },
+        {
+          "id": "EN-U03-L03-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "How does JavaScript add interactivity to a web page? Give a practical example.",
+          "modelAnswer": "JavaScript responds to user actions and can update only part of the screen. For example, pressing a button can increase a displayed counter without reloading the whole page."
+        },
+        {
+          "id": "EN-U03-L03-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Mention the benefits of using semantic HTML for search engines.",
+          "modelAnswer": "Semantic HTML uses tags with meaningful names, helping search engines understand the content of a web page correctly and making it more likely to be displayed appropriately in search results."
+        },
+        {
+          "id": "EN-U03-L03-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Explain how responsive design improves user experience on smartphones.",
+          "modelAnswer": "Responsive design adjusts a page layout to smartphone screen sizes, making the same content easy to view without needing a separate page for each device."
+        },
+        {
+          "id": "EN-U03-L03-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the role of the Next.js framework in modern web application development.",
+          "modelAnswer": "Next.js is a framework built on React. It adds mechanisms such as page rendering and routing, including features that speed up page display, and helps developers build web applications efficiently."
+        }
+      ]
+    }
+  ]
+}

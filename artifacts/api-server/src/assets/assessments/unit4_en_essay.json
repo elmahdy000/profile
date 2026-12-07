@@ -1,0 +1,602 @@
+{
+  "language": "en",
+  "unit_number": 4,
+  "unit_title": "Web and Media Design",
+  "question_type": "essay",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1(1).pdf",
+  "total_questions": 80,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "4-1",
+      "lesson_title": "Types and Characteristics of Media",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L01-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Compare television and radio in terms of the type of information they communicate and communication method.",
+          "modelAnswer": "Television conveys video and audio, appealing to sight and hearing and reaching many people simultaneously. Radio conveys audio only and can be received while doing other tasks. Both are generally one-way media."
+        },
+        {
+          "id": "EN-U04-L01-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Explain the main strengths and constraints of websites compared with traditional media.",
+          "modelAnswer": "Websites combine diverse media, allow updates at any time, can be accessed from almost anywhere, support two-way interaction, and require only a browser. They normally need Internet access; users must actively access them, and display and loading speed vary by device and network."
+        },
+        {
+          "id": "EN-U04-L01-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Identify the most suitable medium for reaching many people at once with video. Explain why it is suitable.",
+          "modelAnswer": "Television is suitable because it combines video and sound and can reach many people simultaneously."
+        },
+        {
+          "id": "EN-U04-L01-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Explain why organizations often combine multiple media, such as directing viewers from a TV commercial to a website, rather than relying on one single medium.",
+          "modelAnswer": "Each medium has different strengths. A TV commercial reaches many people at once, while the website provides detailed information that users can access at any time. Combining them supports both purposes."
+        },
+        {
+          "id": "EN-U04-L01-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Compare a newspaper with a website in terms of the types of media available, interaction, and the ability to update information.",
+          "modelAnswer": "A newspaper contains printed text and images, remains physically available, and is one-way; updating it requires a new edition. A website combines text, images, video and audio, can be updated at any time, and supports two-way interaction through forms and comments."
+        },
+        {
+          "id": "EN-U04-L01-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Identify a suitable medium for spreading information widely and rapidly. Give one reason for your choice.",
+          "modelAnswer": "SNS (social networking services) are suitable because users can post, share and spread information rapidly through word of mouth."
+        },
+        {
+          "id": "EN-U04-L01-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Explain how a website can combine diverse information and support two-way interaction.",
+          "modelAnswer": "A website can present text, images, video and audio together. Forms and comments allow users to respond to the sender and participate in two-way interaction."
+        },
+        {
+          "id": "EN-U04-L01-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "State two of constraints of using a website as the main communication channel for a service organization targeting families with no home Internet access.",
+          "modelAnswer": "A website normally requires an Internet connection, and information does not reach users unless they actively access it. These constraints make it harder to reach families without home Internet access."
+        },
+        {
+          "id": "EN-U04-L01-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Compare television and newspapers in terms of their characteristics, the type of information they convey, the medium they use, and their reliance on an Internet connection.",
+          "modelAnswer": "Television conveys video and audio through broadcasting, reaches many people simultaneously and is generally one-way. A newspaper is a physical printed medium containing text and images, also one-way. Conventional TV broadcasts and printed newspapers can be accessed without an Internet connection."
+        },
+        {
+          "id": "EN-U04-L01-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain the five main strengths of websites.",
+          "modelAnswer": "(1) Combine text, images and video. (2) Update information at any time. (3) Access from almost anywhere in the world. (4) Support two-way interaction through forms and comments. (5) Use with only a browser, without installing a dedicated app."
+        },
+        {
+          "id": "EN-U04-L01-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Explain how television, a website, and SNS can be combined as complementary media. Give example for your answer.",
+          "modelAnswer": "For example, TV advertising informs many people about an event, a website provides its detailed schedule, and SNS lets users share the announcement widely. Each medium complements the others."
+        },
+        {
+          "id": "EN-U04-L01-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Discuss three constraints of websites and explain how each may affect the user experience.",
+          "modelAnswer": "(1) Internet access is normally required, so users without it cannot readily access the site. (2) Users must actively visit the site to receive information. (3) Display and loading speed vary by device and network, affecting ease of access and viewing."
+        },
+        {
+          "id": "EN-U04-L01-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain the characteristics of radio, including the advantage of listening while traveling and the constraint of being a one-way medium.",
+          "modelAnswer": "Radio conveys audio only and appeals to hearing. It can be received almost anywhere, subject to coverage, including while traveling or performing other tasks. As a one-way medium, it does not normally allow the receiver to respond directly."
+        },
+        {
+          "id": "EN-U04-L01-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Explain how websites can provide two-way interaction. Refer to appropriate tools or features.",
+          "modelAnswer": "Websites support two-way interaction through forms and comments, which allow users to submit information, respond and participate rather than only receive content."
+        },
+        {
+          "id": "EN-U04-L01-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "State an appropriate purpose for each of the following: television, websites, email, and SNS.",
+          "modelAnswer": "Television: inform many people simultaneously. Websites: provide detailed information. Email: deliver information directly to specific individuals. SNS: spread information rapidly through user sharing."
+        },
+        {
+          "id": "EN-U04-L01-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the challenges organizations face when trying to reach an audience without home Internet access. Suggest suitable alternative media or solutions.",
+          "modelAnswer": "Without home Internet access, people may not be able to view a website. Television or radio can reach many people, and printed newspapers can provide information without an Internet connection. Combine suitable offline media with the website."
+        },
+        {
+          "id": "EN-U04-L01-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the role and characteristics of printed newspapers compared with modern digital media, focusing on the way of interaction and physical presence.",
+          "modelAnswer": "A newspaper presents text and images in a physical printed form that can be read offline. Its communication is one-way. Websites and SNS can combine multimedia and support two-way interaction; SNS also enables rapid sharing."
+        },
+        {
+          "id": "EN-U04-L01-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Explain how an appropriate medium can be selected by analyzing the audience, purpose, and intended message.",
+          "modelAnswer": "Identify the purpose, intended message, target audience and available resources. Choose media whose strengths match these needs: TV for wide reach, websites for detail, email for individual delivery and SNS for sharing."
+        },
+        {
+          "id": "EN-U04-L01-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Explain the importance of combining different media in communication campaigns and directing audiences effectively between them.",
+          "modelAnswer": "Combining media makes use of their complementary strengths. For example, a TV advertisement or SNS post attracts attention and directs users to a website for details. This supports both wide reach and access to detailed information."
+        },
+        {
+          "id": "EN-U04-L01-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Distinguish between one-way and two-way interaction. Give one example of each.",
+          "modelAnswer": "One-way interaction sends information from sender to receiver without a direct response, such as conventional TV. Two-way interaction allows users to respond and participate, such as a website with comments or forms."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "4-2",
+      "lesson_title": "Information Design and User Experience for Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L02-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain what is meant by a persona. Explain how personas help a design team throughout the design process without relying on personal assumptions.",
+          "modelAnswer": "A persona is a concrete representation of a typical target user, based as far as possible on research or data about needs, goals, behavior and context. It helps the team consider what that user needs instead of relying on personal assumptions."
+        },
+        {
+          "id": "EN-U04-L02-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Explain the main purpose of a wireframe before visual design begins. Why is agreeing on the wireframe first useful for reaching agreement among stakeholders?",
+          "modelAnswer": "A wireframe is a rough blueprint showing the placement and priority of information without colors or decoration. Agreeing on information structure first prevents discussion from drifting toward personal visual preferences and helps stakeholders reach agreement."
+        },
+        {
+          "id": "EN-U04-L02-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Distinguish between designing a website according to the creator’s perspective and using a user-centered design (UCD) approach.",
+          "modelAnswer": "Creator-centered design prioritizes the convenience or preferences of the creator. UCD designs from the user's perspective, beginning with users' needs and the situations in which they use the website."
+        },
+        {
+          "id": "EN-U04-L02-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "What is meant by usability and accessibility in the context of website design?",
+          "modelAnswer": "Usability refers to how easily and effectively users can achieve their goals. Accessibility means making the website usable by a wide range of people, including people with disabilities."
+        },
+        {
+          "id": "EN-U04-L02-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Explain the Contrast principle in CRAP. Describe how it can be applied to emphasize important elements and make the priority of information clear.",
+          "modelAnswer": "Contrast makes information priority clear and highlights important elements. For example, use large bold headings distinct from body text and accent colors for important buttons."
+        },
+        {
+          "id": "EN-U04-L02-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Explain how applying the Proximity principle by placing related information close together helps users perceive it as a single group at a glance.",
+          "modelAnswer": "Proximity places related information close together, such as a product image, name and price. Appropriate spacing between groups lets users recognize each group at a glance."
+        },
+        {
+          "id": "EN-U04-L02-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Identify the four CRAP design principles and briefly explain how they help organize the appearance of web pages.",
+          "modelAnswer": "Contrast highlights priority; Repetition creates consistency; Alignment positions elements along common baselines; Proximity groups related information. Together they make pages easier to view and understand."
+        },
+        {
+          "id": "EN-U04-L02-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Explain how developing a persona, creating a wireframe, and applying the CRAP principles work together to achieve a successful user-centered design.",
+          "modelAnswer": "A persona identifies who the user is and what they need. A wireframe organizes information according to those needs before styling. CRAP principles then improve clarity and consistency, keeping design focused on the user."
+        },
+        {
+          "id": "EN-U04-L02-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the importance of understanding the user and their usage context as a first step in effective web design, and how this protects the design from the pitfall of relying on designer's personal taste.",
+          "modelAnswer": "Understanding users' needs and usage situations gives design decisions a concrete basis. A persona helps the team focus on the target user's perspective rather than the creator's personal taste."
+        },
+        {
+          "id": "EN-U04-L02-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain the technical and design purpose of using a wireframe, clarifying why the selection of colors, fonts, and decorative elements is deferred to later stages.",
+          "modelAnswer": "A wireframe determines the layout, placement and priority of information before visual styling. Delaying colors, fonts and decorations keeps discussions focused on the information structure and makes agreement easier."
+        },
+        {
+          "id": "EN-U04-L02-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "List the four CRAP design principles, explaining the functional purpose of each in facilitating page comprehension and the user browsing experience.",
+          "modelAnswer": "Contrast makes important elements stand out. Repetition unifies colors, sizes and fonts. Alignment gives order through common baselines. Proximity places related elements together and separates different groups."
+        },
+        {
+          "id": "EN-U04-L02-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Explain in details the role of the User-Centered Design (UCD) approach in improving usability metrics and digital accessibility for individuals with special needs.",
+          "modelAnswer": "UCD starts with users' needs and usage context and guides decisions from their perspective. Evaluating and improving the interface helps users complete tasks more easily and effectively and makes services accessible to a wider range of people, including those with disabilities."
+        },
+        {
+          "id": "EN-U04-L02-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain how a persona based on research or real data helps a team discuss the needs of a particular type of user accurately.",
+          "modelAnswer": "Research or real data helps define a concrete target user with representative goals, needs, behavior and context. The team can then discuss what that user needs rather than relying on individual assumptions."
+        },
+        {
+          "id": "EN-U04-L02-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Explain how Contrast can emphasize headings and important buttons while maintaining readability and avoiding reliance on color alone.",
+          "modelAnswer": "Make headings larger and bolder than body text, and use a distinct accent for important buttons. Maintain readable text and use differences in size, weight or labels as well as color to communicate importance."
+        },
+        {
+          "id": "EN-U04-L02-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "Using examples, explain how Alignment can create a consistent visual system based on the design grid and language direction.",
+          "modelAnswer": "Alignment gives order by placing elements along common baselines and following consistent layout rules. For example, align text and images to shared edges; in Arabic interfaces, follow the right-to-left reading direction and design grid consistently."
+        },
+        {
+          "id": "EN-U04-L02-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Explain the relationship between the UCD lifecycle and testing solutions with users to improve interfaces iteratively. Justify your answer.",
+          "modelAnswer": "UCD begins with user needs and context. Testing solutions with users reveals difficulties, and feedback guides changes. Repeating evaluation and improvement keeps the interface aligned with users' needs."
+        },
+        {
+          "id": "EN-U04-L02-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Explain how a carefully designed wireframe can help stakeholders and the technical team agree on the organization and placement of information independently of visual appearance",
+          "modelAnswer": "A wireframe shows what information goes where and its priority without decorative details. Stakeholders and the technical team can agree on layout and structure before discussing colors, fonts and other visual choices."
+        },
+        {
+          "id": "EN-U04-L02-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Compare Repetition and Proximity in terms of their visual effects on the organization of web-page content.",
+          "modelAnswer": "Repetition repeats visual properties such as headings' fonts and colors, giving consistency across pages. Proximity groups related information together with appropriate spacing between groups, making relationships clear."
+        },
+        {
+          "id": "EN-U04-L02-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Explain how ignoring Accessibility standards can prevent certain groups of users, such as people with low vision or disabilities, from interacting effectively with the services provided by a website.",
+          "modelAnswer": "Ignoring accessibility can make information or controls difficult to perceive or use for people with low vision or other disabilities. Designing for a wider range of users helps them interact with website services effectively."
+        },
+        {
+          "id": "EN-U04-L02-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Describe the main stages of user-centered design (UCD) starting from understanding user needs to evaluating and testing the website.",
+          "modelAnswer": "Understand users and their usage context; define a persona and user needs; plan information placement using a wireframe; design the interface using clear principles; evaluate and test with users, then improve the design based on feedback."
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "4-3",
+      "lesson_title": "Methods for Evaluating Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L03-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Distinguish between qualitative and quantitative evaluation in terms of the focus and purpose of each when evaluating websites.",
+          "modelAnswer": "Qualitative evaluation explores the reasons behind users' behavior and experience. Quantitative evaluation uses numerical data to measure behavior and outcomes objectively. The first explains why; the second shows how much."
+        },
+        {
+          "id": "EN-U04-L03-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Explain usability testing as a qualitative evaluation technique and how it can improve user interface.",
+          "modelAnswer": "Usability testing observes users carrying out actual tasks to identify points that are difficult to use. The team uses these findings to improve the user interface."
+        },
+        {
+          "id": "EN-U04-L03-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Briefly explain what is meant by “web analytics” and how it is used as a quantitative evaluation tool.",
+          "modelAnswer": "Web analytics analyzes how a website is accessed using numerical data. It supports quantitative evaluation through indicators such as page views, bounce rate and conversion rate."
+        },
+        {
+          "id": "EN-U04-L03-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "State two key metrics used in web analytics and explain the purpose of each.",
+          "modelAnswer": "Page views (PV) count how many times a page is viewed and indicate exposure. Conversion rate (CVR) measures the proportion of visits that achieve a target action, such as registration or purchase."
+        },
+        {
+          "id": "EN-U04-L03-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Define heuristic evaluation. Who conducts it, and how is it related to user interface rules?",
+          "modelAnswer": "Heuristic evaluation is a qualitative method in which experts identify UI problems using rules of thumb (heuristics), such as consistency, error prevention and visibility of system status."
+        },
+        {
+          "id": "EN-U04-L03-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "State three examples of heuristics used to evaluate a user interface and briefly explain one of them.",
+          "modelAnswer": "Consistency, error prevention and visibility of system status. For example, visibility of system status means clearly informing users about processing or input errors."
+        },
+        {
+          "id": "EN-U04-L03-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Why is combining qualitative and quantitative evaluation more useful when evaluating a website than relying on only one of them?",
+          "modelAnswer": "Quantitative evaluation shows overall trends and how much a website is used, while qualitative evaluation explores why users experience difficulties. Combining them provides a more accurate evaluation."
+        },
+        {
+          "id": "EN-U04-L03-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Briefly explain how A/B testing can be used to measure user behavior and design outcomes.",
+          "modelAnswer": "A/B testing compares two versions shown to actual users and uses numerical results to determine which performs better on the selected metric."
+        },
+        {
+          "id": "EN-U04-L03-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Compare qualitative and quantitative evaluation, including techniques used in each method.",
+          "modelAnswer": "Qualitative evaluation explores reasons and experiences through usability testing and interviews; heuristic evaluation also identifies UI problems. Quantitative evaluation measures behavior using numerical data from web analytics and A/B testing."
+        },
+        {
+          "id": "EN-U04-L03-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain page views (PV) and conversion rate (CVR), including the value and constraints of each indicator.",
+          "modelAnswer": "PV is the total number of page views and indicates exposure, but does not show why users behave in a certain way or whether they achieve a goal. CVR is the proportion of visits that achieve a target action; it measures achievement of the target but does not explain the reasons behind it."
+        },
+        {
+          "id": "EN-U04-L03-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Explain heuristic evaluation, including who carries it out and the main user interface (UI) guidelines used.",
+          "modelAnswer": "Experts evaluate the user interface against rules of thumb. They check consistency across the site, error prevention and visibility of system status, then identify usability problems."
+        },
+        {
+          "id": "EN-U04-L03-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Explain why a quantitative indicator alone cannot show why visitors leave a website, and how qualitative methods can address this gap.",
+          "modelAnswer": "A quantitative indicator can show how many visitors leave but not why. Observing actual tasks through usability testing and interviewing users can reveal the reasons for leaving or difficulties in the interface."
+        },
+        {
+          "id": "EN-U04-L03-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain how usability testing is carried out and state its main purposes when studying users’ behavior.",
+          "modelAnswer": "Observe users as they carry out actual tasks on the website. Identify difficult points, understand their behavior and use the findings to improve usability."
+        },
+        {
+          "id": "EN-U04-L03-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Discuss web analytics as a quantitative evaluation tool, explaining the different methods used to calculate indicators and the importance of checking the definition used by the analytics tool.",
+          "modelAnswer": "Web analytics uses numerical data such as views, time spent, bounce rate and conversion rate. Definitions and calculation methods may vary by analytics tool; check the tool's definition before interpreting or comparing indicators."
+        },
+        {
+          "id": "EN-U04-L03-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "State the three interface heuristics introduced in the lesson and explain visibility of system status and consistency.",
+          "modelAnswer": "Consistency, error prevention and visibility of system status. Visibility clearly communicates system status, such as processing or input errors. Consistency keeps design and operations unified across the site."
+        },
+        {
+          "id": "EN-U04-L03-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Explain how a website team should combine quantitative and qualitative methods to produce a more complete evaluation of a website.",
+          "modelAnswer": "Use analytics to identify overall trends and problem areas, then conduct usability testing, interviews or heuristic evaluation to understand the reasons. Combine the evidence to choose improvements and evaluate the results."
+        },
+        {
+          "id": "EN-U04-L03-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Explain the role of interviews in qualitative evaluation and how they help reveal users’ voices, needs, and frustrations.",
+          "modelAnswer": "Interviews collect users' direct voices and help identify their needs and dissatisfaction. They reveal reasons behind experiences that numerical indicators alone cannot explain."
+        },
+        {
+          "id": "EN-U04-L03-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Explain A/B testing and how it can be used to compare two options to verify which leads to better results.",
+          "modelAnswer": "Prepare two versions, show them to actual users and compare results using a selected numerical metric to identify which version is more effective."
+        },
+        {
+          "id": "EN-U04-L03-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Explain bounce rate and why it must be interpreted according to the definition used by the analytics tool.",
+          "modelAnswer": "In the lesson, bounce rate is the proportion of visits that end after viewing only the first page. Analytics tools may define it differently, so check the specific definition before interpreting results."
+        },
+        {
+          "id": "EN-U04-L03-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the critical importance of combining quantitative and qualitative data, using the evaluation of an online store as a practical example.",
+          "modelAnswer": "For an online store, a high PV with a low CVR may indicate that many visitors view products without buying. Usability testing and interviews can reveal why users fail to complete purchases, so combining numerical trends with user experiences supports better improvements."
+        }
+      ]
+    },
+    {
+      "lesson_number": 4,
+      "lesson_code": "4-4",
+      "lesson_title": "The Iterative Improvement Process for Websites",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U04-L04-Q21",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain why website improvement is an iterative process rather than a one-time task. Explain how the PDCA cycle helps organize this improvement.",
+          "modelAnswer": "The first version is not necessarily ideal. Real use provides evidence about what works and what needs improvement. PDCA organizes repeated cycles of planning, implementation, evaluation and action so that the website improves gradually."
+        },
+        {
+          "id": "EN-U04-L04-Q22",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Describe the four stages of the PDCA cycle: Plan, Do, Check, and Act, And provide a simplified description of each of its four steps.",
+          "modelAnswer": "Plan: set a goal and plan a change. Do: implement the change. Check: measure results and compare them with the goal. Act: adopt effective changes or revise the plan and continue improving."
+        },
+        {
+          "id": "EN-U04-L04-Q23",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Explain the common idea behind using PDCA, design thinking, and A/B testing to develop digital products rather than assuming that the first version is final.",
+          "modelAnswer": "All three approaches support learning and improvement rather than treating the first version as final. PDCA repeats measured improvements, design thinking solves problems from users' perspectives, and A/B testing compares alternatives with real data."
+        },
+        {
+          "id": "EN-U04-L04-Q24",
+          "number": 4,
+          "category": "homework",
+          "prompt": "using an example, explain how the Do and Check stages could be applied to improve the completion rate of a website registration form.",
+          "modelAnswer": "Do: implement a planned change to the registration form, such as simplifying its layout. Check: measure the completion rate after the change and compare it with the previous rate and the target."
+        },
+        {
+          "id": "EN-U04-L04-Q25",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Define design thinking. Explain how it supports discovering problems and generating solutions from the perspective of the user.",
+          "modelAnswer": "Design thinking is a way of discovering problems and generating solutions from the user's perspective. It uses understanding of users, problem definition, ideas, prototypes and user testing to develop and improve solutions."
+        },
+        {
+          "id": "EN-U04-L04-Q26",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Name the five steps of design thinking and briefly explain Empathize and Define.",
+          "modelAnswer": "Empathize, Define, Ideate, Prototype, Test. Empathize means understanding users' challenges and needs. Define means clarifying the problem based on what was learned from users."
+        },
+        {
+          "id": "EN-U04-L04-Q27",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Explain how A/B testing allows website designers to compare two options using real data. Include how visits are distributed between them.",
+          "modelAnswer": "Prepare versions A and B and distribute actual users or visits between them as randomly as possible. Compare their results on a predefined metric to determine which is more effective."
+        },
+        {
+          "id": "EN-U04-L04-Q28",
+          "number": 8,
+          "category": "homework",
+          "prompt": "State two conditions required for a successful A/B test when the aim is to isolate the effect of one specific change.",
+          "modelAnswer": "Change only the specific element being tested, keeping the other elements the same. Collect sufficient data before making a decision."
+        },
+        {
+          "id": "EN-U04-L04-Q29",
+          "number": 9,
+          "category": "weekly_assessment",
+          "prompt": "Explain in detail why website improvement is iterative rather than a one-time task. Refer to the role of the PDCA cycle.",
+          "modelAnswer": "Website improvement continues because real users reveal problems and opportunities after launch. PDCA sets goals, implements changes, checks measured results and acts on them. Repeating the cycle produces gradual improvement."
+        },
+        {
+          "id": "EN-U04-L04-Q30",
+          "number": 10,
+          "category": "weekly_assessment",
+          "prompt": "Explain design thinking as a flexible five-stage approach in which teams may move back and forth between stages rather than follow a rigid linear path.",
+          "modelAnswer": "Empathize: understand users; Define: clarify the problem; Ideate: generate ideas; Prototype: create a testable version; Test: obtain user feedback. Teams may return to earlier stages when test results reveal new needs or problems."
+        },
+        {
+          "id": "EN-U04-L04-Q31",
+          "number": 11,
+          "category": "weekly_assessment",
+          "prompt": "Explain how A/B testing compares two versions. Refer to the importance of a predefined metric, an analysis plan, and a sufficient sample.",
+          "modelAnswer": "Prepare two versions and show them to actual users, distributing visits as randomly as possible. Define the metric and analysis plan in advance, collect sufficient data, then compare results to decide which version performs better."
+        },
+        {
+          "id": "EN-U04-L04-Q32",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Apply the PDCA cycle to a practical example in which the completion rate of a registration form is to be increased from 40% to 50%. Explain all four stages.",
+          "modelAnswer": "Plan: set the goal of increasing completion from 40% to 50% and plan a simpler form. Do: implement the planned change. Check: measure completion and compare it with 40% and the 50% goal. Act: retain or expand the change if effective; otherwise revise and repeat."
+        },
+        {
+          "id": "EN-U04-L04-Q33",
+          "number": 13,
+          "category": "weekly_assessment",
+          "prompt": "Explain how user feedback and usage data help a team identify what works and what needs improvement on a website.",
+          "modelAnswer": "User feedback reveals needs and difficulties, while usage data measures behavior and results. Together they show which parts work well, which need improvement, and whether changes achieve their goals."
+        },
+        {
+          "id": "EN-U04-L04-Q34",
+          "number": 14,
+          "category": "weekly_assessment",
+          "prompt": "Explain the four stages of PDCA in detail: Plan, Do, Check, and Act.",
+          "modelAnswer": "Plan: set a clear improvement goal and plan measures. Do: execute the plan. Check: measure results and evaluate goal achievement. Act: continue effective measures or consider revised improvements based on results, then repeat the cycle."
+        },
+        {
+          "id": "EN-U04-L04-Q35",
+          "number": 15,
+          "category": "weekly_assessment",
+          "prompt": "State the five stages of design thinking and briefly explain Ideate and Prototype.",
+          "modelAnswer": "Empathize, Define, Ideate, Prototype, Test. Ideate means generating many ideas to solve the defined problem. Prototype means quickly creating a testable version based on those ideas."
+        },
+        {
+          "id": "EN-U04-L04-Q36",
+          "number": 16,
+          "category": "weekly_assessment",
+          "prompt": "Discuss why the difference between options A and B should be clear and limited in an A/B test. Explain why changing several elements at once measures the effect of the package of changes rather than one individual element.",
+          "modelAnswer": "If only one element differs, the measured effect can be associated with that change. Changing several elements at once measures the effect of the whole package, making it unclear which individual change produced the result."
+        },
+        {
+          "id": "EN-U04-L04-Q37",
+          "number": 17,
+          "category": "weekly_assessment",
+          "prompt": "Explain how iterative improvement helps a team learn from results rather than assume that the first version will be ideal.",
+          "modelAnswer": "A team can plan a change, implement it, evaluate real results, and use those results to decide what to improve next. Repeated cycles gradually improve the website instead of assuming that the initial version is perfect."
+        },
+        {
+          "id": "EN-U04-L04-Q38",
+          "number": 18,
+          "category": "weekly_assessment",
+          "prompt": "Discuss how design thinking can move back and forth between stages such as Empathize, Define, and Test rather than following a rigid one-way process.",
+          "modelAnswer": "Testing a prototype may reveal that users' needs were misunderstood or the problem was incorrectly defined. The team can return to Empathize or Define, revise its ideas and prototype, and test again. The process is flexible, not a rigid one-way sequence."
+        },
+        {
+          "id": "EN-U04-L04-Q39",
+          "number": 19,
+          "category": "weekly_assessment",
+          "prompt": "Design an A/B test for a website with a low click-through rate on its purchase button. Specify the metric and explain how visits should be distributed.",
+          "modelAnswer": "Prepare two versions that differ only in the purchase button element being tested, such as its color. Distribute visits as randomly as possible between A and B. Compare click-through rate (the proportion of relevant visits in which the button is clicked) after collecting sufficient data."
+        },
+        {
+          "id": "EN-U04-L04-Q40",
+          "number": 20,
+          "category": "weekly_assessment",
+          "prompt": "Distinguish between the PDCA cycle, design thinking, and A/B testing in terms of their purpose and how each is carried out.",
+          "modelAnswer": "PDCA organizes continuous improvement through Plan, Do, Check and Act. Design thinking discovers user-centered problems and solutions through Empathize, Define, Ideate, Prototype and Test. A/B testing compares two versions with actual users and measured data to identify which is more effective."
+        }
+      ]
+    }
+  ]
+}
