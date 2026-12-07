@@ -1330,6 +1330,51 @@ export function DuelsTab({
       <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
         {incomingBanner}
 
+      {/* Recovery Banner: Active or Pending Duels (if student refreshed or received offline challenge) */}
+      {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
+        <div className="rounded-2xl border-2 border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-3.5 flex items-center justify-between gap-3 shadow-xs">
+          <div className="min-w-0">
+            <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">
+              {overview.activeDuels[0].status === "active"
+                ? "لديك مبارزة نشطة لم تكتمل"
+                : "لديك تحدي بانتظار الرد"}
+            </p>
+            <p className="text-xs font-bold text-foreground truncate mt-0.5">
+              {overview.activeDuels[0].lesson}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {overview.activeDuels[0].status === "active" ? (
+              <Button
+                size="sm"
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs"
+                onClick={() => void loadDuel(overview.activeDuels[0].id)}
+              >
+                استكمل الآن
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs"
+                  onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
+                >
+                  قبول
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-xl font-bold text-xs"
+                  onClick={() => void handleDeclineChallenge(overview.activeDuels[0].id)}
+                >
+                  إلغاء
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1788,6 +1833,51 @@ export function DuelsTab({
   return (
     <div className="max-w-xl mx-auto space-y-4 pb-8" dir="rtl">
       {incomingBanner}
+
+      {/* Recovery Banner: Active or Pending Duels (if student refreshed or received offline challenge) */}
+      {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
+        <div className="rounded-2xl border-2 border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-3.5 flex items-center justify-between gap-3 shadow-xs">
+          <div className="min-w-0">
+            <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">
+              {overview.activeDuels[0].status === "active"
+                ? "لديك مبارزة نشطة لم تكتمل"
+                : "لديك تحدي بانتظار الرد"}
+            </p>
+            <p className="text-xs font-bold text-foreground truncate mt-0.5">
+              {overview.activeDuels[0].lesson}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {overview.activeDuels[0].status === "active" ? (
+              <Button
+                size="sm"
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs"
+                onClick={() => void loadDuel(overview.activeDuels[0].id)}
+              >
+                استكمل الآن
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs"
+                  onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
+                >
+                  قبول
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-xl font-bold text-xs"
+                  onClick={() => void handleDeclineChallenge(overview.activeDuels[0].id)}
+                >
+                  إلغاء
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Header + Internal Segmented Tabs (المستويات | الصدارة) */}
       <div className="flex items-center justify-between gap-2">

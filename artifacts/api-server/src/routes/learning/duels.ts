@@ -664,6 +664,8 @@ async function finalizeDuelIfReady(duelId: number) {
   const yesterdayKey = getPreviousCairoDayKey(todayKey);
   const weekKey = getCairoWeekKey(now);
 
+  const isHeadToHead = duel.mode === "live_1v1" || duel.mode === "deferred";
+
   for (const p of participants) {
     const won = !isDraw && winnerId === p.studentId;
     const lost = !isDraw && winnerId !== null && winnerId !== p.studentId;
@@ -690,62 +692,64 @@ async function finalizeDuelIfReady(duelId: number) {
         currentStreak: nextStreak,
         bestStreak: nextBestStreak,
         lastActiveDate: todayKey,
-        wins: profile.wins + (won ? 1 : 0),
-        losses: profile.losses + (lost ? 1 : 0),
-        draws: profile.draws + (isDraw ? 1 : 0),
+        wins: profile.wins + (isHeadToHead && won ? 1 : 0),
+        losses: profile.losses + (isHeadToHead && lost ? 1 : 0),
+        draws: profile.draws + (isHeadToHead && isDraw ? 1 : 0),
         updatedAt: now,
       })
       .where(eq(duelProfilesTable.id, profile.id));
 
-    // Update current lesson progress
-    const [existingProg] = await db
-      .select()
-      .from(duelLessonProgressTable)
-      .where(
-        and(
-          eq(duelLessonProgressTable.studentId, p.studentId),
-          eq(duelLessonProgressTable.subject, duel.subject),
-          eq(duelLessonProgressTable.track, duel.track),
-          eq(duelLessonProgressTable.unit, duel.unit),
-          eq(duelLessonProgressTable.lesson, duel.lesson),
-        ),
-      )
-      .limit(1);
+    // Update current lesson progress (ONLY for actual lesson modes, never for unit_blitz!)
+    if (duel.mode !== "unit_blitz") {
+      const [existingProg] = await db
+        .select()
+        .from(duelLessonProgressTable)
+        .where(
+          and(
+            eq(duelLessonProgressTable.studentId, p.studentId),
+            eq(duelLessonProgressTable.subject, duel.subject),
+            eq(duelLessonProgressTable.track, duel.track),
+            eq(duelLessonProgressTable.unit, duel.unit),
+            eq(duelLessonProgressTable.lesson, duel.lesson),
+          ),
+        )
+        .limit(1);
 
-    if (existingProg) {
-      await db
-        .update(duelLessonProgressTable)
-        .set({
-          unlocked: true,
-          duelsPlayed: existingProg.duelsPlayed + 1,
-          winsCount: existingProg.winsCount + (won ? 1 : 0),
-          level: existingProg.level + (won ? 1 : 0),
-          bestScore: Math.max(existingProg.bestScore, p.score),
-          bestTimeMs:
-            existingProg.bestTimeMs === null
-              ? p.totalTimeMs
-              : Math.min(existingProg.bestTimeMs, p.totalTimeMs),
-          updatedAt: now,
-        })
-        .where(eq(duelLessonProgressTable.id, existingProg.id));
-    } else {
-      await db
-        .insert(duelLessonProgressTable)
-        .values({
-          studentId: p.studentId,
-          subject: duel.subject,
-          track: duel.track,
-          unit: duel.unit,
-          lesson: duel.lesson,
-          level: won ? 2 : 1,
-          unlocked: true,
-          duelsPlayed: 1,
-          winsCount: won ? 1 : 0,
-          bestScore: p.score,
-          bestTimeMs: p.totalTimeMs,
-          unlockedAt: now,
-        })
-        .onConflictDoNothing();
+      if (existingProg) {
+        await db
+          .update(duelLessonProgressTable)
+          .set({
+            unlocked: true,
+            duelsPlayed: existingProg.duelsPlayed + 1,
+            winsCount: existingProg.winsCount + (won ? 1 : 0),
+            level: existingProg.level + (won ? 1 : 0),
+            bestScore: Math.max(existingProg.bestScore, p.score),
+            bestTimeMs:
+              existingProg.bestTimeMs === null
+                ? p.totalTimeMs
+                : Math.min(existingProg.bestTimeMs, p.totalTimeMs),
+            updatedAt: now,
+          })
+          .where(eq(duelLessonProgressTable.id, existingProg.id));
+      } else {
+        await db
+          .insert(duelLessonProgressTable)
+          .values({
+            studentId: p.studentId,
+            subject: duel.subject,
+            track: duel.track,
+            unit: duel.unit,
+            lesson: duel.lesson,
+            level: won ? 2 : 1,
+            unlocked: true,
+            duelsPlayed: 1,
+            winsCount: won ? 1 : 0,
+            bestScore: p.score,
+            bestTimeMs: p.totalTimeMs,
+            unlockedAt: now,
+          })
+          .onConflictDoNothing();
+      }
     }
 
     // Winner unlocks the next lesson in sequence (only for lesson duels, not unit_blitz)
@@ -1865,6 +1869,15 @@ router.post("/learning/duels/:id/join-deferred", requireStudent, requireDuelsAcc
       return;
     }
 
+    if (duel.expiresAt && duel.expiresAt.getTime() < Date.now()) {
+      await db
+        .update(duelsTable)
+        .set({ status: "expired", updatedAt: new Date() })
+        .where(eq(duelsTable.id, duel.id));
+      res.status(410).json({ error: "انتهت صلاحية هذا التحدي المؤجل." });
+      return;
+    }
+
     if (duel.challengerId === student.id) {
       res.status(400).json({ error: "لا يمكنك قبول تحديك المؤجل بنفسك." });
       return;
@@ -2080,10 +2093,29 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       return;
     }
 
-    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    let [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
     if (!duel || (duel.challengerId !== student.id && duel.opponentId !== student.id)) {
       res.status(404).json({ error: "المبارزة غير موجودة." });
       return;
+    }
+
+    // Auto-finalize expired active duels so a disconnected opponent never traps a player forever!
+    if (
+      duel.status === "active" &&
+      duel.expiresAt &&
+      duel.expiresAt.getTime() < Date.now()
+    ) {
+      await db
+        .update(duelParticipantsTable)
+        .set({ finishedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(duelParticipantsTable.duelId, duel.id),
+            sql`${duelParticipantsTable.finishedAt} IS NULL`,
+          ),
+        );
+      const finalized = await finalizeDuelIfReady(duel.id);
+      if (finalized) duel = finalized;
     }
 
     const participants = await db
@@ -2386,10 +2418,29 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
     const student = res.locals.student as ApprovedStudent;
     const duelId = Number(req.params.id);
 
-    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    let [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
     if (!duel || (duel.challengerId !== student.id && duel.opponentId !== student.id)) {
       res.status(404).json({ error: "المبارزة غير موجودة." });
       return;
+    }
+
+    // Auto-finalize expired active duels so a disconnected opponent never traps a player forever!
+    if (
+      duel.status === "active" &&
+      duel.expiresAt &&
+      duel.expiresAt.getTime() < Date.now()
+    ) {
+      await db
+        .update(duelParticipantsTable)
+        .set({ finishedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(duelParticipantsTable.duelId, duel.id),
+            sql`${duelParticipantsTable.finishedAt} IS NULL`,
+          ),
+        );
+      const finalized = await finalizeDuelIfReady(duel.id);
+      if (finalized) duel = finalized;
     }
 
     const participants = await db

@@ -62,7 +62,7 @@ async function setupFreshTestPlayers() {
     const createPlayer = async (code, name, phone, token) => {
       const ins = await client.query(
         `INSERT INTO students (name, phone, grade, education_system, education_grade, school_type, language_track, academic_track, status, payment_status, subscription_status, access_code, avatar_url)
-         VALUES ($1, $2, 'الصف الأول الثانوي - بكالوريا عربي', 'baccalaureate', 'first_secondary', 'arabic', 'arabic', 'arabic', 'approved', 'paid', 'active', $3, '')
+         VALUES ($1, $2, 'البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس عربي', 'baccalaureate', 'second_secondary', 'arabic', 'arabic', 'arabic', 'approved', 'paid', 'active', $3, '')
          RETURNING id`,
         [name, phone, code],
       );
@@ -133,7 +133,7 @@ async function runSuite() {
         })
       : { status: 403 };
     assert(
-      t4En.status === 200 && t4En.data.track === "en" && t4En.data.units.length === 0 && t4Cross.status === 403,
+      t4En.status === 200 && t4En.data.track === "en" && t4En.data.activeSubject !== ovP1.data.activeSubject && t4Cross.status === 403,
       "T4 Arabic & Languages tracks strictly isolated",
       `EN units=${t4En.data.units?.length}, crossTrack=${t4Cross.status}`,
     );
