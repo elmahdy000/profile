@@ -4104,7 +4104,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           <div dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
                         )}
 
-                        {/* Questions List on this page (1 or 2 columns) */}
+                        {/* Questions List on this page (1 or 2 columns) with direct hover-to-delete */}
                         {isTwoCol ? (
                           <div
                             style={{
@@ -4118,7 +4118,28 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           >
                             <div style={{ minWidth: 0 }}>
                               {pageData.col1.map((item, itemIdx) => (
-                                <div key={itemIdx} dangerouslySetInnerHTML={{ __html: item.html }} />
+                                <div key={itemIdx} className="group relative rounded hover:bg-rose-50/40 transition-colors">
+                                  {typeof item.qIndex === "number" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const targetIdx = item.qIndex!;
+                                        setQuestions((prev) =>
+                                          prev.map((qItem, idx) =>
+                                            idx === targetIdx ? { ...qItem, enabled: false } : qItem,
+                                          ),
+                                        );
+                                        toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
+                                      }}
+                                      title="حذف هذا السؤال من المذكرة"
+                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      حذف
+                                    </button>
+                                  )}
+                                  <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                </div>
                               ))}
                             </div>
                             <div
@@ -4129,7 +4150,28 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                               }}
                             >
                               {pageData.col2.map((item, itemIdx) => (
-                                <div key={itemIdx} dangerouslySetInnerHTML={{ __html: item.html }} />
+                                <div key={itemIdx} className="group relative rounded hover:bg-rose-50/40 transition-colors">
+                                  {typeof item.qIndex === "number" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const targetIdx = item.qIndex!;
+                                        setQuestions((prev) =>
+                                          prev.map((qItem, idx) =>
+                                            idx === targetIdx ? { ...qItem, enabled: false } : qItem,
+                                          ),
+                                        );
+                                        toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
+                                      }}
+                                      title="حذف هذا السؤال من المذكرة"
+                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      حذف
+                                    </button>
+                                  )}
+                                  <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                </div>
                               ))}
                             </div>
                           </div>
@@ -4138,9 +4180,33 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                             {pageData.col1.map((item, itemIdx) => (
                               <div
                                 key={itemIdx}
-                                dangerouslySetInnerHTML={{ __html: item.html }}
+                                className="group relative rounded hover:bg-rose-50/40 transition-colors"
                                 style={{ width: "100%", boxSizing: "border-box" }}
-                              />
+                              >
+                                {typeof item.qIndex === "number" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const targetIdx = item.qIndex!;
+                                      setQuestions((prev) =>
+                                        prev.map((qItem, idx) =>
+                                          idx === targetIdx ? { ...qItem, enabled: false } : qItem,
+                                        ),
+                                      );
+                                      toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
+                                    }}
+                                    title="حذف هذا السؤال من المذكرة"
+                                    className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    حذف
+                                  </button>
+                                )}
+                                <div
+                                  dangerouslySetInnerHTML={{ __html: item.html }}
+                                  style={{ width: "100%", boxSizing: "border-box" }}
+                                />
+                              </div>
                             ))}
                           </div>
                         )}
