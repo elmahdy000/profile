@@ -518,6 +518,27 @@ export function StudentPlatform() {
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
   const [unresolvedMistakesCount, setUnresolvedMistakesCount] = useState(0);
+  const [duelsEnabledForStudent, setDuelsEnabledForStudent] = useState(false);
+
+  useEffect(() => {
+    if (!student?.id) {
+      setDuelsEnabledForStudent(false);
+      return;
+    }
+    const isTestCode = Boolean(
+      student.accessCode &&
+        (student.accessCode.toUpperCase().startsWith("DUEL-TEST-") ||
+          student.accessCode.toUpperCase().startsWith("DUEL-DEMO-")),
+    );
+    setDuelsEnabledForStudent(isTestCode);
+    api<{ enabledForStudent?: boolean }>("/api/learning/duels/config")
+      .then((cfg) => {
+        if (typeof cfg?.enabledForStudent === "boolean") {
+          setDuelsEnabledForStudent(cfg.enabledForStudent);
+        }
+      })
+      .catch(() => {});
+  }, [student?.id, student?.accessCode]);
   const [copiedCode, setCopiedCode] = useState(false);
   const latestNotificationIdRef = useRef(0);
   const handleNotificationClickRef = useRef<(n: StudentNotification) => void>(() => {});
@@ -1942,28 +1963,6 @@ export function StudentPlatform() {
     });
     setTimeout(() => setCopiedCode(false), 2000);
   };
-
-  const [duelsEnabledForStudent, setDuelsEnabledForStudent] = useState(false);
-
-  useEffect(() => {
-    if (!student?.id) {
-      setDuelsEnabledForStudent(false);
-      return;
-    }
-    const isTestCode = Boolean(
-      student.accessCode &&
-        (student.accessCode.toUpperCase().startsWith("DUEL-TEST-") ||
-          student.accessCode.toUpperCase().startsWith("DUEL-DEMO-")),
-    );
-    setDuelsEnabledForStudent(isTestCode);
-    api<{ enabledForStudent?: boolean }>("/api/learning/duels/config")
-      .then((cfg) => {
-        if (typeof cfg?.enabledForStudent === "boolean") {
-          setDuelsEnabledForStudent(cfg.enabledForStudent);
-        }
-      })
-      .catch(() => {});
-  }, [student?.id, student?.accessCode]);
 
   const canAccessDuelsBeta = duelsEnabledForStudent;
 
