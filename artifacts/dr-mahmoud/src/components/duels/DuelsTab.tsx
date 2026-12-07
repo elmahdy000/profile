@@ -93,6 +93,7 @@ function PlayerBadgeAvatar({
   id?: number;
   size?: "sm" | "md" | "lg";
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
   const cls =
     size === "sm"
       ? "h-9 w-9 text-sm rounded-xl"
@@ -100,11 +101,12 @@ function PlayerBadgeAvatar({
         ? "h-12 w-12 text-lg rounded-2xl"
         : "h-10 w-10 text-base rounded-xl";
 
-  if (avatarUrl) {
+  if (avatarUrl && !imgFailed) {
     return (
       <img
         src={avatarUrl}
         alt={name}
+        onError={() => setImgFailed(true)}
         className={`${cls} shrink-0 object-cover border border-border/70`}
       />
     );
