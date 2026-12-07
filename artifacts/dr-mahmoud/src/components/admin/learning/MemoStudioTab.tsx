@@ -114,6 +114,12 @@ interface MemoSettings {
   numberingStyle?: "continuous" | "per_type";
   essayLines?: number;
   showAnswerSummary?: boolean;
+  showTopBrandLine?: boolean;
+  showDocTypeBadge?: boolean;
+  showMainTitle?: boolean;
+  showSubHeader?: boolean;
+  showFooter?: boolean;
+  showPageNumbers?: boolean;
   _v2Margins?: boolean;
   _v3Editorial?: boolean;
 }
@@ -179,6 +185,12 @@ const DEFAULT_SETTINGS: MemoSettings = {
   numberingStyle: "continuous",
   essayLines: 3,
   showAnswerSummary: false,
+  showTopBrandLine: true,
+  showDocTypeBadge: true,
+  showMainTitle: true,
+  showSubHeader: true,
+  showFooter: true,
+  showPageNumbers: true,
   _v2Margins: true,
   _v3Editorial: true,
 };
@@ -988,19 +1000,17 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           : "grid-template-columns: 1fr;";
 
     const optionsHtml = opts.length
-      ? `<div style="display:grid;${colStyle}gap:${densityConfig.gap};margin-top:1.4mm;padding-inline-start:6.2mm;">
+      ? `<div style="display:grid;${colStyle}gap:${densityConfig.gap};margin-top:1.4mm;width:100%;direction:${stmtDir};">
           ${opts
         .map((o, i) => {
-          const optIsArabic = isArabicText(o.text);
-          const optDir = optIsArabic ? "rtl" : "ltr";
-          const optAlign = optIsArabic ? "right" : "left";
-          const letter = optIsArabic
+          const cleanOptText = String(o.text || "").trim();
+          const letter = stmtIsArabic
             ? (ARABIC_LETTERS[i] ?? i + 1)
             : (ENGLISH_LETTERS[i] ?? String.fromCharCode(65 + i));
           return `
-            <div style="display:flex;gap:1.4mm;align-items:baseline;break-inside:avoid;direction:${optDir};text-align:${optAlign};">
+            <div style="display:flex;gap:1.4mm;align-items:baseline;break-inside:avoid;direction:${stmtDir};text-align:${stmtAlign};width:100%;">
               <span style="font:700 0.92em Tahoma,Arial,sans-serif;color:${theme.accentColor};flex-shrink:0;">${letter})</span>
-              <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.45;direction:${optDir};">${escapeMemoHtml(o.text)}</span>
+              <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.48;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanOptText)}</span>
             </div>`;
         })
         .join("")}
@@ -1009,7 +1019,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     const essayRuledLinesHtml =
       q.type === "ESSAY" && !settings.showAnswers && (settings.essayLines ?? 3) > 0
-        ? `<div style="margin-top:2mm;margin-bottom:0.8mm;padding-inline-start:6.2mm;display:flex;flex-direction:column;gap:3.2mm;">
+        ? `<div style="margin-top:2mm;margin-bottom:0.8mm;display:flex;flex-direction:column;gap:3.2mm;width:100%;">
             ${Array.from({ length: settings.essayLines ?? 3 })
               .map(
                 () =>
@@ -1042,19 +1052,26 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const expDir = expIsArabic ? "rtl" : "ltr";
     const expAlign = expIsArabic ? "right" : "left";
 
-    return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:${densityConfig.qGap}mm;">${sectionBannerHtml}<article style="box-sizing:border-box;width:100%;max-width:100%;${containerStyle}position:relative;word-break:normal;overflow-wrap:anywhere;direction:${stmtDir};">
-      <div style="display:flex;align-items:baseline;gap:1.8mm;min-width:0;width:100%;box-sizing:border-box;direction:${stmtDir};">
-        <span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:5.2mm;">${qNumber}.</span>
-        <div style="min-width:0;flex:1;box-sizing:border-box;text-align:${stmtAlign};">
-          ${settings.showQuestionType ? `<span style="display:inline-block;color:${theme.secondaryAccent};font-size:0.75em;font-weight:700;margin-inline-end:1.5mm;">[${typeLabel}]</span>` : ""}
-          <span style="white-space:pre-wrap;font-weight:600;line-height:inherit;overflow-wrap:anywhere;direction:${stmtDir};text-align:${stmtAlign};">${escapeMemoHtml(q.statement || "—")}</span>
-          ${settings.showTranslations && q.translation ? `<div style="white-space:pre-wrap;color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;direction:${transDir};text-align:${transAlign};">${escapeMemoHtml(q.translation)}</div>` : ""}
+    const cleanStatement = String(q.statement || "—").trim();
+    const cleanTranslation = String(q.translation || "").trim();
+    const cleanAnswer = String(q.answer || "").trim();
+    const cleanExplanation = String(q.explanation || "").trim();
+
+    return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:${densityConfig.qGap}mm;">${sectionBannerHtml}<article style="box-sizing:border-box;width:100%;max-width:100%;${containerStyle}position:relative;word-break:normal;overflow-wrap:anywhere;direction:${stmtDir};text-align:${stmtAlign};">
+      <div style="display:flex;align-items:flex-start;gap:2mm;min-width:0;width:100%;box-sizing:border-box;direction:${stmtDir};">
+        <span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:7.8mm;text-align:${stmtAlign};line-height:inherit;">${qNumber}.</span>
+        <div style="min-width:0;flex:1;box-sizing:border-box;text-align:${stmtAlign};direction:${stmtDir};">
+          <div>
+            ${settings.showQuestionType ? `<span style="display:inline-block;color:${theme.secondaryAccent};font-size:0.75em;font-weight:700;margin-inline-end:1.5mm;">[${typeLabel}]</span>` : ""}
+            <span style="white-space:pre-wrap;font-weight:600;line-height:inherit;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanStatement)}</span>
+          </div>
+          ${settings.showTranslations && cleanTranslation ? `<div style="white-space:pre-wrap;color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;direction:${transDir};text-align:${transAlign};">${escapeMemoHtml(cleanTranslation)}</div>` : ""}
+          ${optionsHtml}
+          ${essayRuledLinesHtml}
+          ${settings.showAnswers && cleanAnswer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;white-space:pre-wrap;overflow-wrap:anywhere;direction:${ansDir};text-align:${ansAlign};"><span style="font-weight:700;">${ansIsArabic ? "الإجابة:" : "Answer:"}</span> ${escapeMemoHtml(cleanAnswer)}</div>` : ""}
+          ${settings.showExplain && cleanExplanation ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #d97706;margin-top:0.8mm;padding:0.5mm 2mm;font-size:0.84em;color:#78350f;white-space:pre-wrap;overflow-wrap:anywhere;direction:${expDir};text-align:${expAlign};"><span style="font-weight:700;">${expIsArabic ? "التوضيح:" : "Explanation:"}</span> ${escapeMemoHtml(cleanExplanation)}</div>` : ""}
         </div>
       </div>
-      ${optionsHtml}
-      ${essayRuledLinesHtml}
-      ${settings.showAnswers && q.answer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;margin-inline-start:6.2mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;white-space:pre-wrap;overflow-wrap:anywhere;direction:${ansDir};text-align:${ansAlign};"><span style="font-weight:700;">${ansIsArabic ? "الإجابة:" : "Answer:"}</span> ${escapeMemoHtml(q.answer)}</div>` : ""}
-      ${settings.showExplain && q.explanation ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #d97706;margin-top:0.8mm;margin-inline-start:6.2mm;padding:0.5mm 2mm;font-size:0.84em;color:#78350f;white-space:pre-wrap;overflow-wrap:anywhere;direction:${expDir};text-align:${expAlign};"><span style="font-weight:700;">${expIsArabic ? "التوضيح:" : "Explanation:"}</span> ${escapeMemoHtml(q.explanation)}</div>` : ""}
     </article></div>`;
   };
 
@@ -1140,20 +1157,25 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const cleanTitle = escapeMemoHtml(sanitizeMemoText(settings.headerText));
     const cleanSub = escapeMemoHtml(sanitizeMemoText(settings.subHeaderText));
 
+    const showBrand = settings.showTopBrandLine !== false;
+    const showBadge = settings.showDocTypeBadge !== false;
+    const showTitle = settings.showMainTitle !== false;
+    const showSub = settings.showSubHeader !== false;
+
     const testHtml = `
       <div style="width:100%;margin-bottom:3mm;padding-bottom:2mm;border-bottom:1.5px solid #000;box-sizing:border-box;">
-        <div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;">
-          <span>د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي</span>
-          <span>${badgeText}</span>
-        </div>
-        <div style="width:100%;padding:0 1mm;text-align:center;">
-          <div style="font-size:12.5pt;font-weight:800;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>
-          ${cleanSub ? `<div style="font-size:8.4pt;font-weight:500;margin-top:0.8mm;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanSub}</div>` : ""}
-        </div>
+        ${showBrand || showBadge ? `<div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;">
+          <span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
+          <span>${showBadge ? badgeText : ""}</span>
+        </div>` : ""}
+        ${showTitle || (showSub && cleanSub) ? `<div style="width:100%;padding:0 1mm;text-align:center;">
+          ${showTitle ? `<div style="font-size:12.5pt;font-weight:800;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>` : ""}
+          ${showSub && cleanSub ? `<div style="font-size:8.4pt;font-weight:500;margin-top:0.8mm;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanSub}</div>` : ""}
+        </div>` : ""}
       </div>
     `;
     return measureHeight(testHtml, region.width);
-  }, [settings.headerEnabled, settings.templateStyle, settings.headerText, settings.subHeaderText, region.width, settings.fontSelect, settings.fontSize]);
+  }, [settings.headerEnabled, settings.showTopBrandLine, settings.showDocTypeBadge, settings.showMainTitle, settings.showSubHeader, settings.templateStyle, settings.headerText, settings.subHeaderText, region.width, settings.fontSelect, settings.fontSize]);
 
   const contHeaderMeasuredH = useMemo(() => {
     if (settings.continuationHeader !== "minimal") return 0;
@@ -1376,16 +1398,20 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
       let pHeader = "";
       if (isP1 && settings.headerEnabled) {
+        const showBrand = settings.showTopBrandLine !== false;
+        const showBadge = settings.showDocTypeBadge !== false;
+        const showTitle = settings.showMainTitle !== false;
+        const showSub = settings.showSubHeader !== false;
         pHeader = `
           <div style="width:100%;margin-bottom:3mm;padding-bottom:2mm;border-bottom:${theme.headerBorder};color:#0f172a;box-sizing:border-box;">
-            <div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;color:${theme.drSubTextColor};">
-              <span>د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي</span>
-              <span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${settings.showAnswers ? "نموذج إجابة المعلم" : badgeText}</span>
-            </div>
-            <div style="width:100%;padding:0 1mm;text-align:center;">
-              <div style="font-size:12.5pt;font-weight:800;line-height:1.35;color:#0f172a;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>
-              ${cleanSub ? `<div style="font-size:8.4pt;font-weight:500;margin-top:0.8mm;color:#475569;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanSub}</div>` : ""}
-            </div>
+            ${showBrand || showBadge ? `<div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;color:${theme.drSubTextColor};">
+              <span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
+              <span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? (settings.showAnswers ? "نموذج إجابة المعلم" : badgeText) : ""}</span>
+            </div>` : ""}
+            ${showTitle || (showSub && cleanSub) ? `<div style="width:100%;padding:0 1mm;text-align:center;">
+              ${showTitle ? `<div style="font-size:12.5pt;font-weight:800;line-height:1.35;color:#0f172a;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>` : ""}
+              ${showSub && cleanSub ? `<div style="font-size:8.4pt;font-weight:500;margin-top:0.8mm;color:#475569;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanSub}</div>` : ""}
+            </div>` : ""}
           </div>
         `;
       } else if (!isP1 && settings.continuationHeader === "minimal") {
@@ -1414,12 +1440,17 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         : `صفحة ${displayPageNo}`;
       const cleanFooter = escapeMemoHtml(sanitizeMemoText(settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي"));
       const footerJustify = settings.numPosition === "center" ? "center" : "space-between";
+      const pageNumHtml = settings.showPageNumbers !== false ? `<span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span>` : "";
       const footerInner =
         settings.numPosition === "right"
-          ? `<span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span><span>${cleanFooter}</span>`
+          ? `${pageNumHtml}<span>${cleanFooter}</span>`
           : settings.numPosition === "center"
-            ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0.5mm;"><span>${cleanFooter}</span><span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span></div>`
-            : `<span>${cleanFooter}</span><span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span>`;
+            ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0.5mm;"><span>${cleanFooter}</span>${pageNumHtml}</div>`
+            : `<span>${cleanFooter}</span>${pageNumHtml}`;
+
+      const footerBlock = settings.showFooter !== false
+        ? `<div style="position:absolute;bottom:3.8mm;left:${region.left}mm;right:${region.right}mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.2mm;">${footerInner}</div>`
+        : "";
 
       htmlPages += `
         <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:${topPaddingMm}mm ${region.right}mm ${region.bottom}mm ${region.left}mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
@@ -1429,9 +1460,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             ${questionsBody}
             ${pageData.trailerHtml || ""}
           </div>
-          <div style="position:absolute;bottom:3.8mm;left:${region.left}mm;right:${region.right}mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.2mm;">
-            ${footerInner}
-          </div>
+          ${footerBlock}
         </div>
       `;
     });
@@ -3406,10 +3435,58 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                 </div>
               </div>
 
-              {/* Toggles */}
+              {/* Quick Presets: Memo vs Exam */}
               <div className="space-y-2 pt-2 border-t border-border">
+                <div className="grid grid-cols-2 gap-1.5 pb-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        templateStyle: "minimal",
+                        studentFields: false,
+                        showDocTypeBadge: false,
+                        showTopBrandLine: true,
+                        showMainTitle: true,
+                        showSubHeader: true,
+                        showFooter: true,
+                      }))
+                    }
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${
+                      !settings.studentFields
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:border-primary/50"
+                    }`}
+                  >
+                    وضع مذكرة نظيفة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        templateStyle: "exam",
+                        studentFields: true,
+                        showDocTypeBadge: true,
+                        showTopBrandLine: true,
+                        showMainTitle: true,
+                        showSubHeader: true,
+                        showFooter: true,
+                      }))
+                    }
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${
+                      settings.studentFields
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:border-primary/50"
+                    }`}
+                  >
+                    وضع ورقة اختبار
+                  </button>
+                </div>
+
+                {/* Granular Visibility Toggles */}
                 <label className="flex items-center justify-between text-xs cursor-pointer">
-                  <span>ترويسة أول صفحة:</span>
+                  <span>ترويسة أول صفحة بالكامل:</span>
                   <input
                     type="checkbox"
                     checked={settings.headerEnabled}
@@ -3417,14 +3494,72 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
+                {settings.headerEnabled && (
+                  <div className="pr-3 border-r-2 border-border space-y-1.5">
+                    <label className="flex items-center justify-between text-[11px] text-muted-foreground cursor-pointer">
+                      <span>سطر اسم الدكتور والمادة:</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.showTopBrandLine !== false}
+                        onChange={(e) => setSettings((s) => ({ ...s, showTopBrandLine: e.target.checked }))}
+                        className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-muted-foreground cursor-pointer">
+                      <span>شارة نوع الورقة (اختبار / مذكرة):</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.showDocTypeBadge !== false}
+                        onChange={(e) => setSettings((s) => ({ ...s, showDocTypeBadge: e.target.checked }))}
+                        className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-muted-foreground cursor-pointer">
+                      <span>العنوان الرئيسي:</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.showMainTitle !== false}
+                        onChange={(e) => setSettings((s) => ({ ...s, showMainTitle: e.target.checked }))}
+                        className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-muted-foreground cursor-pointer">
+                      <span>العنوان الفرعي / التفاصيل:</span>
+                      <input
+                        type="checkbox"
+                        checked={settings.showSubHeader !== false}
+                        onChange={(e) => setSettings((s) => ({ ...s, showSubHeader: e.target.checked }))}
+                        className="h-3.5 w-3.5 accent-primary rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
                 <label className="flex items-center justify-between text-xs cursor-pointer">
-                  <span>شريط بيانات الطالب في أول صفحة:</span>
+                  <span>بيانات الطالب (الاسم / المجموعة / الدرجة):</span>
                   <input
                     type="checkbox"
                     checked={settings.studentFields}
                     onChange={(e) =>
                       setSettings((s) => ({ ...s, studentFields: e.target.checked }))
                     }
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span>تذييل الصفحة (أسفل الورقة):</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.showFooter !== false}
+                    onChange={(e) => setSettings((s) => ({ ...s, showFooter: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span>ترقيم الصفحات:</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.showPageNumbers !== false}
+                    onChange={(e) => setSettings((s) => ({ ...s, showPageNumbers: e.target.checked }))}
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
@@ -3823,7 +3958,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           position: "relative",
                         }}
                       >
-                        {/* Clean Editorial Page 1 Masthead (Zero M-circles or heavy pill stickers) */}
+                        {/* Clean Editorial Page 1 Masthead */}
                         {isP1 && settings.headerEnabled && (
                           <div
                             style={{
@@ -3835,83 +3970,108 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                               color: "#0f172a",
                             }}
                           >
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                width: "100%",
-                                marginBottom: "1.4mm",
-                                fontSize: "7.8pt",
-                                fontWeight: 700,
-                                color: theme.drSubTextColor,
-                              }}
-                            >
-                              <span>د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي</span>
-                              <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
-                                {settings.showAnswers ? "نموذج إجابة المعلم" : badgeText}
-                              </span>
-                            </div>
-                            <div style={{ width: "100%", padding: "0 1mm", textAlign: "center" }}>
+                            {(settings.showTopBrandLine !== false || settings.showDocTypeBadge !== false) && (
                               <div
-                                contentEditable
-                                suppressContentEditableWarning
-                                onFocus={(e) => {
-                                  if (e.currentTarget.textContent?.includes("انقر هنا لكتابة عنوان الورقة")) {
-                                    e.currentTarget.textContent = "";
-                                  }
-                                }}
-                                onBlur={(e) => {
-                                  const text = (e.currentTarget.textContent || "").trim();
-                                  if (!text || text.includes("انقر هنا لكتابة عنوان الورقة")) {
-                                    setSettings((s) => ({ ...s, headerText: "" }));
-                                  } else {
-                                    setSettings((s) => ({ ...s, headerText: sanitizeMemoText(text) }));
-                                  }
-                                }}
-                                title="انقر هنا للكتابة وتعديل العنوان بحرية تامة مباشرة على الورقة"
                                 style={{
-                                  fontSize: "12.5pt",
-                                  fontWeight: 800,
-                                  lineHeight: 1.35,
-                                  wordBreak: "normal",
-                                  overflowWrap: "anywhere",
-                                  cursor: "text",
-                                  outline: "none",
-                                  minHeight: "18px",
-                                  textAlign: "center",
-                                  color: sanitizeMemoText(settings.headerText) ? "#0f172a" : "#94a3b8",
-                                  fontStyle: sanitizeMemoText(settings.headerText) ? "normal" : "italic",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  width: "100%",
+                                  marginBottom: "1.4mm",
+                                  fontSize: "7.8pt",
+                                  fontWeight: 700,
+                                  color: theme.drSubTextColor,
                                 }}
-                                className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
                               >
-                                {sanitizeMemoText(settings.headerText) || "انقر هنا لكتابة عنوان الورقة بنفسك بحرية... ✍️"}
+                                <span>
+                                  {settings.showTopBrandLine !== false
+                                    ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي"
+                                    : ""}
+                                </span>
+                                <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
+                                  {settings.showDocTypeBadge !== false
+                                    ? settings.showAnswers
+                                      ? "نموذج إجابة المعلم"
+                                      : badgeText
+                                    : ""}
+                                </span>
                               </div>
-                              <div
-                                contentEditable
-                                suppressContentEditableWarning
-                                onBlur={(e) => {
-                                  const text = e.currentTarget.textContent || "";
-                                  setSettings((s) => ({ ...s, subHeaderText: text }));
-                                }}
-                                title="انقر هنا لتعديل العنوان الفرعي / المرحلة مباشرة على الورقة"
-                                style={{
-                                  fontSize: "8pt",
-                                  fontWeight: 600,
-                                  marginTop: "0.8mm",
-                                  color: "#475569",
-                                  lineHeight: 1.35,
-                                  wordBreak: "normal",
-                                  overflowWrap: "anywhere",
-                                  cursor: "text",
-                                  outline: "none",
-                                  textAlign: "center",
-                                }}
-                                className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
-                              >
-                                {sanitizeMemoText(settings.subHeaderText) || "انقر هنا لكتابة العنوان الفرعي / تفاصيل المذكرة"}
+                            )}
+                            {(settings.showMainTitle !== false || settings.showSubHeader !== false) && (
+                              <div style={{ width: "100%", padding: "0 1mm", textAlign: "center" }}>
+                                {settings.showMainTitle !== false && (
+                                  <div
+                                    contentEditable
+                                    suppressContentEditableWarning
+                                    onFocus={(e) => {
+                                      if (e.currentTarget.textContent?.includes("انقر هنا لكتابة عنوان الورقة")) {
+                                        e.currentTarget.textContent = "";
+                                      }
+                                    }}
+                                    onBlur={(e) => {
+                                      const text = (e.currentTarget.textContent || "").trim();
+                                      if (!text || text.includes("انقر هنا لكتابة عنوان الورقة")) {
+                                        setSettings((s) => ({ ...s, headerText: "" }));
+                                      } else {
+                                        setSettings((s) => ({ ...s, headerText: sanitizeMemoText(text) }));
+                                      }
+                                    }}
+                                    title="انقر هنا للكتابة وتعديل العنوان بحرية تامة مباشرة على الورقة"
+                                    style={{
+                                      fontSize: "12.5pt",
+                                      fontWeight: 800,
+                                      lineHeight: 1.35,
+                                      wordBreak: "normal",
+                                      overflowWrap: "anywhere",
+                                      cursor: "text",
+                                      outline: "none",
+                                      minHeight: "18px",
+                                      textAlign: "center",
+                                      color: sanitizeMemoText(settings.headerText) ? "#0f172a" : "#94a3b8",
+                                      fontStyle: sanitizeMemoText(settings.headerText) ? "normal" : "italic",
+                                    }}
+                                    className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
+                                  >
+                                    {sanitizeMemoText(settings.headerText) || "انقر هنا لكتابة عنوان الورقة بنفسك بحرية... ✍️"}
+                                  </div>
+                                )}
+                                {settings.showSubHeader !== false && (
+                                  <div
+                                    contentEditable
+                                    suppressContentEditableWarning
+                                    onFocus={(e) => {
+                                      if (e.currentTarget.textContent?.includes("انقر هنا لكتابة العنوان الفرعي")) {
+                                        e.currentTarget.textContent = "";
+                                      }
+                                    }}
+                                    onBlur={(e) => {
+                                      const text = (e.currentTarget.textContent || "").trim();
+                                      if (!text || text.includes("انقر هنا لكتابة العنوان الفرعي")) {
+                                        setSettings((s) => ({ ...s, subHeaderText: "" }));
+                                      } else {
+                                        setSettings((s) => ({ ...s, subHeaderText: text }));
+                                      }
+                                    }}
+                                    title="انقر هنا لتعديل العنوان الفرعي / المرحلة مباشرة على الورقة"
+                                    style={{
+                                      fontSize: "8pt",
+                                      fontWeight: 600,
+                                      marginTop: "0.8mm",
+                                      color: sanitizeMemoText(settings.subHeaderText) ? "#475569" : "#94a3b8",
+                                      lineHeight: 1.35,
+                                      wordBreak: "normal",
+                                      overflowWrap: "anywhere",
+                                      cursor: "text",
+                                      outline: "none",
+                                      textAlign: "center",
+                                    }}
+                                    className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
+                                  >
+                                    {sanitizeMemoText(settings.subHeaderText) || "انقر هنا لكتابة العنوان الفرعي / تفاصيل المذكرة"}
+                                  </div>
+                                )}
                               </div>
-                            </div>
+                            )}
                           </div>
                         )}
 
@@ -3990,6 +4150,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         )}
 
                         {/* Page Footer */}
+                        {settings.showFooter !== false && (
                         <div
                           style={{
                             position: "absolute",
@@ -4008,7 +4169,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         >
                           {settings.numPosition === "right" ? (
                             <>
-                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>
+                                {settings.showPageNumbers !== false ? pageNumLabel : ""}
+                              </span>
                               <span>
                                 {sanitizeMemoText(
                                   settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
@@ -4022,7 +4185,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                                   settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
                                 )}
                               </span>
-                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                              {settings.showPageNumbers !== false && (
+                                <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                              )}
                             </div>
                           ) : (
                             <>
@@ -4031,10 +4196,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                                   settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
                                 )}
                               </span>
-                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>
+                                {settings.showPageNumbers !== false ? pageNumLabel : ""}
+                              </span>
                             </>
                           )}
                         </div>
+                        )}
                       </div>
                     </div>
                   </div>
