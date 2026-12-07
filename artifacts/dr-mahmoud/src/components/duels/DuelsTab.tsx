@@ -933,7 +933,21 @@ export function DuelsTab({
             {currentQuestion.questionType === "true_false" && (
               <div className="grid grid-cols-2 gap-3">
                 {(currentQuestion.options ?? []).map((opt, idx) => {
-                  const isTrueOpt = idx === 0;
+                  const norm = String(opt || "").trim().toLowerCase();
+                  const isTrueOpt =
+                    norm === "صح" ||
+                    norm === "صواب" ||
+                    norm === "true" ||
+                    norm.startsWith("صح") ||
+                    norm.startsWith("صواب") ||
+                    norm.startsWith("true");
+                  const isFalseOpt =
+                    norm === "خطأ" ||
+                    norm === "غلط" ||
+                    norm === "false" ||
+                    norm.startsWith("خطأ") ||
+                    norm.startsWith("غلط") ||
+                    norm.startsWith("false");
                   return (
                     <button
                       key={idx}
@@ -943,7 +957,9 @@ export function DuelsTab({
                       className={`rounded-2xl border-2 p-4 font-black text-base transition-all active:scale-[0.98] shadow-xs disabled:opacity-60 ${
                         isTrueOpt
                           ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
-                          : "border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                          : isFalseOpt
+                            ? "border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                            : "border-border bg-card text-foreground hover:border-[#2563EB]"
                       }`}
                     >
                       <BidiStatement text={opt} />
