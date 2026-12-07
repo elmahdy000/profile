@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Printer,
   Sparkles,
@@ -1188,37 +1188,51 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     return grouped;
   }, [questions, activeQuestions, settings.numberingStyle, settings.questionStart, settings.contentDir, settings.groupByLesson]);
 
-  // Quick Answer Summary block HTML for the end of the sheet
-  const answerSummaryHtml = useMemo(() => {
-    if (!settings.showAnswerSummary || arrangedQuestions.length === 0) return "";
+  // Quick Answer Summary cells for the end of the sheet (paginated across A4 pages cleanly)
+  const answerSummaryCells = useMemo(() => {
+    if (!settings.showAnswerSummary || arrangedQuestions.length === 0) return [] as string[];
     const theme = getThemeConfig(settings.templateStyle);
-    const isRtl = settings.contentDir === "rtl";
-    const objectiveItems = arrangedQuestions.filter((item) => item.q.type === "MCQ" || item.q.type === "TRUE_FALSE");
-    if (objectiveItems.length === 0) return "";
+    const max = settings.maxQuestions || 99999;
+    const objectiveItems = arrangedQuestions
+      .slice(0, max)
+      .filter((item) => item.q.type === "MCQ" || item.q.type === "TRUE_FALSE");
+    if (objectiveItems.length === 0) return [] as string[];
 
-    const cells = objectiveItems
-      .map((item) => {
-        const idx = item.q.options?.findIndex((o) => o.isCorrect) ?? -1;
-        const optText = idx >= 0 ? item.q.options[idx]?.text || "" : item.q.answer || "";
-        const optIsArabic = isArabicText(optText);
-        const letter =
-          idx >= 0
-            ? optIsArabic
-              ? (ARABIC_LETTERS[idx] ?? String(idx + 1))
-              : (ENGLISH_LETTERS[idx] ?? String.fromCharCode(65 + idx))
-            : optText.slice(0, 14);
-        return `<div style="border:1px solid ${theme.cardBorderColor};border-radius:1mm;padding:1mm 1.5mm;font-size:8pt;display:flex;justify-content:space-between;gap:1.5mm;background:#ffffff;">
-          <strong style="color:${theme.accentColor};">${item.qNumber}</strong>
-          <span style="color:#0f172a;font-weight:700;">${escapeMemoHtml(letter || "—")}</span>
-        </div>`;
-      })
-      .join("");
+    return objectiveItems.map((item) => {
+      const idx = item.q.options?.findIndex((o) => o.isCorrect) ?? -1;
+      const optText = idx >= 0 ? item.q.options[idx]?.text || "" : item.q.answer || "";
+      const stmtIsArabic = isArabicText(item.q.statement);
+      const letter =
+        idx >= 0
+          ? stmtIsArabic
+            ? (ARABIC_LETTERS[idx] ?? String(idx + 1))
+            : (ENGLISH_LETTERS[idx] ?? String.fromCharCode(65 + idx))
+          : optText.slice(0, 14);
+      return `<div style="border:1px solid ${theme.cardBorderColor};border-radius:1mm;padding:1mm 1.5mm;font-size:8pt;display:flex;justify-content:space-between;gap:1.5mm;background:#ffffff;box-sizing:border-box;">
+        <strong style="color:${theme.accentColor};">${item.qNumber}</strong>
+        <span style="color:#0f172a;font-weight:700;">${escapeMemoHtml(letter || "—")}</span>
+      </div>`;
+    });
+  }, [settings.showAnswerSummary, settings.maxQuestions, arrangedQuestions, settings.templateStyle]);
 
-    return `<div style="break-inside:avoid;margin-top:3mm;padding:2.5mm 3mm;background:${theme.softTint};border:1px solid ${theme.cardBorderColor};border-radius:1.5mm;direction:${settings.contentDir};">
-      <div style="font-size:9pt;font-weight:800;color:${theme.accentColor};margin-bottom:2mm;">${isRtl ? "مفتاح الإجابات السريع (للمراجعة الذاتية)" : "Quick Answer Key"}</div>
-      <div style="display:grid;grid-template-columns:repeat(6, minmax(0, 1fr));gap:1.4mm;">${cells}</div>
-    </div>`;
-  }, [settings.showAnswerSummary, arrangedQuestions, settings.templateStyle, settings.contentDir]);
+  const buildAnswerSummaryBlock = useCallback(
+    (cells: string[], isContinuation: boolean, isOwnPage: boolean) => {
+      const theme = getThemeConfig(settings.templateStyle);
+      const isRtl = settings.contentDir === "rtl";
+      const title = isContinuation
+        ? isRtl
+          ? "مفتاح الإجابات السريع (تابع)"
+          : "Quick Answer Key (Continued)"
+        : isRtl
+          ? "مفتاح الإجابات السريع (للمراجعة الذاتية)"
+          : "Quick Answer Key";
+      return `<div style="break-inside:avoid;margin-top:${isOwnPage ? "0mm" : "3mm"};padding:2.5mm 3mm;background:${theme.softTint};border:1px solid ${theme.cardBorderColor};border-radius:1.5mm;direction:${settings.contentDir};box-sizing:border-box;">
+        <div style="font-size:9pt;font-weight:800;color:${theme.accentColor};margin-bottom:2mm;">${title}</div>
+        <div style="display:grid;grid-template-columns:repeat(6, minmax(0, 1fr));gap:1.4mm;">${cells.join("")}</div>
+      </div>`;
+    },
+    [settings.templateStyle, settings.contentDir],
+  );
 
   // Dynamic height measurements matching exact Clean Editorial Masthead
   const p1HeaderMeasuredH = useMemo(() => {
@@ -1278,6 +1292,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     const studentH = settings.studentFields ? measureHeight(studentStripHtml, region.width) : 0;
     const safetyBuffer = 5.0;
+    const effectiveBottom = settings.showFooter !== false ? Math.max(region.bottom, 14) : region.bottom;
 
     const p1Top = region.top;
     const p1AvailableH =
@@ -1285,7 +1300,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       p1Top -
       (settings.headerEnabled ? p1HeaderMeasuredH + 3.0 : 0) -
       (settings.studentFields ? studentH + 3.2 : 0) -
-      region.bottom -
+      effectiveBottom -
       safetyBuffer;
 
     const contTop = region.contTop;
@@ -1293,7 +1308,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       297 -
       contTop -
       (settings.continuationHeader === "minimal" ? contHeaderMeasuredH + 2.8 : 0) -
-      region.bottom -
+      effectiveBottom -
       safetyBuffer;
 
     const all: StudioPage[] = [];
@@ -1351,13 +1366,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       count++;
     }
 
-    let trailerPage: StudioPage | null = null;
-    if (answerSummaryHtml) {
-      const summaryH = measureHeight(answerSummaryHtml, region.width);
+    if (answerSummaryCells.length > 0) {
+      const fullSummaryHtml = buildAnswerSummaryBlock(answerSummaryCells, false, false);
+      const fullSummaryH = measureHeight(fullSummaryHtml, region.width);
       const targetAvailableH = all.length === 0 ? p1AvailableH : contAvailableH;
       const maxColUsed = Math.max(col1UsedH, col2UsedH);
-      if ((currentCol1.length > 0 || currentCol2.length > 0) && maxColUsed + summaryH + 3 <= targetAvailableH) {
-        all.push({ col1: currentCol1, col2: currentCol2, trailerHtml: answerSummaryHtml });
+
+      if ((currentCol1.length > 0 || currentCol2.length > 0) && maxColUsed + fullSummaryH + 4 <= targetAvailableH) {
+        all.push({ col1: currentCol1, col2: currentCol2, trailerHtml: fullSummaryHtml });
         currentCol1 = [];
         currentCol2 = [];
       } else {
@@ -1366,22 +1382,64 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           currentCol1 = [];
           currentCol2 = [];
         }
-        trailerPage = { col1: [], col2: [], trailerHtml: answerSummaryHtml };
+
+        // Paginate Answer Key cleanly across A4 pages so it never overlaps the footer
+        const COLS = 6;
+        const pageLimitH = Math.max(40, (all.length === 0 ? p1AvailableH : contAvailableH) - 4);
+        const sample1 = buildAnswerSummaryBlock(answerSummaryCells.slice(0, Math.min(COLS, answerSummaryCells.length)), false, true);
+        const sample2 =
+          answerSummaryCells.length > COLS
+            ? buildAnswerSummaryBlock(answerSummaryCells.slice(0, Math.min(COLS * 2, answerSummaryCells.length)), false, true)
+            : sample1;
+        const h1 = measureHeight(sample1, region.width);
+        const h2 = measureHeight(sample2, region.width);
+        const rowH = Math.max(5.5, h2 - h1 || 7.5);
+        const headerAndPadH = Math.max(8, h1 - rowH);
+        const estRowsPerPage = Math.max(1, Math.floor((pageLimitH - headerAndPadH) / rowH));
+
+        let offset = 0;
+        let chunkIdx = 0;
+        while (offset < answerSummaryCells.length) {
+          const curPageLimitH = Math.max(40, (all.length === 0 ? p1AvailableH : contAvailableH) - 4);
+          let rows = Math.min(estRowsPerPage, Math.ceil((answerSummaryCells.length - offset) / COLS));
+          let slice = answerSummaryCells.slice(offset, offset + rows * COLS);
+          let chunkHtml = buildAnswerSummaryBlock(slice, chunkIdx > 0, true);
+
+          while (rows > 1 && measureHeight(chunkHtml, region.width) > curPageLimitH) {
+            rows -= 1;
+            slice = answerSummaryCells.slice(offset, offset + rows * COLS);
+            chunkHtml = buildAnswerSummaryBlock(slice, chunkIdx > 0, true);
+          }
+
+          while (offset + rows * COLS < answerSummaryCells.length) {
+            const nextSlice = answerSummaryCells.slice(offset, offset + (rows + 1) * COLS);
+            const nextHtml = buildAnswerSummaryBlock(nextSlice, chunkIdx > 0, true);
+            if (measureHeight(nextHtml, region.width) <= curPageLimitH) {
+              rows += 1;
+              slice = nextSlice;
+              chunkHtml = nextHtml;
+            } else {
+              break;
+            }
+          }
+
+          all.push({ col1: [], col2: [], trailerHtml: chunkHtml });
+          offset += slice.length;
+          chunkIdx += 1;
+        }
       }
     }
 
     if (currentCol1.length > 0 || currentCol2.length > 0) {
       all.push({ col1: currentCol1, col2: currentCol2 });
     }
-    if (trailerPage) {
-      all.push(trailerPage);
-    }
 
     setWarnings(warns);
     return all;
   }, [
     arrangedQuestions,
-    answerSummaryHtml,
+    answerSummaryCells,
+    buildAnswerSummaryBlock,
     settings,
     region,
     p1HeaderMeasuredH,
@@ -1889,9 +1947,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             if (it) {
               const idx = it.q.options?.findIndex((o) => o.isCorrect) ?? -1;
               const optText = idx >= 0 ? it.q.options[idx]?.text || "" : it.q.answer || "";
-              const optIsAr = isArabicText(optText);
+              const stmtIsAr = isArabicText(it.q.statement);
               const letter = idx >= 0
-                ? optIsAr ? (ARABIC_LETTERS[idx] ?? String(idx + 1)) : (ENGLISH_LETTERS[idx] ?? String.fromCharCode(65 + idx))
+                ? stmtIsAr ? (ARABIC_LETTERS[idx] ?? String(idx + 1)) : (ENGLISH_LETTERS[idx] ?? String.fromCharCode(65 + idx))
                 : optText.slice(0, 12);
               wordContent += `<td style="width:20%;border:1px solid ${theme.cardBorderColor};padding:3pt 5pt;background:#fff;text-align:center;"><strong>${it.qNumber}:</strong> ${escapeMemoHtml(letter || "—")}</td>`;
             } else {
