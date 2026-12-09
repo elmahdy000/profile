@@ -401,3 +401,111 @@ export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
     </div>
   `;
 }
+
+// ── Per-Lesson Definitions (رفع / جلب تعريفات كل درس قبل أسئلته) ───────────────
+export interface LessonDefinitionItem {
+  term: string;
+  definition: string;
+  translation?: string;
+}
+
+export function parseDefinitionsText(raw: string): LessonDefinitionItem[] {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return [];
+
+  // 1. Try JSON array or object { definitions / keyConcepts / items }
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const list: unknown[] = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.definitions)
+          ? parsed.definitions
+          : Array.isArray(parsed?.keyConcepts)
+            ? parsed.keyConcepts
+            : Array.isArray(parsed?.items)
+              ? parsed.items
+              : [];
+      const out: LessonDefinitionItem[] = [];
+      for (const item of list) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const term = String(rec.term ?? rec.title ?? rec.name ?? rec.concept ?? "").trim();
+        const definition = String(rec.definition ?? rec.description ?? rec.meaning ?? rec.answer ?? "").trim();
+        const translation = rec.translation ? String(rec.translation).trim() : undefined;
+        if (term || definition) {
+          out.push({ term: term || "تعريف", definition: definition || term, translation });
+        }
+      }
+      if (out.length > 0) return out;
+    } catch {
+      // Fall through to plain text parser
+    }
+  }
+
+  // 2. Plain text / Markdown lines: "المصطلح: التعريف" or "Term - Definition"
+  const out: LessonDefinitionItem[] = [];
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    // Strip leading bullets or numbering ("- ", "* ", "• ", "1. ", "1) ")
+    line = line.replace(/^(?:[-*•●◆▪]+|\d+[\.\)\-])\s*/, "").replace(/\*\*/g, "").trim();
+    if (!line) continue;
+
+    // Split on first ":" or "—" or " - "
+    const colonIdx = line.indexOf(":");
+    const dashMatch = line.match(/\s+[—–\-]\s+/);
+    let term = "";
+    let def = "";
+    if (colonIdx > 0 && colonIdx < 120) {
+      term = line.slice(0, colonIdx).trim();
+      def = line.slice(colonIdx + 1).trim();
+    } else if (dashMatch && dashMatch.index !== undefined && dashMatch.index > 0 && dashMatch.index < 120) {
+      term = line.slice(0, dashMatch.index).trim();
+      def = line.slice(dashMatch.index + dashMatch[0].length).trim();
+    } else {
+      term = line;
+      def = "";
+    }
+    if (term) {
+      out.push({ term, definition: def });
+    }
+  }
+  return out;
+}
+
+export function buildLessonDefHeaderHtml(opts: {
+  lessonTitle: string;
+  count: number;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  isRtl: boolean;
+}): string {
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  const align = opts.isRtl ? "right" : "left";
+  return `<div style="break-after:avoid;page-break-after:avoid;margin-top:1.5mm;margin-bottom:1.6mm;padding:1.5mm 2.8mm;background:${opts.softTint};border:1px solid ${opts.borderColor};border-${opts.isRtl ? "right" : "left"}:3px solid ${opts.accentColor};border-radius:1.2mm;display:flex;align-items:center;justify-content:space-between;gap:2mm;direction:${dir};text-align:${align};box-sizing:border-box;">
+    <span style="font-size:0.92em;font-weight:800;color:${opts.accentColor};">${opts.isRtl ? "📖 أهم تعريفات ومفاهيم الدرس:" : "📖 Key Definitions & Concepts:"} ${esc(opts.lessonTitle)}</span>
+    <span style="font-size:0.78em;font-weight:700;color:#475569;white-space:nowrap;">(${opts.count} ${opts.isRtl ? "تعريف" : "terms"})</span>
+  </div>`;
+}
+
+export function buildLessonDefRowHtml(opts: {
+  item: LessonDefinitionItem;
+  index: number;
+  accentColor: string;
+  borderColor: string;
+  isRtl: boolean;
+  showTranslation: boolean;
+}): string {
+  const isAr = /[\u0600-\u06FF]/.test(opts.item.term + " " + opts.item.definition);
+  const dir = isAr ? "rtl" : "ltr";
+  const align = isAr ? "right" : "left";
+  return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:1.4mm;padding:1.3mm 2.4mm;border-bottom:1px dashed ${opts.borderColor};border-${isAr ? "right" : "left"}:2px solid ${opts.accentColor}66;background:#ffffff;direction:${dir};text-align:${align};box-sizing:border-box;width:100%;">
+    <div style="line-height:1.5;overflow-wrap:anywhere;">
+      <strong style="color:${opts.accentColor};font-weight:800;">${opts.index}. ${esc(opts.item.term)}${opts.item.definition ? ":" : ""}</strong>
+      ${opts.item.definition ? `<span style="color:#1e293b;font-weight:500;"> ${esc(opts.item.definition)}</span>` : ""}
+    </div>
+    ${opts.showTranslation && opts.item.translation ? `<div style="margin-top:0.6mm;font-size:0.86em;color:#475569;direction:rtl;text-align:right;">${esc(opts.item.translation)}</div>` : ""}
+  </div>`;
+}

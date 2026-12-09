@@ -10,6 +10,10 @@ import {
   buildExamMetaBarHtml,
   buildBubbleSheetPagesHtml,
   buildWatermarkLayerHtml,
+  parseDefinitionsText,
+  buildLessonDefHeaderHtml,
+  buildLessonDefRowHtml,
+  type LessonDefinitionItem,
   type TocEntry,
 } from "./memoStudioExtras";
 import {
@@ -152,6 +156,7 @@ interface MemoSettings {
   examModelVariant?: "none" | "A" | "B";
   showQrCode?: boolean;
   qrUrl?: string;
+  showLessonDefinitions?: boolean;
   _v2Margins?: boolean;
   _v3Editorial?: boolean;
 }
@@ -219,6 +224,7 @@ const DEFAULT_SETTINGS: MemoSettings = {
   examModelVariant: "none",
   showQrCode: true,
   qrUrl: "https://drelmahdy.com",
+  showLessonDefinitions: false,
   _v2Margins: true,
   _v3Editorial: true,
 };
@@ -781,6 +787,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const paperAreaRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [lessonDefinitionsMap, setLessonDefinitionsMap] = useState<Record<string, LessonDefinitionItem[]>>({});
+  const [editingDefLessonKey, setEditingDefLessonKey] = useState<string | null>(null);
+  const [defDraftText, setDefDraftText] = useState<string>("");
+  const [loadingKholasaDefs, setLoadingKholasaDefs] = useState<boolean>(false);
 
   useEffect(() => {
     ensureMemoGoogleFontsLoaded();
@@ -1361,6 +1371,110 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     return measureHeight(testHtml, region.width);
   }, [settings.continuationHeader, settings.headerText, region.width, settings.fontSelect, settings.fontSize]);
 
+  // Distinct lessons present in current memo (for per-lesson Definitions upload / auto-pull)
+  const distinctMemoLessons = useMemo(() => {
+    const map = new Map<string, { key: string; unit: string; lesson: string; label: string }>();
+    for (const item of arrangedQuestions) {
+      const u = (item.q.unit || "").trim();
+      const l = (item.q.lesson || "").trim();
+      const key = u || l ? `${u}|||${l}` : "__GLOBAL__";
+      if (!map.has(key)) {
+        const label =
+          u && l
+            ? `${u} — ${l}`
+            : l || u || "تعريفات المذكرة (قبل الأسئلة)";
+        map.set(key, { key, unit: u, lesson: l, label });
+      }
+    }
+    if (map.size === 0) {
+      map.set("__GLOBAL__", { key: "__GLOBAL__", unit: "", lesson: "", label: "تعريفات المذكرة (قبل الأسئلة)" });
+    }
+    return Array.from(map.values());
+  }, [arrangedQuestions]);
+
+  const handleAutoPullKholasaDefinitions = async () => {
+    try {
+      setLoadingKholasaDefs(true);
+      const res = await adminApi<{ materials?: Array<{ unit?: string; lesson?: string; summaryData?: any }> }>(
+        "/api/admin/learning/kholasa/materials",
+      );
+      const mats = Array.isArray(res?.materials) ? res.materials : [];
+      const norm = (s: string) =>
+        String(s || "")
+          .trim()
+          .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+          .replace(/[أإآا]/g, "ا")
+          .replace(/ة/g, "ه")
+          .replace(/ى/g, "ي")
+          .replace(/\s+/g, " ")
+          .toLowerCase();
+
+      const nextMap: Record<string, LessonDefinitionItem[]> = { ...lessonDefinitionsMap };
+      let matchedLessons = 0;
+      let totalTerms = 0;
+
+      for (const dl of distinctMemoLessons) {
+        const targetLesson = norm(dl.lesson);
+        const targetUnit = norm(dl.unit);
+        const mat = mats.find((m) => {
+          const ml = norm(m.lesson || "");
+          const mu = norm(m.unit || "");
+          if (targetLesson && ml && (ml === targetLesson || ml.includes(targetLesson) || targetLesson.includes(ml))) {
+            return !targetUnit || !mu || mu === targetUnit || mu.includes(targetUnit) || targetUnit.includes(mu);
+          }
+          return false;
+        });
+        if (!mat?.summaryData) continue;
+
+        const defs: LessonDefinitionItem[] = [];
+        const rawDefs = Array.isArray(mat.summaryData.definitions) ? mat.summaryData.definitions : [];
+        const rawConcepts = Array.isArray(mat.summaryData.keyConcepts) ? mat.summaryData.keyConcepts : [];
+        for (const d of rawDefs) {
+          const term = String(d?.term || "").trim();
+          const definition = String(d?.definition || "").trim();
+          if (term || definition) {
+            defs.push({ term, definition, translation: d?.translation ? String(d.translation).trim() : undefined });
+          }
+        }
+        for (const c of rawConcepts) {
+          const term = String(c?.title || "").trim();
+          const definition = String(c?.description || "").trim();
+          if ((term || definition) && !defs.some((x) => norm(x.term) === norm(term))) {
+            defs.push({ term, definition, translation: c?.translation ? String(c.translation).trim() : undefined });
+          }
+        }
+        if (defs.length > 0) {
+          nextMap[dl.key] = defs;
+          matchedLessons += 1;
+          totalTerms += defs.length;
+        }
+      }
+
+      setLessonDefinitionsMap(nextMap);
+      if (matchedLessons > 0) {
+        setSettings((s) => ({ ...s, showLessonDefinitions: true }));
+        toast({
+          title: `تم جلب ${totalTerms} تعريف تلقائياً لـ ${matchedLessons} درس ✅`,
+          description: "ظهرت التعريفات الآن قبل أسئلة كل درس في المعاينة والطباعة.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "لم يتم العثور على تعريفات مطابقة في الخلاصة",
+          description: "يمكنك رفع ملف تعريفات (.txt / .json) أو لصقها يدوياً لكل درس.",
+        });
+      }
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "تعذر جلب التعريفات من الخلاصة",
+        description: err?.message || "حدث خطأ أثناء الاتصال بالخادم",
+      });
+    } finally {
+      setLoadingKholasaDefs(false);
+    }
+  };
+
   // Exam Meta Bar HTML (Duration, Question Count, Total Score, Model Badge)
   const examMetaBarHtml = useMemo(() => {
     if (!settings.showExamMetaBar) return "";
@@ -1439,20 +1553,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     let activeCol: 1 | 2 = 1;
     let count = 0;
 
-    for (let idx = 0; idx < arrangedQuestions.length; idx++) {
-      const { q, qNumber, rawIndex, sectionHeader } = arrangedQuestions[idx];
-      const html = getCardHtml(q, qNumber, sectionHeader);
-      const h = measureHeight(html, colWidthMm) * 1.02;
-
-      if (count >= max) break;
-
+    const pushFlowItem = (item: PageCardItem) => {
       const targetAvailableH = all.length === 0 ? p1AvailableH : contAvailableH;
-
       if (isTwoCol) {
-        if (activeCol === 1 && currentCol1.length > 0 && col1UsedH + h > targetAvailableH) {
+        if (activeCol === 1 && currentCol1.length > 0 && col1UsedH + item.h > targetAvailableH) {
           activeCol = 2;
         }
-        if (activeCol === 2 && currentCol2.length > 0 && col2UsedH + h > targetAvailableH) {
+        if (activeCol === 2 && currentCol2.length > 0 && col2UsedH + item.h > targetAvailableH) {
           all.push({ col1: currentCol1, col2: currentCol2 });
           currentCol1 = [];
           currentCol2 = [];
@@ -1461,12 +1568,77 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           activeCol = 1;
         }
       } else {
-        if (currentCol1.length > 0 && col1UsedH + h > targetAvailableH) {
+        if (currentCol1.length > 0 && col1UsedH + item.h > targetAvailableH) {
           all.push({ col1: currentCol1, col2: [] });
           currentCol1 = [];
           col1UsedH = 0;
         }
       }
+
+      if (isTwoCol && activeCol === 2) {
+        currentCol2.push(item);
+        col2UsedH += item.h;
+      } else {
+        currentCol1.push(item);
+        col1UsedH += item.h;
+      }
+    };
+
+    const injectedDefLessons = new Set<string>();
+
+    for (let idx = 0; idx < arrangedQuestions.length; idx++) {
+      const { q, qNumber, rawIndex, sectionHeader } = arrangedQuestions[idx];
+      if (count >= max) break;
+
+      const u = (q.unit || "").trim();
+      const l = (q.lesson || "").trim();
+      const lessonKey = u || l ? `${u}|||${l}` : "__GLOBAL__";
+      const lessonDefs = settings.showLessonDefinitions ? lessonDefinitionsMap[lessonKey] : undefined;
+      let effectiveSectionHeader = sectionHeader;
+
+      if (lessonDefs && lessonDefs.length > 0 && !injectedDefLessons.has(lessonKey)) {
+        injectedDefLessons.add(lessonKey);
+        const lessonDisplayTitle = l || u || (isRtlDoc ? "المذكرة" : "Lesson");
+        const bannerHtml = effectiveSectionHeader
+          ? `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(effectiveSectionHeader)}</div>`
+          : "";
+        const defHeadHtml =
+          bannerHtml +
+          buildLessonDefHeaderHtml({
+            lessonTitle: lessonDisplayTitle,
+            count: lessonDefs.length,
+            accentColor: theme.accentColor,
+            softTint: theme.softTint,
+            borderColor: theme.cardBorderColor,
+            isRtl: isRtlDoc,
+          });
+        pushFlowItem({
+          html: defHeadHtml,
+          h: measureHeight(defHeadHtml, colWidthMm) * 1.02,
+          qNumber: 0,
+          sectionHeader: effectiveSectionHeader,
+        });
+        effectiveSectionHeader = undefined;
+
+        lessonDefs.forEach((defItem, defIdx) => {
+          const rowHtml = buildLessonDefRowHtml({
+            item: defItem,
+            index: defIdx + 1,
+            accentColor: theme.accentColor,
+            borderColor: theme.cardBorderColor,
+            isRtl: isRtlDoc,
+            showTranslation: settings.showTranslations,
+          });
+          pushFlowItem({
+            html: rowHtml,
+            h: measureHeight(rowHtml, colWidthMm) * 1.02,
+            qNumber: 0,
+          });
+        });
+      }
+
+      const html = getCardHtml(q, qNumber, effectiveSectionHeader);
+      const h = measureHeight(html, colWidthMm) * 1.02;
 
       const effectiveTargetH = all.length === 0 ? p1AvailableH : contAvailableH;
       if (h > effectiveTargetH) {
@@ -1475,14 +1647,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         );
       }
 
-      const cardItem: PageCardItem = { html, h, qNumber, rawQuestion: q, qIndex: rawIndex, sectionHeader };
-      if (isTwoCol && activeCol === 2) {
-        currentCol2.push(cardItem);
-        col2UsedH += h;
-      } else {
-        currentCol1.push(cardItem);
-        col1UsedH += h;
-      }
+      pushFlowItem({ html, h, qNumber, rawQuestion: q, qIndex: rawIndex, sectionHeader: effectiveSectionHeader });
       count++;
     }
 
@@ -1688,6 +1853,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     examMetaBarHtml,
     modelBadgeText,
     qrDataUrl,
+    lessonDefinitionsMap,
     settings,
     region,
     p1HeaderMeasuredH,
@@ -4289,6 +4455,137 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         onChange={(e) => setSettings((s) => ({ ...s, watermarkOpacity: Number(e.target.value) }))}
                         className="w-28 accent-primary"
                       />
+                    </div>
+                  </div>
+                )}
+
+                {/* 8. Per-Lesson Definitions Upload / Auto-Pull (قبل أسئلة كل درس) */}
+                <label className="flex items-center justify-between text-xs cursor-pointer pt-1">
+                  <span className="font-bold">إظهار تعريفات كل درس قبل أسئلته:</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showLessonDefinitions)}
+                    onChange={(e) => setSettings((s) => ({ ...s, showLessonDefinitions: e.target.checked }))}
+                    className="h-4 w-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                {settings.showLessonDefinitions && (
+                  <div className="pr-3 border-r-2 border-primary/30 space-y-2">
+                    <button
+                      type="button"
+                      disabled={loadingKholasaDefs}
+                      onClick={() => void handleAutoPullKholasaDefinitions()}
+                      className="w-full h-7 px-2.5 rounded-lg border border-primary/40 bg-primary/10 text-[11px] font-extrabold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {loadingKholasaDefs ? "جارٍ جلب التعريفات..." : "⚡ جلب تعريفات الدروس تلقائياً من الخلاصة"}
+                    </button>
+
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pl-0.5">
+                      {distinctMemoLessons.map((dl) => {
+                        const defs = lessonDefinitionsMap[dl.key] || [];
+                        const isEditing = editingDefLessonKey === dl.key;
+                        return (
+                          <div key={dl.key} className="rounded-lg border border-border bg-background/80 p-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-[10.5px] font-bold text-foreground truncate flex-1" title={dl.label}>
+                                {dl.label}
+                              </span>
+                              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
+                                {defs.length} تعريف
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <label className="flex-1 inline-flex items-center justify-center gap-1 h-6 px-1.5 rounded border border-dashed border-primary/50 bg-primary/5 text-[10px] font-bold text-primary hover:bg-primary/10 cursor-pointer">
+                                <Upload className="h-3 w-3" />
+                                <span>رفع ملف (.txt/.json)</span>
+                                <input
+                                  type="file"
+                                  accept=".txt,.md,.json,text/plain,application/json"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    reader.onload = () => {
+                                      const parsed = parseDefinitionsText(String(reader.result || ""));
+                                      if (parsed.length === 0) {
+                                        toast({
+                                          variant: "destructive",
+                                          title: "الملف فارغ أو غير مفهوم",
+                                          description: "اكتب كل تعريف في سطر بصيغة: المصطلح: التعريف أو ملف JSON.",
+                                        });
+                                        return;
+                                      }
+                                      setLessonDefinitionsMap((prev) => ({ ...prev, [dl.key]: parsed }));
+                                      toast({ title: `تم رفع ${parsed.length} تعريف قبل «${dl.lesson || dl.label}» ✅` });
+                                    };
+                                    reader.readAsText(file, "UTF-8");
+                                    e.target.value = "";
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingDefLessonKey(null);
+                                  } else {
+                                    setEditingDefLessonKey(dl.key);
+                                    setDefDraftText(
+                                      defs
+                                        .map((d) => (d.definition ? `${d.term}: ${d.definition}` : d.term))
+                                        .join("\n"),
+                                    );
+                                  }
+                                }}
+                                className="h-6 px-2 rounded border border-border bg-muted/40 text-[10px] font-bold text-foreground hover:bg-muted cursor-pointer"
+                              >
+                                {isEditing ? "إغلاق" : "لصق / تعديل"}
+                              </button>
+                              {defs.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLessonDefinitionsMap((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[dl.key];
+                                      return copy;
+                                    })
+                                  }
+                                  className="h-6 px-1.5 rounded border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                  title="مسح تعريفات هذا الدرس"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+
+                            {isEditing && (
+                              <div className="space-y-1 pt-1">
+                                <textarea
+                                  rows={4}
+                                  value={defDraftText}
+                                  onChange={(e) => setDefDraftText(e.target.value)}
+                                  placeholder={"اكتب كل تعريف في سطر:\nالواجهة الأمامية: الطبقة المسؤولة عن العرض...\nقاعدة البيانات: الطبقة المسؤولة عن التخزين..."}
+                                  className="w-full p-1.5 rounded border border-border bg-background text-[10.5px] leading-relaxed"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const parsed = parseDefinitionsText(defDraftText);
+                                    setLessonDefinitionsMap((prev) => ({ ...prev, [dl.key]: parsed }));
+                                    setEditingDefLessonKey(null);
+                                    toast({ title: `تم حفظ ${parsed.length} تعريف للدرس ✅` });
+                                  }}
+                                  className="w-full h-6 rounded bg-primary text-primary-foreground text-[10.5px] font-extrabold cursor-pointer"
+                                >
+                                  حفظ التعريفات
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
