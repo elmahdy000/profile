@@ -375,10 +375,16 @@ export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
   const cleanText = (opts.text || "").trim();
   const cleanLogo = (opts.logoUrl || "").trim();
 
+  const circularLogoHtml = `
+    <div style="width:${safeSize}mm;height:${safeSize}mm;border-radius:50%;overflow:hidden;opacity:${safeOpacity};flex-shrink:0;clip-path:circle(48.5% at 50% 50%);">
+      <img src="${esc(cleanLogo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;filter:grayscale(15%);transform:scale(1.03);" />
+    </div>
+  `;
+
   if (mode === "logo" && cleanLogo) {
     return `
       <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;z-index:0;">
-        <img src="${esc(cleanLogo)}" alt="" style="width:${safeSize}mm;max-height:155mm;object-fit:contain;opacity:${safeOpacity};user-select:none;filter:grayscale(15%);" />
+        ${circularLogoHtml}
       </div>
     `;
   }
@@ -386,7 +392,7 @@ export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
   if (mode === "both" && cleanLogo) {
     return `
       <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4mm;pointer-events:none;overflow:hidden;z-index:0;">
-        <img src="${esc(cleanLogo)}" alt="" style="width:${safeSize}mm;max-height:140mm;object-fit:contain;opacity:${safeOpacity};user-select:none;filter:grayscale(15%);" />
+        ${circularLogoHtml}
         ${cleanText ? `<div style="font-size:18pt;font-weight:800;color:#0f172a;opacity:${safeOpacity};white-space:nowrap;user-select:none;letter-spacing:0.4mm;">${esc(cleanText)}</div>` : ""}
       </div>
     `;
