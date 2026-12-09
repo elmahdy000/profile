@@ -147,10 +147,18 @@ function loadStore(): LoadedStore {
   }
 
   const files = [
+    "unit1_ar_mcq.json",
+    "unit1_ar_essay.json",
+    "unit2_ar_mcq.json",
+    "unit2_ar_essay.json",
     "unit3_ar_mcq.json",
     "unit3_ar_essay.json",
     "unit4_ar_mcq.json",
     "unit4_ar_essay.json",
+    "unit1_en_mcq.json",
+    "unit1_en_essay.json",
+    "unit2_en_mcq.json",
+    "unit2_en_essay.json",
     "unit3_en_mcq.json",
     "unit3_en_essay.json",
     "unit4_en_mcq.json",

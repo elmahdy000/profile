@@ -824,8 +824,51 @@ router.get("/learning/kholasa/materials/:id/assessments", requireStudent, async 
     const seenMcq = new Set<string>();
     const seenEssay = new Set<string>();
 
-    // 1. Official Ministry Assessment JSON dataset for this exact lesson (Units 3 & 4 AR+EN)
+    // Official Ministry Assessment JSON dataset for this exact lesson (Units 1–4 AR+EN)
     const officialForLesson = getOfficialLessonAssessments(lang, unitNum, lessonNum);
+    const officialMcqByNorm = new Map<string, (typeof officialForLesson.mcq)[number]>();
+    for (const q of officialForLesson.mcq) {
+      const k = normalizeAssessmentPrompt(q.prompt);
+      if (k && !officialMcqByNorm.has(k)) officialMcqByNorm.set(k, q);
+    }
+    const officialEssayByNorm = new Map<string, (typeof officialForLesson.essay)[number]>();
+    for (const q of officialForLesson.essay) {
+      const k = normalizeAssessmentPrompt(q.prompt);
+      if (k && !officialEssayByNorm.has(k)) officialEssayByNorm.set(k, q);
+    }
+
+    // 1. Preserve EXACT Question Bank order (ORDER BY id ASC) for all assessment questions present in DB
+    for (const r of qbRows) {
+      const qObj = r.question;
+      if (!qObj?.prompt) continue;
+      const key = normalizeAssessmentPrompt(qObj.prompt);
+      if (!key || seenMcq.has(key)) continue;
+      const officialHit = officialMcqByNorm.get(key);
+      const meta = getAssessmentMeta(qObj.prompt, r.tags);
+      if (!officialHit && !meta) continue;
+      seenMcq.add(key);
+      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+      const correctIndex = resolveCorrectOptionIndex(qObj);
+      const correctAnswer =
+        (correctIndex >= 0 && options[correctIndex]) ||
+        (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : "");
+      mcqItems.push({
+        id: `qb-${r.id}`,
+        prompt: qObj.prompt,
+        options,
+        correctIndex: correctIndex >= 0 ? correctIndex : 0,
+        correctAnswer,
+        explanation: qObj.explanation || officialHit?.explanation || null,
+        translation: r.translation || qObj.translation || null,
+        imageUrl: qObj.imageUrl || null,
+        categoryLabel: officialHit
+          ? formatAssessmentCategoryLabel(officialHit.category, lang === "ar")
+          : meta!.label,
+        isDirectOfficial: Boolean(officialHit) || Boolean(meta?.isDirect),
+      });
+    }
+
+    // 2. Append any remaining official booklet MCQs not yet in DB, in exact booklet order
     for (const q of officialForLesson.mcq) {
       const key = normalizeAssessmentPrompt(q.prompt);
       if (!key || seenMcq.has(key)) continue;
@@ -844,6 +887,30 @@ router.get("/learning/kholasa/materials/:id/assessments", requireStudent, async 
       });
     }
 
+    // 3. Preserve EXACT Essay Question Bank order (ORDER BY id ASC) for all assessment essays present in DB
+    for (const r of essayRows) {
+      if (!r.prompt) continue;
+      const key = normalizeAssessmentPrompt(r.prompt);
+      if (!key || seenEssay.has(key)) continue;
+      const officialHit = officialEssayByNorm.get(key);
+      const meta = getAssessmentMeta(r.prompt, r.tags);
+      if (!officialHit && !meta) continue;
+      seenEssay.add(key);
+      essayItems.push({
+        id: `es-${r.id}`,
+        prompt: r.prompt,
+        modelAnswer: r.modelAnswer,
+        explanation: r.explanation || officialHit?.explanation || null,
+        translation: r.translation || null,
+        imageUrl: r.imageUrl || null,
+        categoryLabel: officialHit
+          ? formatAssessmentCategoryLabel(officialHit.category, lang === "ar")
+          : meta!.label,
+        isDirectOfficial: Boolean(officialHit) || Boolean(meta?.isDirect),
+      });
+    }
+
+    // 4. Append any remaining official booklet Essays not yet in DB, in exact booklet order
     for (const q of officialForLesson.essay) {
       const key = normalizeAssessmentPrompt(q.prompt);
       if (!key || seenEssay.has(key)) continue;
@@ -860,54 +927,7 @@ router.get("/learning/kholasa/materials/:id/assessments", requireStudent, async 
       });
     }
 
-    // 2. DB questions tagged or matched as Official Ministry Assessments (Units 1–4)
-    for (const r of qbRows) {
-      const qObj = r.question;
-      if (!qObj?.prompt) continue;
-      const meta = getAssessmentMeta(qObj.prompt, r.tags);
-      if (!meta) continue;
-      const key = normalizeAssessmentPrompt(qObj.prompt);
-      if (!key || seenMcq.has(key)) continue;
-      seenMcq.add(key);
-      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
-      const correctIndex = resolveCorrectOptionIndex(qObj);
-      const correctAnswer =
-        (correctIndex >= 0 && options[correctIndex]) ||
-        (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : "");
-      mcqItems.push({
-        id: `qb-${r.id}`,
-        prompt: qObj.prompt,
-        options,
-        correctIndex: correctIndex >= 0 ? correctIndex : 0,
-        correctAnswer,
-        explanation: qObj.explanation || null,
-        translation: r.translation || qObj.translation || null,
-        imageUrl: qObj.imageUrl || null,
-        categoryLabel: meta.label,
-        isDirectOfficial: meta.isDirect,
-      });
-    }
-
-    for (const r of essayRows) {
-      if (!r.prompt) continue;
-      const meta = getAssessmentMeta(r.prompt, r.tags);
-      if (!meta) continue;
-      const key = normalizeAssessmentPrompt(r.prompt);
-      if (!key || seenEssay.has(key)) continue;
-      seenEssay.add(key);
-      essayItems.push({
-        id: `es-${r.id}`,
-        prompt: r.prompt,
-        modelAnswer: r.modelAnswer,
-        explanation: r.explanation || null,
-        translation: r.translation || null,
-        imageUrl: r.imageUrl || null,
-        categoryLabel: meta.label,
-        isDirectOfficial: meta.isDirect,
-      });
-    }
-
-    // 3. Curated fallback when a lesson (e.g., English Units 1–2) has no explicit Ministry tag yet
+    // 5. Fallback only if a future custom lesson has no official assessment mapping yet
     let isOfficialOnly = true;
     if (mcqItems.length === 0 && qbRows.length > 0) {
       isOfficialOnly = false;

@@ -1,0 +1,506 @@
+{
+  "language": "en",
+  "unit_number": 2,
+  "unit_title": "Cybersecurity",
+  "question_type": "essay",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1.pdf",
+  "total_questions": 59,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "2-1",
+      "lesson_title": "Cryptographic Technologies and Authentication",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U02-L01-E01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain how HTTPS communications secure the connection, and what role does the TLS protocol play in this process?",
+          "modelAnswer": "1. HTTPS adds TLS encryption to HTTP.\n2. It provides encryption, tamper detection, and verification of the communication partner.\n3. The TLS handshake establishes secure communication.\n\n[الترجمة]: 1. يضيف HTTPS تشفير TLS إلى HTTP.\n2. يوفر التشفير واكتشاف العبث والتحقق من الطرف الآخر في الاتصال.\n3. تُنشئ مصافحة TLS اتصالًا آمنًا.",
+          "explanation": "HTTPS protects against eavesdropping, tampering and impersonation through TLS."
+        },
+        {
+          "id": "EN-U02-L01-E02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Distinguish between the roles of Symmetric cryptography and public-key cryptography during an HTTPS connection.",
+          "modelAnswer": "1. Public-key cryptography is used to share a common key safely.\n2. Symmetric (common-key) cryptography encrypts and exchanges communication data quickly.\n\n[الترجمة]: 1. يُستخدم تشفير المفتاح العام لمشاركة مفتاح مشترك بأمان.\n2. يُستخدم التشفير المتماثل (بالمفتاح المشترك) لتشفير بيانات الاتصال وتبادلها بسرعة.",
+          "explanation": "The lesson divides the roles into secure key sharing and fast data communication."
+        },
+        {
+          "id": "EN-U02-L01-E03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "What is meant by the term “Two-Factor Authentication (2FA),” and how does using a second independent factor reduce the risk of unauthorized access?",
+          "modelAnswer": "1. 2FA verifies identity with two independent factors from different categories.\n2. If one factor, such as a password, is leaked, the other factor can still prevent an unauthorized login.\n\n[الترجمة]: 1. تتحقق المصادقة الثنائية من الهوية باستخدام عاملين مستقلين من فئتين مختلفتين.\n2. إذا تسرّب عامل مثل كلمة المرور، فيمكن للعامل الآخر أن يمنع تسجيل الدخول غير المصرح به.",
+          "explanation": "The lesson explains that combining factors can prevent login even when one factor is compromised."
+        },
+        {
+          "id": "EN-U02-L01-E04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "State the main differences between Two-Factor Authentication (2FA) and Multi-Factor Authentication (MFA) in terms of the number and categories of factors used.",
+          "modelAnswer": "1. 2FA uses exactly two independent factors from different categories.\n2. MFA combines two or more factors from the knowledge, possession, and biometric categories.\n\n[الترجمة]: 1. تستخدم المصادقة الثنائية عاملين مستقلين بالضبط من فئتين مختلفتين.\n2. تجمع المصادقة متعددة العوامل بين عاملين أو أكثر من فئات المعرفة والحيازة والسمات الحيوية.",
+          "explanation": "Both approaches combine different authentication categories; MFA allows two or more."
+        },
+        {
+          "id": "EN-U02-L01-E05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "What is the primary role of a digital certificate and public-key mechanisms when establishing a secure TLS connection?",
+          "modelAnswer": "1. The server sends a digital certificate and public key to the browser.\n2. The browser verifies the server’s authenticity through a certificate authority (CA).\n3. Public-key cryptography is used to share the communication key safely.\n\n[الترجمة]: 1. يرسل الخادم شهادة رقمية ومفتاحًا عامًا إلى المتصفح.\n2. يتحقق المتصفح من أصالة الخادم عن طريق جهة إصدار الشهادات (CA).\n3. يُستخدم تشفير المفتاح العام لمشاركة مفتاح الاتصال بأمان.",
+          "explanation": "The certificate supports partner verification while public-key cryptography supports secure key exchange."
+        },
+        {
+          "id": "EN-U02-L01-E06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Briefly compare the function of a digital signature with the function of a digital certificate in security systems.",
+          "modelAnswer": "1. A digital signature detects data tampering and sender impersonation, and supports non-repudiation.\n2. A digital certificate verifies that the communication partner is authentic.\n\n[الترجمة]: 1. يكشف التوقيع الرقمي العبث بالبيانات وانتحال شخصية المرسل، ويدعم عدم الإنكار.\n2. تتحقق الشهادة الرقمية من أصالة الطرف الآخر في الاتصال.",
+          "explanation": "The textbook assigns different functions to signatures and certificates in its security technologies table."
+        },
+        {
+          "id": "EN-U02-L01-E07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Briefly explain how different security technologies (cryptography, certificates, and two- factor authentication) are combined when completing a purchase through an online store.",
+          "modelAnswer": "1. HTTPS encryption protects communication content from third parties.\n2. The browser checks the digital certificate to verify the genuine shopping site.\n3. A password plus an independent second factor helps prevent unauthorized account login.\n4. A digital signature can detect tampering with order details.\n\n[الترجمة]: 1. يحمي تشفير HTTPS محتوى الاتصال من الأطراف الخارجية.\n2. يفحص المتصفح الشهادة الرقمية للتحقق من أن موقع التسوق حقيقي.\n3. تساعد كلمة المرور مع عامل ثانٍ مستقل على منع الدخول غير المصرح به للحساب.\n4. يمكن للتوقيع الرقمي اكتشاف العبث بتفاصيل الطلب.",
+          "explanation": "The textbook shows these technologies combined in its online-shopping example; the signature is an additional technology shown there."
+        },
+        {
+          "id": "EN-U02-L01-E08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Why is relying on only one security technology not enough to protect online services and communications, and what is the practical benefit of using multiple layers of security?",
+          "modelAnswer": "1. Each technology addresses particular threats.\n2. Encryption protects communication content, certificates verify the communication partner, signatures detect tampering, and MFA prevents unauthorized logins.\n3. Combining them addresses several threats at the same time.\n\n[الترجمة]: 1. تعالج كل تقنية تهديدات محددة.\n2. يحمي التشفير محتوى الاتصال، وتتحقق الشهادات من الطرف الآخر، وتكشف التوقيعات العبث، وتمنع المصادقة متعددة العوامل تسجيل الدخول غير المصرح به.\n3. يساعد الجمع بينها على معالجة عدة تهديدات في الوقت نفسه.",
+          "explanation": "The book explicitly states that safe online communication comes from combining security technologies."
+        },
+        {
+          "id": "EN-U02-L01-E09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "A detailed explanation of how HTTPS connections utilize various techniques to secure the connection, from the initial handshake to the data exchange.",
+          "modelAnswer": "1. Connection: the server sends a digital certificate and a public key; the browser verifies the server through a CA.\n2. Key exchange: in the textbook illustration, the browser encrypts a common key with the server’s public key and the server decrypts it with its private key.\n3. Data communication: exchanged data is encrypted using the shared common key.\n4. The textbook notes that current TLS versions use Diffie-Hellman key agreement instead of the illustrated key-sharing method.\n\n[الترجمة]: 1. الاتصال: يرسل الخادم شهادة رقمية ومفتاحًا عامًا، ويتحقق المتصفح من الخادم عن طريق جهة إصدار الشهادات.\n2. تبادل المفتاح: في المثال الموضح بالكتاب، يشفّر المتصفح المفتاح المشترك بالمفتاح العام للخادم، ويفكّه الخادم باستخدام مفتاحه الخاص.\n3. تبادل البيانات: تُشفّر البيانات المتبادلة باستخدام المفتاح المشترك.\n4. يوضح الكتاب أن إصدارات TLS الحالية تستخدم اتفاق مفاتيح Diffie-Hellman بدلًا من طريقة تبادل المفتاح المرسومة.",
+          "explanation": "This follows the three-stage HTTPS flow and retains the textbook’s explicit note on modern TLS."
+        },
+        {
+          "id": "EN-U02-L01-E10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "Clearly distinguish between the roles of symmetric encryption and public-key encryption, explaining the reason each is used during the stages of an HTTPS connection.",
+          "modelAnswer": "1. Public-key encryption is used during connection and key exchange to share a key safely.\n2. Symmetric encryption is used for data communication because it exchanges large amounts of data quickly.\n3. Combining them provides both security and communication speed.\n\n[الترجمة]: 1. يُستخدم تشفير المفتاح العام أثناء الاتصال وتبادل المفتاح لمشاركته بأمان.\n2. يُستخدم التشفير المتماثل أثناء تبادل البيانات لأنه يتبادل كميات كبيرة من البيانات بسرعة.\n3. يوفر الجمع بينهما الأمان وسرعة الاتصال.",
+          "explanation": "Public-key cryptography supports secure key sharing; common-key cryptography supports fast bulk data exchange."
+        },
+        {
+          "id": "EN-U02-L01-E11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "Illustrate with a practical example how to use two-factor authentication when logging into social media accounts or banking services. .",
+          "modelAnswer": "1. SNS login: password (knowledge) plus SMS authentication (possession).\n2. Online banking: password (knowledge) plus one-time password (possession).\n3. The second factor can prevent unauthorized login if the password is leaked.\n\n[الترجمة]: 1. تسجيل الدخول إلى خدمة تواصل اجتماعي: كلمة مرور (معرفة) مع التحقق برسالة SMS (حيازة).\n2. الخدمات المصرفية عبر الإنترنت: كلمة مرور (معرفة) مع كلمة مرور لمرة واحدة (حيازة).\n3. يمكن للعامل الثاني منع الدخول غير المصرح به إذا تسرّبت كلمة المرور.",
+          "explanation": "These are the two combinations listed in the textbook table of real services."
+        },
+        {
+          "id": "EN-U02-L01-E12",
+          "number": 12,
+          "category": "weekly_assessment",
+          "prompt": "Discuss the following statement: \"Secure online communication and services rely on a combination of encryption and authentication, rather than a single technology,\" explaining the role of each technology within this combination. .",
+          "modelAnswer": "1. Encryption prevents third parties from reading communication content.\n2. Digital certificates verify the communication partner.\n3. Digital signatures detect tampering or impersonation and provide non-repudiation.\n4. Multi-factor authentication prevents unauthorized logins.\n5. Together, these technologies address different threats.\n\n[الترجمة]: 1. يمنع التشفير الأطراف الخارجية من قراءة محتوى الاتصال.\n2. تتحقق الشهادات الرقمية من أصالة الطرف الآخر في الاتصال.\n3. تكشف التوقيعات الرقمية العبث أو الانتحال وتوفر عدم الإنكار.\n4. تمنع المصادقة متعددة العوامل عمليات تسجيل الدخول غير المصرح بها.\n5. تواجه هذه التقنيات عند جمعها تهديدات مختلفة.",
+          "explanation": "No single technology covers every listed threat in the lesson."
+        },
+        {
+          "id": "EN-U02-L01-E13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "Explain the main steps that occur during the \"TLS handshake\" and how the browser verifies the server's certificate.",
+          "modelAnswer": "1. Connection: the web server sends a digital certificate and public key.\n2. The browser checks the server’s authenticity through a certificate authority (CA).\n3. Key exchange: the parties establish a common key for communication.\n4. Data communication: the shared common key encrypts exchanged data.\n\n[الترجمة]: 1. الاتصال: يرسل خادم الويب شهادة رقمية ومفتاحًا عامًا.\n2. يتحقق المتصفح من أصالة الخادم عن طريق جهة إصدار الشهادات (CA).\n3. تبادل المفتاح: يُنشئ الطرفان مفتاحًا مشتركًا للاتصال.\n4. تبادل البيانات: يُشفّر المفتاح المشترك البيانات المتبادلة.",
+          "explanation": "The textbook organizes HTTPS communication into connection, key exchange and data communication."
+        },
+        {
+          "id": "EN-U02-L01-E14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "Illustrate why using public-key encryption for all exchanged data is slow, and how the TLS protocol addresses this issue using session keys.",
+          "modelAnswer": "1. Using public-key cryptography to exchange all data would be slow.\n2. It is used to share a common key safely.\n3. After key establishment, common-key cryptography encrypts exchanged data quickly.\n\n[الترجمة]: 1. سيكون استخدام تشفير المفتاح العام لتبادل جميع البيانات بطيئًا.\n2. يُستخدم تشفير المفتاح العام لمشاركة مفتاح مشترك بأمان.\n3. بعد الاتفاق على المفتاح، يُستخدم التشفير بالمفتاح المشترك لتشفير البيانات المتبادلة بسرعة.",
+          "explanation": "The worked example contrasts slower public-key data exchange with quicker common-key communication."
+        },
+        {
+          "id": "EN-U02-L01-E15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "Compare the different categories of authentication factors (knowledge, possession, and Biometric traits), providing an example for each category.",
+          "modelAnswer": "1. Knowledge: a password.\n2. Possession: a smart card, smartphone notification, or one-time password sent to a phone.\n3. Biometric traits: a fingerprint or facial recognition.\n\n[الترجمة]: 1. المعرفة: كلمة المرور.\n2. الحيازة: البطاقة الذكية أو إشعار الهاتف أو كلمة مرور تُرسل للهاتف لمرة واحدة.\n3. السمات الحيوية: بصمة الإصبع أو التعرف على الوجه.",
+          "explanation": "The textbook lists these three authentication categories and examples used by real services."
+        },
+        {
+          "id": "EN-U02-L01-E16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "Explain how using a second, independent factor (such as an authentication app or an SMS code) prevents account compromise, even if the primary password is leaked.",
+          "modelAnswer": "1. A password alone is a knowledge factor that may be leaked.\n2. An independent second factor from another category is also required.\n3. Without that second factor, an attacker with the password still cannot complete the login.\n\n[الترجمة]: 1. كلمة المرور وحدها عامل معرفة قد يتسرّب.\n2. يلزم أيضًا عامل ثانٍ مستقل من فئة أخرى.\n3. من دون العامل الثاني، لا يستطيع المهاجم الذي يعرف كلمة المرور إتمام تسجيل الدخول.",
+          "explanation": "The textbook gives a password plus smartphone possession example."
+        },
+        {
+          "id": "EN-U02-L01-E17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Explain in detail how digital certificates and the chain of trust enable the browser to verify the validity and suitability of the server's hostname.",
+          "modelAnswer": "1. The server provides a digital certificate to the browser.\n2. The browser checks the certificate and verifies the server’s authenticity through a certificate authority (CA).\n3. The browser verifies that the certificate corresponds to the domain name being visited.\n\n[الترجمة]: 1. يقدّم الخادم شهادة رقمية إلى المتصفح.\n2. يفحص المتصفح الشهادة ويتحقق من أصالة الخادم عن طريق جهة إصدار الشهادات (CA).\n3. يتحقق المتصفح من ارتباط الشهادة باسم النطاق الذي تتم زيارته.",
+          "explanation": "The lesson gives certificate verification through a CA; the assessment specifies matching the certificate with the hostname. No further chain-of-trust steps are described in the lesson."
+        },
+        {
+          "id": "EN-U02-L01-E18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "Briefly discuss the digital signature, outlining its characteristics and explaining how it helps detect tampering and impersonation, as well as providing proof of non-repudiation.",
+          "modelAnswer": "1. A digital signature detects modification of data.\n2. It helps detect impersonation of the sender.\n3. It provides non-repudiation so that the sender cannot deny sending the data afterward.\n\n[الترجمة]: 1. يكشف التوقيع الرقمي تعديل البيانات.\n2. يساعد على كشف انتحال شخصية المرسل.\n3. يوفر عدم الإنكار بحيث لا يستطيع المرسل إنكار إرسال البيانات لاحقًا.",
+          "explanation": "These three effects are stated in the textbook security technology table."
+        },
+        {
+          "id": "EN-U02-L01-E19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "What are the security benefits of combining multiple security technologies such as encryption, digital signatures, certificates, and two-factor authentication in the context of banking services and online shopping?",
+          "modelAnswer": "1. Encryption prevents reading of communication content by third parties.\n2. Digital signatures help detect tampering and impersonation.\n3. Digital certificates verify the genuine communication partner.\n4. Two-factor authentication helps prevent unauthorized login.\n5. Together, they address multiple threats at the same time.\n\n[الترجمة]: 1. يمنع التشفير قراءة محتوى الاتصال من أطراف خارجية.\n2. تساعد التوقيعات الرقمية على كشف العبث والانتحال.\n3. تتحقق الشهادات الرقمية من أصالة الطرف الآخر.\n4. تساعد المصادقة الثنائية على منع تسجيل الدخول غير المصرح به.\n5. تعالج هذه التقنيات مجتمعة تهديدات متعددة في وقت واحد.",
+          "explanation": "The lesson lists the effect of each technology and its combined use in online shopping."
+        },
+        {
+          "id": "EN-U02-L01-E20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "Feel free to discuss why advanced security measures such as TLS and two-factor authentication do not guarantee absolute protection or ensure that a website's content is entirely trustworthy.",
+          "modelAnswer": "1. TLS protects communication through encryption, tamper detection, and verification of the communication partner.\n2. 2FA provides additional protection against unauthorized login.\n3. These methods address particular threats; they do not by themselves guarantee absolute protection or the truthfulness of a website’s content.\n\n[الترجمة]: 1. يحمي TLS الاتصال بالتشفير واكتشاف العبث والتحقق من الطرف الآخر.\n2. تضيف المصادقة الثنائية حماية ضد تسجيل الدخول غير المصرح به.\n3. تعالج هذه الوسائل تهديدات محددة، ولا تضمن وحدها حماية مطلقة أو صحة محتوى الموقع.",
+          "explanation": "The question itself contrasts security protections with absolute safety and content trustworthiness; the textbook assigns each measure a limited role."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "2-2",
+      "lesson_title": "Network Security Design",
+      "count": 19,
+      "questions": [
+        {
+          "id": "EN-U02-L02-E01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Explain what is meant by the concept of “defense in depth” in network security, and why providing multiple layers of protection is more secure than relying on a single security measure.",
+          "modelAnswer": "1. Defense in depth means layering multiple security measures.\n2. If one measure is breached, the next layer can still protect the system.\n3. A single measure could leave the system exposed if it fails.\n\n[الترجمة]: 1. الدفاع في العمق هو استخدام طبقات متعددة من إجراءات الحماية.\n2. إذا اختُرقت إحدى الطبقات، تستطيع الطبقة التالية الاستمرار في حماية النظام.\n3. الاعتماد على إجراء واحد قد يكشف النظام للخطر إذا فشل.",
+          "explanation": "Multiple independent measures reduce dependence on any single defense."
+        },
+        {
+          "id": "EN-U02-L02-E02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Explain the primary role of a (firewall) in network security, and give an example of how it controls network traffic.",
+          "modelAnswer": "A firewall allows or denies communication at a network entry/exit point according to preset rules. For example, it allows access to a web server but blocks direct external access to a database server.\n\n[الترجمة]: يسمح جدار الحماية بالاتصالات أو يمنعها عند نقطة دخول الشبكة وخروجها وفق قواعد مسبقة. فمثلًا يسمح بالوصول إلى خادم الويب، ويمنع الوصول الخارجي المباشر إلى خادم قاعدة البيانات.",
+          "explanation": "A firewall enforces predefined traffic rules; it does not automatically trust every connection."
+        },
+        {
+          "id": "EN-U02-L02-E03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "What is meant by the term “Virtual Private Network (VPN)”? Mention two of its main uses.",
+          "modelAnswer": "A VPN creates an encrypted virtual private tunnel over the Internet. Its main uses include: (1) safely connecting to an organization’s network from home or while away, and (2) safely connecting offices in different locations.\n\n[الترجمة]: تنشئ VPN نفقًا افتراضيًا خاصًا مشفرًا عبر الإنترنت. من استخداماتها: (1) الاتصال الآمن بشبكة المؤسسة من المنزل أو أثناء التواجد بالخارج، و(2) الربط الآمن بين المكاتب الموجودة في مواقع مختلفة.",
+          "explanation": "VPN supports secure remote work and secure connections between branches."
+        },
+        {
+          "id": "EN-U02-L02-E04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Why is placing a public web server in a “Demilitarized Zone (DMZ)” more secure than placing it directly inside an organization’s internal network?",
+          "modelAnswer": "A DMZ places public-facing servers separately from the internal network. If the public web server is attacked, this separation helps prevent damage from reaching the internal network.\n\n[الترجمة]: تفصل DMZ الخوادم المعرضة للجمهور عن الشبكة الداخلية. وإذا تعرض خادم الويب للهجوم، يساعد هذا الفصل على منع وصول الضرر إلى الشبكة الداخلية.",
+          "explanation": "The security benefit is server separation, not exposing all internal servers."
+        },
+        {
+          "id": "EN-U02-L02-E05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Explain what is meant by a “Demilitarized Zone (DMZ)” in network designs, and how it protects internal infrastructure components. Briefly compare traditional security and the “Zero Trust Approach” in terms of how they treat users within the internal network.",
+          "modelAnswer": "Traditional security assumes the inside of the organization’s network is safe. Zero trust does not automatically trust internal users or communications; it verifies identity and access permissions for access requests.\n\n[الترجمة]: يفترض الأمن التقليدي أن ما بداخل شبكة المؤسسة آمن. أما نهج انعدام الثقة فلا يثق تلقائيًا بالمستخدمين أو الاتصالات الداخلية، بل يتحقق من الهوية وصلاحيات الوصول عند طلب الدخول.",
+          "explanation": "The main difference is automatic internal trust versus verification of access."
+        },
+        {
+          "id": "EN-U02-L02-E06",
+          "number": 6,
+          "category": "homework",
+          "prompt": "Explain how security assumptions about the traditional “security perimeter” have changed with the widespread adoption of cloud computing and remote work.",
+          "modelAnswer": "Traditional perimeter security regarded the inside of the organization’s network as safe and the outside as dangerous. Cloud services and remote work have blurred that boundary, so perimeter-only protection is insufficient and access must be verified.\n\n[الترجمة]: كان أمن المحيط التقليدي يعد داخل شبكة المؤسسة آمنًا وخارجها خطرًا. ومع الخدمات السحابية والعمل عن بُعد لم تعد الحدود بين الداخل والخارج واضحة؛ لذلك أصبحت الحماية عند المحيط وحده غير كافية ويلزم التحقق من الوصول.",
+          "explanation": "Cloud and remote access weaken the assumption that all internal communications can be trusted."
+        },
+        {
+          "id": "EN-U02-L02-E07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Give examples of the four security measures associated with the layers of defense in depth (network entry point, communication path, server placement, and endpoints).",
+          "modelAnswer": "1. Network entry point: block unauthorized communication using a firewall.\n2. Communication path: encrypt communication using a VPN.\n3. Server placement: separate public-facing servers using a DMZ.\n4. Endpoints: install antivirus software and keep the operating system updated.\n\n[الترجمة]: 1. نقطة دخول الشبكة: منع الاتصال غير المصرح به باستخدام Firewall.\n2. مسار الاتصال: تشفير الاتصال باستخدام VPN.\n3. موضع الخوادم: فصل الخوادم العامة باستخدام DMZ.\n4. الأجهزة الطرفية: تثبيت برنامج مكافحة الفيروسات وتحديث نظام التشغيل.",
+          "explanation": "Each layer addresses a different part of the network design."
+        },
+        {
+          "id": "EN-U02-L02-E08",
+          "number": 8,
+          "category": "weekly_model_a",
+          "prompt": "Explain in detail how “defense in depth” provides better protection for an organization than relying on a single security measure, referring to what happens when one of the defenses is breached.",
+          "modelAnswer": "Defense in depth uses several layers, including a firewall at network entry, VPN encryption along the communication path, a DMZ for public-facing servers, and endpoint protection. If one layer is breached, other layers continue to reduce exposure; with only one measure, its failure could leave the network unprotected.\n\n[الترجمة]: يعتمد الدفاع في العمق على عدة طبقات منها جدار الحماية عند المدخل، وتشفير VPN لمسار الاتصال، وDMZ للخوادم العامة، وحماية الأجهزة الطرفية. إذا اختُرقت طبقة، تظل الطبقات الأخرى تقلل الخطر؛ أما الإجراء الوحيد فقد يترك الشبكة مكشوفة عند فشله.",
+          "explanation": "Layered security avoids relying on a single control."
+        },
+        {
+          "id": "EN-U02-L02-E09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "Explain the technical role of a “firewall” in monitoring network traffic, and give an example of how it protects databases.",
+          "modelAnswer": "A firewall controls network communication using preset allow/deny rules. For example, it allows external communication with the public web server while denying direct external connections to the internal database server.\n\n[الترجمة]: يتحكم جدار الحماية في اتصالات الشبكة وفق قواعد سماح ومنع محددة مسبقًا. فمثلًا يسمح بالاتصال الخارجي بخادم الويب العام، ويمنع الاتصال الخارجي المباشر بخادم قاعدة البيانات الداخلي.",
+          "explanation": "Firewall decisions are based on defined network rules."
+        },
+        {
+          "id": "EN-U02-L02-E10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "Explain the concept of a “Virtual Private Network (VPN)” in detail and how it protects data transmitted over public Wi-Fi networks from eavesdropping.",
+          "modelAnswer": "A VPN creates an encrypted virtual private tunnel over the Internet. It encrypts communication content, reducing the risk of eavesdropping even when the user connects over public Wi-Fi.\n\n[الترجمة]: تنشئ VPN نفقًا افتراضيًا خاصًا مشفرًا عبر الإنترنت. وتشفّر محتوى الاتصال، مما يقلل خطر التنصت حتى عند الاتصال عبر شبكة Wi-Fi عامة.",
+          "explanation": "Encryption protects the content of communication on an untrusted connection."
+        },
+        {
+          "id": "EN-U02-L02-E11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "Compare traditional security and the “Zero Trust Approach” in detail, explaining why traditional designs alone are currently ineffective.",
+          "modelAnswer": "1. Traditional security mainly protects a network perimeter, assuming inside is safe and outside is dangerous.\n2. Zero trust does not automatically trust access from inside or outside the organization; it verifies identity and permissions for requests.\n3. Cloud services and remote work blur the old inside/outside boundary, making perimeter-only protection insufficient.\n\n[الترجمة]: 1. يركز الأمن التقليدي على حماية محيط الشبكة، ويفترض أن الداخل آمن والخارج خطر.\n2. لا يمنح نهج انعدام الثقة الثقة تلقائيًا لأي وصول من داخل المؤسسة أو خارجها، بل يتحقق من الهوية والصلاحيات.\n3. تجعل الخدمات السحابية والعمل عن بُعد حدود الداخل والخارج غير واضحة، لذا لا تكفي حماية المحيط وحدها.",
+          "explanation": "Zero trust addresses access beyond the traditional perimeter assumption."
+        },
+        {
+          "id": "EN-U02-L02-E12",
+          "number": 12,
+          "category": "weekly_model_b",
+          "prompt": "Explain how a “Demilitarized Zone (DMZ)” protects an organization’s internal network when one of its public web servers is compromised by an external attack.",
+          "modelAnswer": "The public web server is located in a DMZ, separate from the internal network. If an attack compromises that server, the separation helps prevent the attack’s effects from reaching internal systems and data.\n\n[الترجمة]: يوضع خادم الويب العام في منطقة DMZ منفصلة عن الشبكة الداخلية. وإذا تعرّض الخادم للاختراق، يساعد هذا الفصل على منع امتداد آثار الهجوم إلى الأنظمة والبيانات الداخلية.",
+          "explanation": "Public-facing servers are separated to reduce the impact of attacks on internal infrastructure."
+        },
+        {
+          "id": "EN-U02-L02-E13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "Discuss the four layers of “defense in depth,” identifying the security measure associated with each layer, from the network entry point to the endpoints.",
+          "modelAnswer": "1. Network entry: firewall blocks unauthorized communication.\n2. Communication path: VPN encrypts communication.\n3. Server placement: DMZ isolates public-facing servers.\n4. Endpoints: antivirus software and OS updates protect devices.\n\n[الترجمة]: 1. مدخل الشبكة: يمنع Firewall الاتصالات غير المصرح بها.\n2. مسار الاتصال: تشفّر VPN الاتصالات.\n3. موضع الخوادم: تفصل DMZ الخوادم العامة.\n4. الأجهزة الطرفية: تحمي برامج مكافحة الفيروسات وتحديثات نظام التشغيل الأجهزة.",
+          "explanation": "Four distinct defenses are layered to limit the impact if one is breached."
+        },
+        {
+          "id": "EN-U02-L02-E14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "Explain how applying the “Zero Trust Approach” contributes to verifying every access request based on identity, permissions, and context.",
+          "modelAnswer": "Zero trust does not automatically trust a user or device just because it is inside or owned by the organization. Each access request is checked for identity, access permissions, and context before it is treated as acceptable.\n\n[الترجمة]: لا يثق نهج انعدام الثقة تلقائيًا بالمستخدم أو الجهاز لمجرد وجوده داخل المؤسسة أو ملكيته لها. بل يتحقق من هوية صاحب الطلب وصلاحياته وسياق طلب الوصول قبل السماح به.",
+          "explanation": "Zero trust replaces automatic internal trust with checks on each access request."
+        },
+        {
+          "id": "EN-U02-L02-E15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "Discuss why the effectiveness of the traditional “security perimeter” has declined in modern work environments that rely on cloud computing and remote work.",
+          "modelAnswer": "The traditional security perimeter assumes that internal network access is safe and external access is dangerous. Cloud services and remote work blur that inside/outside boundary. Therefore, protecting the perimeter alone is no longer sufficient.\n\n[الترجمة]: يفترض المحيط الأمني التقليدي أن الوصول من داخل الشبكة آمن ومن الخارج خطر. لكن الخدمات السحابية والعمل عن بُعد جعلا حدود الداخل والخارج غير واضحة، ولذلك لم تعد حماية المحيط وحدها كافية.",
+          "explanation": "The location of the requester cannot be the only basis for trust."
+        },
+        {
+          "id": "EN-U02-L02-E16",
+          "number": 16,
+          "category": "weekly_model_c",
+          "prompt": "Discuss the security importance of using a “Virtual Private Network (VPN)” when connecting to untrusted networks and how it protects the content of the communication from eavesdropping.",
+          "modelAnswer": "A VPN creates an encrypted virtual tunnel over the Internet. It encrypts communication content, reducing the risk that others can eavesdrop when a connection uses public Wi-Fi or another untrusted network.\n\n[الترجمة]: تنشئ VPN نفقًا افتراضيًا مشفرًا عبر الإنترنت، وتشفّر محتوى الاتصال مما يقلل خطر تنصت الآخرين عند استخدام Wi-Fi عامة أو شبكة غير موثوقة.",
+          "explanation": "Its stated benefit is lowering the risk of reading communication content in transit."
+        },
+        {
+          "id": "EN-U02-L02-E17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Explain how a firewall, a Virtual Private Network (VPN), a Demilitarized Zone (DMZ), and endpoint control work together to form an integrated “defense in depth” strategy.",
+          "modelAnswer": "1. Firewall: blocks unauthorized communication at network entry.\n2. VPN: encrypts communication on the path.\n3. DMZ: separates public-facing servers from the internal network.\n4. Endpoints: antivirus software and updated operating systems protect devices.\nTogether they provide multiple layers, so the next layer can still protect if one is breached.\n\n[الترجمة]: 1. Firewall: يمنع الاتصال غير المصرح به عند مدخل الشبكة.\n2. VPN: يشفّر الاتصال أثناء انتقاله.\n3. DMZ: يفصل الخوادم العامة عن الشبكة الداخلية.\n4. الأجهزة الطرفية: تحميها برامج مكافحة الفيروسات وتحديثات نظام التشغيل.\nمعًا تكوّن هذه الوسائل طبقات متتالية، فتستمر طبقة أخرى في الحماية إذا اختُرقت إحداها.",
+          "explanation": "The security measures protect different network locations rather than depending on one barrier."
+        },
+        {
+          "id": "EN-U02-L02-E18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "Explain how the “Zero Trust Approach” handles identity, context, and permissions compared with traditional security, which trusts everything inside the perimeter.",
+          "modelAnswer": "Traditional security mainly treats the inside of the perimeter as safe. Zero trust does not grant trust just because a request comes from inside the network; identity, permissions, and context are checked for each access request.\n\n[الترجمة]: يعتبر الأمن التقليدي داخل المحيط آمنًا في الأساس. أما نهج انعدام الثقة فلا يمنح الثقة لمجرد ورود الطلب من داخل الشبكة؛ بل يُتحقق من الهوية والصلاحيات والسياق عند كل طلب وصول.",
+          "explanation": "Being inside the organization is not enough to receive automatic access."
+        },
+        {
+          "id": "EN-U02-L02-E19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "Explain why placing an email server or web server in a “Demilitarized Zone (DMZ)” is a fundamental protective measure for the security of sensitive internal databases.",
+          "modelAnswer": "Web and mail servers need exposure to external networks. A DMZ keeps them separate from the internal network and sensitive databases. If a public-facing server is attacked, this separation helps prevent harm to the internal network.\n\n[الترجمة]: تحتاج خوادم الويب والبريد إلى الاتصال بالشبكات الخارجية؛ وتفصلها DMZ عن الشبكة الداخلية وقواعد البيانات الحساسة. وإذا تعرض خادم عام للهجوم، يساعد هذا الفصل على منع وصول الضرر إلى الشبكة الداخلية.",
+          "explanation": "Separating exposed servers limits the impact of attacks on internal resources."
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "2-3",
+      "lesson_title": "Incident Response and Risk Management",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U02-L03-E01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "What is meant by the term “security incident,” and what are the main typical examples of it?",
+          "modelAnswer": "1. A security incident is a situation in which actual damage occurs due to an information security problem.\n2. Information leak: personal or confidential information reaches the outside.\n3. Data tampering: data is altered without authorization.\n4. Service outage: a service becomes unavailable, for example due to a server attack.\n\n[الترجمة]: 1. الحادث الأمني حالة يحدث فيها ضرر فعلي بسبب مشكلة في أمن المعلومات.\n2. تسرب المعلومات: خروج معلومات شخصية أو سرية إلى الخارج.\n3. العبث بالبيانات: تغيير بيانات النظام دون تصريح.\n4. توقف الخدمة: عدم إتاحتها، مثلما يحدث بسبب هجوم على الخادم.",
+          "explanation": "The definition requires actual damage, and the three types are information leakage, unauthorized data changes, and service unavailability."
+        },
+        {
+          "id": "EN-U02-L03-E02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Explain the six stages of incident response, indicating the main purpose of the “Preparation” and “Detection” stages.",
+          "modelAnswer": "1. Preparation: establish response procedures and structures in advance.\n2. Detection: discover and confirm the incident.\n3. Containment: limit the spread of damage.\n4. Eradication: remove the cause.\n5. Recovery: return systems and services to normal.\n6. Prevention of recurrence: analyze the cause and take measures to prevent repetition.\n\n[الترجمة]: 1. الاستعداد: وضع إجراءات وهياكل الاستجابة مسبقًا.\n2. الكشف: اكتشاف الحادث والتأكد من وقوعه.\n3. الاحتواء: الحد من انتشار الضرر.\n4. إزالة السبب: التخلص من سبب الحادث.\n5. الاستعادة: إعادة الأنظمة والخدمات إلى حالتها الطبيعية.\n6. منع التكرار: تحليل السبب واتخاذ إجراءات تمنع تكرار الحادث.",
+          "explanation": "The required sequence begins with advance preparation and confirmation before containment and cause removal."
+        },
+        {
+          "id": "EN-U02-L03-E03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Explain the purpose of the “Containment” and “Eradication” stages in the incident response model.",
+          "modelAnswer": "1. Containment limits the affected area and prevents damage from spreading.\n2. Eradication removes the cause of the incident, such as malware.\n3. Containment comes before eradication.\n\n[الترجمة]: 1. الاحتواء يقلل نطاق التأثير ويمنع انتشار الضرر.\n2. إزالة السبب تعني التخلص من مصدر الحادث، مثل البرمجيات الضارة.\n3. تسبق مرحلة الاحتواء مرحلة إزالة السبب.",
+          "explanation": "Limiting damage and removing its cause are distinct consecutive functions."
+        },
+        {
+          "id": "EN-U02-L03-E04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "How is the level of risk estimated in the simplified model presented in the lesson? State its formula and the two main factors that make it up.",
+          "modelAnswer": "1. Risk size = Impact × Likelihood.\n2. Impact is how much damage occurs if the risk materializes.\n3. Likelihood is how probable it is that the risk will materialize.\n\n[الترجمة]: 1. حجم الخطر = التأثير × الاحتمالية.\n2. التأثير هو مقدار الضرر إذا تحقق الخطر.\n3. الاحتمالية هي مدى احتمال تحقق الخطر.",
+          "explanation": "Both impact and likelihood are needed; neither factor alone determines risk size."
+        },
+        {
+          "id": "EN-U02-L03-E05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Explain what is meant by the “Recovery” and “Lessons Learned and Improvement” stages in the incident response model.",
+          "modelAnswer": "1. Recovery returns systems and services to a safe, normal operating state; restoring from a clean backup may be used.\n2. Lessons Learned and Improvement (prevention of recurrence) analyzes the incident and improves measures to reduce recurrence.\n\n[الترجمة]: 1. الاستعادة تعيد الأنظمة والخدمات إلى حالة تشغيل طبيعية وآمنة؛ وقد تشمل استعادتها من نسخة احتياطية سليمة.\n2. الدروس المستفادة والتحسين (منع التكرار) تعني تحليل الحادث وتحسين الإجراءات للحد من تكراره.",
+          "explanation": "Recovery restores operation; the final stage examines the cause and prevents repetition."
+        },
+        {
+          "id": "EN-U02-L03-E06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Why should the “Containment” stage be carried out before the “Eradication” stage? What might happen if this order is reversed?",
+          "modelAnswer": "1. Containment limits the spread of damage before the cause is removed.\n2. Eradication then removes the cause, such as malware.\n3. If the cause is addressed without first limiting the spread, damage may continue to affect other parts of the system.\n\n[الترجمة]: 1. الاحتواء يحد من انتشار الضرر قبل إزالة السبب.\n2. بعد ذلك تُزال أسباب الحادث، مثل البرمجيات الضارة.\n3. إذا بدأ التعامل مع السبب دون الحد من الانتشار أولًا، فقد يستمر الضرر في التأثير على أجزاء أخرى من النظام.",
+          "explanation": "Correct ordering reduces spreading damage before dealing with its cause."
+        },
+        {
+          "id": "EN-U02-L03-E07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Explain how risks are handled according to the “Risk Assessment Matrix,” and which category represents the highest priority for treatment.",
+          "modelAnswer": "1. Evaluate each risk by its impact and likelihood.\n2. Calculate risk size as Impact × Likelihood.\n3. Treat high-impact, high-likelihood risks first.\n4. Set priorities because not all risks can be addressed at once.\n\n[الترجمة]: 1. تقييم كل خطر وفق التأثير والاحتمالية.\n2. حساب حجمه بالتأثير × الاحتمالية.\n3. معالجة المخاطر المرتفعة التأثير والاحتمالية أولًا.\n4. ترتيب الأولويات لأن معالجة جميع المخاطر في الوقت نفسه صعبة.",
+          "explanation": "The highest-priority category combines high impact with high likelihood."
+        },
+        {
+          "id": "EN-U02-L03-E08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "Give examples of overlap or repetition that may occur between the incident response stages in real-world practice.",
+          "modelAnswer": "1. If additional affected parts are discovered after initial containment, detection and containment may be repeated.\n2. If the cause is found to remain during recovery, eradication may need to be repeated before normal operation is restored.\n3. The six-stage order remains the guiding sequence.\n\n[الترجمة]: 1. إذا اكتُشفت أجزاء متأثرة إضافية بعد الاحتواء الأولي، فقد تتكرر مرحلتا الكشف والاحتواء.\n2. إذا تبيّن أثناء الاستعادة أن سبب الحادث ما زال موجودًا، فقد يلزم تكرار إزالة السبب قبل استكمال الاستعادة.\n3. يظل التسلسل المكون من ست مراحل هو الأساس المنظم للاستجابة.",
+          "explanation": "These are illustrative overlaps from the defined stage functions, not additional response stages."
+        },
+        {
+          "id": "EN-U02-L03-E09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "Define a “security incident” in detail and mention three typical examples, describing each one.",
+          "modelAnswer": "1. A security incident occurs when actual damage results from an information security problem.\n2. Information leak: confidential or personal information goes outside.\n3. Data tampering: data is changed without authorization.\n4. Service outage: an attack makes a service unavailable.\n\n[الترجمة]: 1. الحادث الأمني هو ضرر فعلي يحدث بسبب مشكلة في أمن المعلومات.\n2. تسرب المعلومات: وصول معلومات شخصية أو سرية إلى الخارج.\n3. العبث بالبيانات: تغيير البيانات دون تصريح.\n4. توقف الخدمة: يتسبب هجوم في عدم إتاحتها.",
+          "explanation": "A complete answer names and accurately describes all three security-incident categories."
+        },
+        {
+          "id": "EN-U02-L03-E10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "List the six stages of incident response in sequential order, with a brief explanation of the “Preparation” and “Containment” stages.",
+          "modelAnswer": "1. Preparation: arrange procedures and a response structure before incidents.\n2. Detection: discover and confirm.\n3. Containment: limit damage so it does not spread.\n4. Eradication: remove the cause.\n5. Recovery: restore normal services.\n6. Prevention of recurrence: analyze the cause and prevent repetition.\n\n[الترجمة]: 1. الاستعداد: وضع الإجراءات وهيكل الاستجابة قبل الحوادث.\n2. الكشف: اكتشاف الحادث والتأكد منه.\n3. الاحتواء: الحد من الضرر ومنع انتشاره.\n4. إزالة السبب: التخلص من سبب الحادث.\n5. الاستعادة: إعادة الخدمات إلى وضعها الطبيعي.\n6. منع التكرار: تحليل السبب واتخاذ إجراءات لمنع حدوثه مرة أخرى.",
+          "explanation": "The stage order is fixed in the model; preparation is advance planning and containment limits the spread."
+        },
+        {
+          "id": "EN-U02-L03-E11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "Explain how the “Risk Assessment Matrix” is used to determine treatment priorities based on impact and likelihood.",
+          "modelAnswer": "1. Estimate impact and likelihood for each risk.\n2. Determine risk size using Impact × Likelihood.\n3. Compare the risks.\n4. Prioritize those with high impact and high likelihood.\n\n[الترجمة]: 1. تقدير التأثير والاحتمالية لكل خطر.\n2. حساب حجم الخطر باستخدام التأثير × الاحتمالية.\n3. مقارنة أحجام المخاطر.\n4. إعطاء الأولوية للمخاطر ذات التأثير والاحتمالية المرتفعين.",
+          "explanation": "Risk prioritization uses both factors, rather than ranking only by impact or only by likelihood."
+        },
+        {
+          "id": "EN-U02-L03-E12",
+          "number": 12,
+          "category": "weekly_model_a",
+          "prompt": "Discuss why it is important to carry out the six incident response stages in order, and explain the nature of the potential overlap or repetition between them during actual incident handling.",
+          "modelAnswer": "1. The six stages give an ordered response: preparation, detection, containment, eradication, recovery, prevention of recurrence.\n2. Recovering before removing the cause can allow the incident to occur again.\n3. Practical handling may require revisiting detection or containment if more damage is discovered.\n4. Stages may overlap or repeat, but the sequence remains the reference.\n\n[الترجمة]: 1. المراحل الست تنظم الاستجابة: الاستعداد ثم الكشف فالاحتواء فإزالة السبب فالاستعادة فمنع التكرار.\n2. الاستعادة قبل إزالة السبب قد تؤدي إلى عودة الحادث.\n3. قد تتطلب المعالجة الفعلية الرجوع إلى الكشف أو الاحتواء إذا ظهر ضرر إضافي.\n4. قد تتداخل المراحل أو تتكرر مع بقاء التسلسل مرجعًا أساسيًا.",
+          "explanation": "Order prevents premature recovery, while overlaps reflect ongoing discovery and control of damage."
+        },
+        {
+          "id": "EN-U02-L03-E13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "Illustrate in detail the purpose of the “Detection” and “Eradication” stages within the six stages of incident response.",
+          "modelAnswer": "1. Detection discovers and confirms that a security incident has occurred.\n2. Eradication removes the cause of the incident, for example malware.\n3. Detection precedes containment and eradication in the response sequence.\n\n[الترجمة]: 1. الكشف: اكتشاف وقوع الحادث الأمني والتحقق منه.\n2. إزالة السبب: التخلص من مصدر الحادث، مثل البرمجيات الضارة.\n3. يأتي الكشف قبل الاحتواء وإزالة السبب في تسلسل الاستجابة.",
+          "explanation": "Detection establishes that an incident exists, whereas eradication eliminates its cause."
+        },
+        {
+          "id": "EN-U02-L03-E14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "Explain the meaning of “Impact” and “Likelihood” in the context of risk assessment and how they contribute to calculating the risk level.",
+          "modelAnswer": "1. Impact is the harm if the risk occurs.\n2. Likelihood is the probability that it will occur.\n3. Risk size = Impact × Likelihood.\n4. Both factors influence the priority assigned to a risk.\n\n[الترجمة]: 1. التأثير هو مقدار الضرر إذا تحقق الخطر.\n2. الاحتمالية هي مدى احتمال وقوع الخطر.\n3. حجم الخطر = التأثير × الاحتمالية.\n4. العاملان معًا يؤثران في أولوية معالجة الخطر.",
+          "explanation": "Impact and likelihood are distinct and combine by multiplication in the simplified model."
+        },
+        {
+          "id": "EN-U02-L03-E15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "Discuss the importance of the “Lessons Learned and Improvement” stage and how it contributes to preventing the recurrence of security incidents in the future.",
+          "modelAnswer": "1. Review what happened and analyze the incident cause.\n2. Document lessons from the response and improve controls.\n3. Take measures aimed at preventing a similar incident from occurring again.\n\n[الترجمة]: 1. مراجعة ما حدث وتحليل سبب الحادث.\n2. توثيق الدروس المستفادة وتحسين إجراءات الحماية.\n3. اتخاذ إجراءات تستهدف منع تكرار حادث مشابه في المستقبل.",
+          "explanation": "The final response stage focuses on causes and improvements rather than merely restarting services."
+        },
+        {
+          "id": "EN-U02-L03-E16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "Compare the three types of security incidents mentioned in the lesson (information leakage, data tampering, and service disruption) in terms of their descriptions.",
+          "modelAnswer": "1. Information leakage: personal or confidential information is leaked outside.\n2. Data tampering: system data is changed without authorization.\n3. Service disruption: a service becomes unavailable, for example due to a server attack.\n\n[الترجمة]: 1. تسرب المعلومات: خروج معلومات شخصية أو سرية إلى جهات خارجية.\n2. العبث بالبيانات: تغيير بيانات النظام دون تصريح.\n3. توقف الخدمة: عدم إمكانية استخدام الخدمة، مثلما يحدث بعد هجوم على الخادم.",
+          "explanation": "The categories differ in whether information leaks, data is altered, or service availability is lost."
+        },
+        {
+          "id": "EN-U02-L03-E17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Explain in detail how the “Recovery” and “Lessons Learned and Improvement” stages are carried out when handling a security incident such as a ransomware attack.",
+          "modelAnswer": "1. After the cause has been contained and removed, recover the affected systems and services to normal operation.\n2. A clean backup may be used to restore files or systems.\n3. Review what caused the ransomware incident.\n4. Document lessons and improve measures to reduce the chance of recurrence.\n\n[الترجمة]: 1. بعد احتواء الحادث وإزالة سببه، تُعاد الأنظمة والخدمات المتأثرة إلى العمل الطبيعي.\n2. يمكن استخدام نسخة احتياطية سليمة لاستعادة الملفات أو الأنظمة.\n3. تتم مراجعة أسباب حادث الفدية.\n4. تُوثَّق الدروس المستفادة وتُحسَّن الإجراءات للحد من احتمال تكراره.",
+          "explanation": "Recovery restores usable service; lessons learned addresses what must change to avoid the same incident recurring."
+        },
+        {
+          "id": "EN-U02-L03-E18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "Discuss the relationship between the “Containment” and “Eradication” stages and why containment should precede the removal of the cause.",
+          "modelAnswer": "1. Containment isolates the affected area or limits its impact to stop further damage.\n2. Eradication removes the incident cause, such as malware.\n3. Containment is first because spreading damage must be limited while the cause is being addressed.\n\n[الترجمة]: 1. الاحتواء يعزل الجزء المتأثر أو يحد من تأثيره لمنع المزيد من الضرر.\n2. إزالة السبب تعني التخلص من مصدر الحادث، مثل البرمجيات الضارة.\n3. يأتي الاحتواء أولًا لأن انتشار الضرر يجب الحد منه أثناء التعامل مع السبب.",
+          "explanation": "Containment controls spread; eradication removes the root cause as the next stage."
+        },
+        {
+          "id": "EN-U02-L03-E19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "List the six stages of incident response in sequence, and explain how overlap or a return to previous stages may occur during actual incident response.",
+          "modelAnswer": "1. Preparation → Detection → Containment → Eradication → Recovery → Prevention of recurrence.\n2. An incident may require detection and containment again if further affected parts are identified.\n3. If the cause is found during recovery, eradication must be completed before recovery continues.\n4. These possible returns do not replace the six-stage framework.\n\n[الترجمة]: 1. الاستعداد، ثم الكشف، ثم الاحتواء، ثم إزالة السبب، ثم الاستعادة، ثم منع التكرار.\n2. قد يلزم تكرار الكشف والاحتواء عند اكتشاف أجزاء أخرى متأثرة.\n3. إذا ظهر سبب الحادث أثناء الاستعادة، يجب إكمال إزالته قبل متابعة الاستعادة.\n4. العودة إلى مرحلة سابقة لا تلغي نموذج المراحل الست.",
+          "explanation": "The stages are ordered, but practical response can revisit functions to complete safe recovery."
+        },
+        {
+          "id": "EN-U02-L03-E20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "Explain how organizations use the “Risk Assessment Matrix” to classify risks and direct efforts toward effective initial treatment.",
+          "modelAnswer": "1. Identify the impact and likelihood of each risk.\n2. Calculate risk size = Impact × Likelihood.\n3. Compare risks in the matrix to set priorities.\n4. Begin with high-impact and high-likelihood risks because resources cannot address everything simultaneously.\n\n[الترجمة]: 1. تحديد تأثير كل خطر واحتمالية وقوعه.\n2. حساب حجم الخطر = التأثير × الاحتمالية.\n3. مقارنة المخاطر داخل المصفوفة لترتيب الأولويات.\n4. البدء بالمخاطر المرتفعة التأثير والاحتمالية لأن الموارد لا تسمح بمعالجة كل المخاطر مرة واحدة.",
+          "explanation": "Risk size combines the severity and probability of an event to guide systematic first treatment."
+        }
+      ]
+    }
+  ]
+}

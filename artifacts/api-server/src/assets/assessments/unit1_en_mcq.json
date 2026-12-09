@@ -1,0 +1,1242 @@
+{
+  "language": "en",
+  "unit_number": 1,
+  "unit_title": "Information Technology and Society",
+  "question_type": "mcq",
+  "source_document": "Programming-ArtificialIntelligence-En-EB-Assessments-1.pdf",
+  "total_questions": 80,
+  "lessons": [
+    {
+      "lesson_number": 1,
+      "lesson_code": "1-1",
+      "lesson_title": "Development of Information Technology and Social Transformation",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U01-L01-M01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which of the following options represents the main technology or event associated with the 1970s and 1980s?",
+          "options": [
+            "The emergence of smartphones",
+            "The widespread use of personal computers (PCs)",
+            "The spread of cloud computing",
+            "The availability of the Internet for commercial use and the emergence of the World Wide Web"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The widespread use of personal computers (PCs)",
+          "explanation": "Personal computers (PCs) spread in the 1970s and 1980s. Smartphones appeared in the 2000s, the Internet and Web became commercial in the 1990s, and cloud computing spread from the 2010s onward."
+        },
+        {
+          "id": "EN-U01-L01-M02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "What is the empirical observation that describes a historical trend in which the number of transistors in integrated circuits approximately doubles every two years?",
+          "options": [
+            "Cloud computing",
+            "Moore’s Law",
+            "Edge computing",
+            "Quantum superposition"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Moore’s Law",
+          "explanation": "Moore’s Law is the empirical observation that the number of transistors on an integrated circuit approximately doubles every two years. The other options refer to different technologies or concepts."
+        },
+        {
+          "id": "EN-U01-L01-M03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "What term refers to a working style in which a person performs their tasks from home or another remote location using the Internet?",
+          "options": [
+            "Online Learning",
+            "E-commerce",
+            "Remote Work",
+            "Cashless Payment"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Remote Work",
+          "explanation": "Remote Work means performing tasks from home or another remote location via the Internet and communication technologies."
+        },
+        {
+          "id": "EN-U01-L01-M04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "What is meant by “Social Networking Service” (SNS)?",
+          "options": [
+            "Platforms that allow users to communicate, post and share information.",
+            "Buying and selling goods and services through the Internet.",
+            "Paying for goods or services using non-cash methods.",
+            "A learning style in which lessons are delivered online."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Platforms that allow users to communicate, post and share information.",
+          "explanation": "SNS platforms allow users to communicate, post, and share information. The other choices describe E-commerce, Cashless Payment, and Online Learning."
+        },
+        {
+          "id": "EN-U01-L01-M05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which technology processes data directly on the device instead of sending it to the cloud, in order to reduce delays in decision-making?",
+          "options": [
+            "Cloud Computing",
+            "Quantum Computing",
+            "Edge Computing",
+            "Social Networking Services"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Edge Computing",
+          "explanation": "Edge Computing processes data on the device itself instead of sending it to the cloud, reducing the delay in decision-making."
+        },
+        {
+          "id": "EN-U01-L01-M06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which of the following accurately describes Augmented Reality (AR)?",
+          "options": [
+            "A technology that places the user in a completely computer-generated virtual environment.",
+            "A technology that adds digital elements or information to a real-world scene.",
+            "A computing style that uses the principles of quantum mechanics to process information.",
+            "A system for making payments using electronic money and QR codes."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A technology that adds digital elements or information to a real-world scene.",
+          "explanation": "Augmented Reality adds digital information to real-world scenes. The other answers describe Virtual Reality, Quantum Computing, and Cashless Payment."
+        },
+        {
+          "id": "EN-U01-L01-M07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "What distinguishes a (qubit) from a classical bit in quantum computing?",
+          "options": [
+            "It holds one definite state, either 0 or 1, at any given time.",
+            "It uses the principle of quantum superposition to exist as a combination of 0 and 1 at the same time.",
+            "It relies only on traditional integrated circuits and a stable electric current.",
+            "Its use is limited exclusively to simple calculations."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "It uses the principle of quantum superposition to exist as a combination of 0 and 1 at the same time.",
+          "explanation": "A classical bit has one definite state, 0 or 1, while a qubit uses quantum superposition, allowing a combination of 0 and 1."
+        },
+        {
+          "id": "EN-U01-L01-M08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "What is meant by “Cashless Payment”?",
+          "options": [
+            "Buying and selling goods and services in physical stores using paper money.",
+            "Paying for goods or services using non-cash methods, such as cards, mobile applications, or QR codes.",
+            "Working from home using the Internet and email.",
+            "Providing lessons and study materials to users online."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Paying for goods or services using non-cash methods, such as cards, mobile applications, or QR codes.",
+          "explanation": "Cashless Payment uses non-cash methods such as cards, mobile applications, and QR codes. The other options describe cash purchases, Remote Work, and Online Learning."
+        },
+        {
+          "id": "EN-U01-L01-M09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "During which period did the Internet become available for commercial use and the World Wide Web emerge, leading to wider global access to information?",
+          "options": [
+            "The 1940s and 1960s",
+            "The 1990s",
+            "The 1970s and 1980s",
+            "From the second decade of the 21st century onward"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The 1990s",
+          "explanation": "The Internet was commercialized and the World Wide Web emerged in the 1990s. The other periods correspond to earlier computers, personal computers, and cloud computing."
+        },
+        {
+          "id": "EN-U01-L01-M10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "Which technology uses artificial intelligence to assist in driving a vehicle by using cameras and sensors to perceive its surroundings and make decisions?",
+          "options": [
+            "Cloud Computing",
+            "Autonomous Driving",
+            "Virtual Reality",
+            "Quantum Computing"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Autonomous Driving",
+          "explanation": "Autonomous Driving uses AI, cameras, and sensors to recognize the surroundings, make driving decisions, and control the vehicle."
+        },
+        {
+          "id": "EN-U01-L01-M11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "Which term refers to information technology resources provided as a service over the Internet to support big data analysis and artificial intelligence?",
+          "options": [
+            "Cloud Computing",
+            "Edge Computing",
+            "Classical Bit",
+            "Quantum Superposition"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Cloud Computing",
+          "explanation": "Cloud Computing provides information technology as a service over the Internet and supports large-scale data analysis and artificial intelligence."
+        },
+        {
+          "id": "EN-U01-L01-M12",
+          "number": 12,
+          "category": "weekly_model_a",
+          "prompt": "Which of the following correctly describes Virtual Reality (VR)?",
+          "options": [
+            "A technology that adds digital information to images of the real world.",
+            "A technology that places the user in a computer-generated virtual environment.",
+            "A technology that processes data directly on the device without using the cloud.",
+            "A system for making payments using electronic money and QR codes."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "A technology that places the user in a computer-generated virtual environment.",
+          "explanation": "Virtual Reality immerses the user in a computer-generated virtual environment. The other options describe AR, Edge Computing, and Cashless Payment."
+        },
+        {
+          "id": "EN-U01-L01-M13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "The period that witnessed the emergence of smartphones and the rapid spread of mobile Internet was:",
+          "options": [
+            "The 1960s and 1970s",
+            "The 2000s",
+            "The 1990s",
+            "The 1940s"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "The 2000s",
+          "explanation": "The 2000s saw the rise of smartphones and the rapid spread of mobile Internet."
+        },
+        {
+          "id": "EN-U01-L01-M14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "A technology that adds digital elements or information to a real-world scene is known as:",
+          "options": [
+            "Virtual Reality (VR)",
+            "Autonomous Driving",
+            "Augmented Reality (AR)",
+            "Quantum Computing"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Augmented Reality (AR)",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L01-M15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "Which of the following observations accurately describes what Moore’s Law states?",
+          "options": [
+            "The number of transistors in an integrated circuit approximately doubles every two years.",
+            "The number of transistors remains constant and never changes over time.",
+            "Power consumption in traditional computers doubles every year.",
+            "Computing and data-processing capabilities decrease over the years."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "The number of transistors in an integrated circuit approximately doubles every two years.",
+          "explanation": "Moore’s Law states that the number of transistors in an integrated circuit approximately doubles every two years. It does not claim that counts stay constant or define annual power consumption."
+        },
+        {
+          "id": "EN-U01-L01-M16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "A learning and training style in which lessons and study materials are delivered entirely or partially over the Internet is called:",
+          "options": [
+            "E-commerce",
+            "Remote Work",
+            "Online Learning",
+            "Cashless Payment"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Online Learning",
+          "explanation": "Online Learning delivers classes and study materials using the Internet. The other options refer to commerce, work, and payments."
+        },
+        {
+          "id": "EN-U01-L01-M17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Electronic computers began to emerge and were mainly used for military purposes and scientific calculations, such as the ENIAC, which used vacuum tubes, during the:",
+          "options": [
+            "1940s",
+            "1970s",
+            "1990s",
+            "2000s"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "1940s",
+          "explanation": "Early electronic computers such as ENIAC appeared in the 1940s and used vacuum tubes for military and scientific calculations."
+        },
+        {
+          "id": "EN-U01-L01-M18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "A computing style that uses the principles of quantum mechanics to process information and may provide an advantage for certain types of problems is:",
+          "options": [
+            "Edge Computing",
+            "Quantum Computing",
+            "Cashless Payment",
+            "Social Networking Services"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Quantum Computing",
+          "explanation": "Quantum Computing applies the principles of quantum mechanics to computation and is expected to offer advantages for certain difficult problems."
+        },
+        {
+          "id": "EN-U01-L01-M19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "Platforms that allow users to communicate, post, and share content quickly and are highly effective at spreading information are:",
+          "options": [
+            "Social Networking Services (SNS)",
+            "E-commerce",
+            "Remote Work",
+            "Cloud Computing"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Social Networking Services (SNS)",
+          "explanation": "Social Networking Services allow users to connect, post, and share information rapidly. The other choices describe different uses of information technology."
+        },
+        {
+          "id": "EN-U01-L01-M20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "A working style in which a person performs their tasks and duties from home or another remote location using communication technologies and the Internet is called:",
+          "options": [
+            "Online Learning",
+            "Remote Work",
+            "Autonomous Driving",
+            "Edge Computing"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Remote Work",
+          "explanation": "Remote Work means performing tasks from home or another remote location via the Internet and communication technologies."
+        }
+      ]
+    },
+    {
+      "lesson_number": 2,
+      "lesson_code": "1-2",
+      "lesson_title": "How AI Works",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U01-L02-M01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which of the following represents the broad field that includes computer systems capable of performing tasks such as learning, prediction, and speech and image recognition?",
+          "options": [
+            "Deep Learning",
+            "Artificial Intelligence",
+            "Machine Learning",
+            "Generative AI"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Artificial Intelligence",
+          "explanation": "Artificial Intelligence is the broad field. Machine Learning is within AI, Deep Learning is within Machine Learning, and Generative AI is built on Deep Learning."
+        },
+        {
+          "id": "EN-U01-L02-M02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "What is Machine Learning in the context of the hierarchy of AI technologies?",
+          "options": [
+            "A branch of Artificial Intelligence in which models learn patterns from data.",
+            "A style that relies exclusively on unconnected neural networks.",
+            "A system for generating images and videos exclusively without training data.",
+            "A set of strictly programmed and fixed rules."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A branch of Artificial Intelligence in which models learn patterns from data.",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L02-M03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Which term describes a Machine Learning style that relies on multi-layer neural networks to learn complex representations and patterns?",
+          "options": [
+            "Machine Learning",
+            "Generative AI",
+            "Deep Learning",
+            "Spam Filter"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Deep Learning",
+          "explanation": "Deep Learning is the advanced part of Machine Learning that uses neural networks to learn complex patterns. The other terms refer to broader or more specialized categories."
+        },
+        {
+          "id": "EN-U01-L02-M04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "What is the primary function of Generative AI systems?",
+          "options": [
+            "Programming explicit rules for old computers.",
+            "Creating new content such as text, images, audio, and software.",
+            "Classifying spam emails only without generating content.",
+            "Operating integrated circuits according to Moore’s Law."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Creating new content such as text, images, audio, and software.",
+          "explanation": "Generative AI uses Deep Learning to create new data, including text, images, audio and programs. The other options emphasize recognition, recommendation or classification of existing data."
+        },
+        {
+          "id": "EN-U01-L02-M05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which of the following technologies do most modern Generative AI systems rely on to create new content?",
+          "options": [
+            "Explicitly programmed rules",
+            "Deep Learning models and neural networks",
+            "Edge Computing and Moore’s Law",
+            "Fixed classical bits"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Deep Learning models and neural networks",
+          "explanation": "The lesson places Generative AI within Deep Learning; neural networks are the core of Deep Learning. Fixed rules and classification alone do not explain how these systems generate content."
+        },
+        {
+          "id": "EN-U01-L02-M06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "What does the term “hallucination” mean when Generative AI produces text?",
+          "options": [
+            "Producing text that appears reasonable and logical but is factually incorrect.",
+            "Completely stopping the response due to an Internet connection failure.",
+            "Generating images that are 100% accurate and perfectly match reality.",
+            "Classifying spam emails with extremely high accuracy."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Producing text that appears reasonable and logical but is factually incorrect.",
+          "explanation": "A hallucination is plausible-sounding but factually incorrect output. Difficulty of wording, style differences and brevity do not, by themselves, define hallucination."
+        },
+        {
+          "id": "EN-U01-L02-M07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Which of the following is NOT an appropriate example of a Generative AI application?",
+          "options": [
+            "ChatGPT for generating text",
+            "AI tools for generating images",
+            "A spam filter",
+            "Tools for generating audio and sound clips"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "A spam filter",
+          "explanation": "A spam filter classifies existing messages and is listed as a Machine Learning example; the other options create new text, images or audio."
+        },
+        {
+          "id": "EN-U01-L02-M08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "What are the basic components of an Artificial Neural Network (ANN) that enable it to learn complex patterns from data?",
+          "options": [
+            "Connected layers containing neurons whose weights change during training",
+            "A set of vacuum tubes and simple electrical circuits",
+            "Fixed programming rules written using purely linear algorithms",
+            "Manual switches for controlling the flow of electric current in the processor"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Connected layers containing neurons whose weights change during training",
+          "explanation": "An ANN consists of connected neurons organized into layers, and the assessment identifies changing weights during training as part of learning. Fixed weights, isolated neurons and fixed rules do not describe that process."
+        },
+        {
+          "id": "EN-U01-L02-M09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "Which of the following is a branch of Artificial Intelligence in which models learn patterns from data to make predictions or classifications without explicitly programming every rule?",
+          "options": [
+            "Deep Learning",
+            "Generative Artificial Intelligence",
+            "Machine Learning",
+            "Cloud Computing"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Machine Learning",
+          "explanation": "The assessment defines Machine Learning by learning patterns from data rather than encoding every decision rule. AI is the broader field, while Generative AI specializes in generating new data."
+        },
+        {
+          "id": "EN-U01-L02-M10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "A Machine learning style that relies on multi-layer neural networks to learn complex representations and patterns, such as image analysis and speech recognition, is:",
+          "options": [
+            "Deep Learning",
+            "Artificial Intelligence",
+            "Generative Artificial Intelligence",
+            "Traditional Programming"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Deep Learning",
+          "explanation": "Deep Learning is the advanced part of Machine Learning that uses neural networks to learn complex patterns. The other terms refer to broader or more specialized categories."
+        },
+        {
+          "id": "EN-U01-L02-M11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "A computer system inspired, in a simplified way, by the idea of interconnected neurons, whose weights change during training, is:",
+          "options": [
+            "Qubit",
+            "Artificial Neural Network",
+            "Classical Bit",
+            "Moore’s Law"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Artificial Neural Network",
+          "explanation": "An Artificial Neural Network is a system of connected neuron-like components and can learn from data. A fixed-rule program or an AI output is not the network itself."
+        },
+        {
+          "id": "EN-U01-L02-M12",
+          "number": 12,
+          "category": "weekly_model_a",
+          "prompt": "When Generative AI produces text that appears reasonable but is factually incorrect, this phenomenon is called:",
+          "options": [
+            "Hallucination",
+            "Quantum Superposition",
+            "Edge Computing",
+            "Linear Processing"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Hallucination",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L02-M13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "Which of the following is a direct example of a Machine Learning application?",
+          "options": [
+            "Spam filters and product recommendations",
+            "Generating complex artistic images and videos",
+            "Processing data on edge devices in vehicles",
+            "Operating integrated circuits according to Moore’s Law"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Spam filters and product recommendations",
+          "explanation": "The lesson explicitly lists spam filters and product recommendations as Machine Learning examples. The other pairs are examples of creating new data with Generative AI."
+        },
+        {
+          "id": "EN-U01-L02-M14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "What is the accurate description of Generative Artificial Intelligence (GenAI)?",
+          "options": [
+            "A system limited to classifying spam emails and removing viruses.",
+            "Artificial Intelligence that uses Deep Learning to generate new data such as text and images.",
+            "A computing technology that uses quantum mechanics and parallel processing.",
+            "A simple neural network with only one input layer and one output layer."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Artificial Intelligence that uses Deep Learning to generate new data such as text and images.",
+          "explanation": "Generative AI uses Deep Learning to generate new data. Recognizing images, filtering messages and recommending products do not express its defining purpose."
+        },
+        {
+          "id": "EN-U01-L02-M15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "What are the layers between the input layer and the output layer in an Artificial Neural Network called?",
+          "options": [
+            "Hidden layers.",
+            "Edge layers.",
+            "Cloud layers.",
+            "Linear layers."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Hidden layers.",
+          "explanation": "Hidden layers occur between the input and output layers of an artificial neural network. The other terms name the outer layers or the network as a whole."
+        },
+        {
+          "id": "EN-U01-L02-M16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "What should learners do to avoid the risks of hallucination when using Generative AI to prepare their school reports?",
+          "options": [
+            "Rely completely on the outputs without any human review.",
+            "Verify the outputs and their sources and compare them with reliable facts.",
+            "Completely and permanently avoid using phones and computers.",
+            "Copy the generated texts exactly and submit them directly to the teacher."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Verify the outputs and their sources and compare them with reliable facts.",
+          "explanation": "The correct safeguard is to verify generated claims and sources against reliable facts. Checking only wording or formatting does not prevent plausible misinformation."
+        },
+        {
+          "id": "EN-U01-L02-M17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Most current Artificial Intelligence systems are designed to perform:",
+          "options": [
+            "A specific task or a limited set of tasks (Narrow AI)",
+            "Fully simulate human consciousness in all fields without limitations",
+            "Manually program old household electrical devices",
+            "Manage global military communication networks only"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A specific task or a limited set of tasks (Narrow AI)",
+          "explanation": "The book notes that today’s AI is narrow: it is specialized in a particular task. It does not claim that current systems perform all human intellectual tasks."
+        },
+        {
+          "id": "EN-U01-L02-M18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "Which of the following technologies is most suitable for complex image analysis and advanced speech recognition?",
+          "options": [
+            "Deep Learning based on multi-layer neural networks",
+            "Manually programmed rules using fixed linear methods",
+            "Traditional Cloud Computing without Artificial Intelligence",
+            "E-commerce and Cashless Payment"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Deep Learning based on multi-layer neural networks",
+          "explanation": "The lesson links Deep Learning and multilayer neural networks to complex patterns such as image analysis and speech recognition; the other options do not match that role."
+        },
+        {
+          "id": "EN-U01-L02-M19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "What is the main benefit of the speed provided by Generative AI to students when preparing reports?",
+          "options": [
+            "Helping complete tasks quickly while requiring attention to the risk of inaccurate information",
+            "Automatically guaranteeing that all information is 100% accurate",
+            "Completely eliminating the need for books and official school sources",
+            "Completely preventing hallucination"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Helping complete tasks quickly while requiring attention to the risk of inaccurate information",
+          "explanation": "Generative AI can save time, but its output may contain incorrect facts. Speed does not replace source verification or guarantee correctness."
+        },
+        {
+          "id": "EN-U01-L02-M20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "What is the appropriate procedure to follow when using Generative AI tools for assignments and projects?",
+          "options": [
+            "Always verify the accuracy of the information and review the original sources and references",
+            "Consider everything produced by AI tools to be absolute scientific facts that cannot be questioned",
+            "Avoid writing any school research and rely entirely on Artificial Intelligence",
+            "Submit AI-generated outputs without reading or reviewing them"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Always verify the accuracy of the information and review the original sources and references",
+          "explanation": "Assignments require checking the accuracy of generated information against original and reliable sources. Plausibility, neat wording and speed are not substitutes for verification."
+        }
+      ]
+    },
+    {
+      "lesson_number": 3,
+      "lesson_code": "1-3",
+      "lesson_title": "AI in Daily Life and Industry",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U01-L03-M01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which of the following is an example of a system that predicts preferences based on past behavioral data and provides recommendations?",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Recommendation System",
+          "explanation": "A recommendation system predicts preferences from past behavior. Voice assistants act on spoken commands, machine translation converts languages, and facial recognition identifies faces."
+        },
+        {
+          "id": "EN-U01-L03-M02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "Which service automatically translates text into different languages as part of everyday Artificial Intelligence services?",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Machine Translation",
+          "explanation": "Machine translation converts text between languages automatically. The remaining services recommend items, process voice commands, or recognize faces."
+        },
+        {
+          "id": "EN-U01-L03-M03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Which term refers to an Artificial Intelligence system that recognizes speech, understands commands, and carries them out, such as (Siri) and Google Assistant?",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Voice Assistant",
+          "explanation": "A voice assistant recognizes spoken instructions, understands them, and executes them. The other systems perform different everyday tasks."
+        },
+        {
+          "id": "EN-U01-L03-M04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "Which of the following industrial sectors is associated with the task of Optimization of delivery routes?",
+          "options": [
+            "Healthcare",
+            "Agriculture",
+            "Manufacturing",
+            "Logistics"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Logistics",
+          "explanation": "Logistics uses AI to optimize delivery routes. Healthcare uses image diagnosis, agriculture predicts harvest timing, and manufacturing uses quality inspection and predictive maintenance."
+        },
+        {
+          "id": "EN-U01-L03-M05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "Which industry uses Artificial Intelligence to detect diseases from X-ray and CT scan images?",
+          "options": [
+            "Healthcare",
+            "Agriculture",
+            "Manufacturing",
+            "Logistics"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Healthcare",
+          "explanation": "Healthcare uses image-diagnosis AI to detect diseases in X-ray and CT images; the other industries have different uses listed in the lesson."
+        },
+        {
+          "id": "EN-U01-L03-M06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "Which of the following represents the main task of Artificial Intelligence in the agricultural sector?",
+          "options": [
+            "Optimization of delivery routes",
+            "Predicting harvest time and detecting pests and diseases",
+            "Product quality inspection and predictive maintenance",
+            "Analyzing medical images and discovering drugs"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Predicting harvest time and detecting pests and diseases",
+          "explanation": "AI in agriculture predicts harvest timing and detects pests and diseases. The other choices describe logistics, manufacturing, and healthcare respectively."
+        },
+        {
+          "id": "EN-U01-L03-M07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "What is the term used to describe the generation of incorrect or unsupported information by Artificial Intelligence that appears convincing?",
+          "options": [
+            "Black- Box Problem",
+            "Hallucination",
+            "Discrimination or Bias",
+            "Insufficient Training Data"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Hallucination",
+          "explanation": "Hallucination is generating content that differs from the facts. The black-box problem concerns unclear reasoning, while bias and training-data limitations concern judgment accuracy."
+        },
+        {
+          "id": "EN-U01-L03-M08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "What is meant by the “Black- Box Problem” in the context of Artificial Intelligence applications?",
+          "options": [
+            "Generating incorrect information that appears convincing to the user",
+            "Lack of clarity about how an AI reached its judgment",
+            "Using copyrighted works as training data",
+            "Insufficient training data or training data that does not accurately represent reality"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Lack of clarity about how an AI reached its judgment",
+          "explanation": "The black-box problem is the lack of clarity about how AI reached a judgment. Convincing false information is hallucination; copyright and training-data limitations are separate cautions."
+        },
+        {
+          "id": "EN-U01-L03-M09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "Which of the following services is used to unlock a smartphone as well as detect and recognize faces in photos?",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Facial Recognition",
+          "explanation": "Facial recognition identifies human faces and is used for smartphone unlocking. Recommendations, voice assistants, and translation perform other tasks."
+        },
+        {
+          "id": "EN-U01-L03-M10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "What technology is used to inspect product quality and predict machine failures before they occur?",
+          "options": [
+            "Artificial Intelligence for Image-Based Diagnosis",
+            "AI for image-based diagnosis; AI in manufacturing and predictive maintenance.",
+            "Recommendation System and Voice Assistant",
+            "Machine Translation and Social Networks"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "AI for image-based diagnosis; AI in manufacturing and predictive maintenance.",
+          "explanation": "Manufacturing uses AI for product quality inspection and predictive maintenance. The source option also mentions image-based diagnosis, which belongs to healthcare; the manufacturing portion is the relevant match."
+        },
+        {
+          "id": "EN-U01-L03-M11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "Among the precautions for using artificial intelligence: What does \"hallucination\" mean?",
+          "options": [
+            "Not knowing how the system arrived at its decision",
+            "Generating incorrect or unsupported information that appears convincing.",
+            "Presence of bias in the data",
+            "Violation of copyright in data"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Generating incorrect or unsupported information that appears convincing.",
+          "explanation": "Hallucination means producing convincing content that differs from the facts. Unclear judgments indicate a black-box problem, while bias and copyright are distinct issues."
+        },
+        {
+          "id": "EN-U01-L03-M12",
+          "number": 12,
+          "category": "weekly_model_a",
+          "prompt": "Which of the following is the correct description of what artificial intelligence excels at?",
+          "options": [
+            "Identifying and classifying patterns in complex data and probabilistic inference.",
+            "Making absolute ethical judgments without human involvement.",
+            "Ensuring outputs are completely free from any future bias.",
+            "Preserving and protecting personal data with complete confidentiality."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Identifying and classifying patterns in complex data and probabilistic inference.",
+          "explanation": "AI excels at finding and classifying patterns and probabilistic reasoning. Ethical judgments, possible bias, and privacy require caution rather than guaranteed autonomous handling."
+        },
+        {
+          "id": "EN-U01-L03-M13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "A daily service used to understand speech and execute voice commands, such as (Siri) and Google Assistant?",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Voice Assistant",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L03-M14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "An industrial sector using artificial intelligence to optimize delivery routes",
+          "options": [
+            "Healthcare",
+            "Agriculture",
+            "Manufacturing",
+            "Logistics"
+          ],
+          "correctIndex": 3,
+          "correctAnswer": "Logistics",
+          "explanation": "Route optimization is the listed use of AI in logistics, not healthcare, agriculture, or manufacturing."
+        },
+        {
+          "id": "EN-U01-L03-M15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "What is the term used to describe the lack of clarity regarding how artificial intelligence arrives at a judgment or decision?",
+          "options": [
+            "Healthcare",
+            "Black- Box Problem",
+            "Discrimination or Bias",
+            "Probabilistic inference"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Black- Box Problem",
+          "explanation": "The black-box problem describes uncertainty about the reasoning behind an AI judgment; probabilistic inference is an AI capability and discrimination is a different caution."
+        },
+        {
+          "id": "EN-U01-L03-M16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "Among the tasks that artificial intelligence excels at?",
+          "options": [
+            "Making complex ethical decisions.",
+            "Image, audio, and text recognition and content generation.",
+            "Ensuring absolute result accuracy without training data.",
+            "Automatically protecting personal data."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Image, audio, and text recognition and content generation.",
+          "explanation": "AI is good at recognizing and generating images, audio, and text. Ethics, privacy, and final decisions require human caution; absolute accuracy is not guaranteed."
+        },
+        {
+          "id": "EN-U01-L03-M17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "A system that predicts preferences based on past behavior data and displays recommendations on platforms such as YouTube and Amazon is called.",
+          "options": [
+            "Recommendation System",
+            "Voice Assistant",
+            "Machine Translation",
+            "Facial Recognition"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Recommendation System",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L03-M18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "Which of the following industries uses artificial intelligence to predict harvest times and detect pests and diseases?",
+          "options": [
+            "Healthcare",
+            "Agriculture",
+            "Manufacturing",
+            "Logistics"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Agriculture",
+          "explanation": "In agriculture, AI predicts harvest timing and detects pests and diseases; those activities distinguish it from the other listed industries."
+        },
+        {
+          "id": "EN-U01-L03-M19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "Issues with an ethical dimension that may lead to discrimination or bias fall within the scope of.",
+          "options": [
+            "What Artificial Intelligence Excels At.",
+            "Caution is required when using artificial intelligence.",
+            "Core Skills for Deep Learning",
+            "The Role of dialy Recommendation Systems"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Caution is required when using artificial intelligence.",
+          "explanation": "Potential discrimination and bias are reasons for caution when using AI, not strengths or features of daily recommendation systems."
+        },
+        {
+          "id": "EN-U01-L03-M20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "Bias in artificial intelligence systems is defined as",
+          "options": [
+            "A pattern that could lead to unfair results.",
+            "Hallucination",
+            "Quantum superposition.",
+            "Probabilistic inference."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A pattern that could lead to unfair results.",
+          "explanation": "Bias can lead to unfair results. Hallucination is generating content that differs from facts, while probabilistic inference is an AI strength and quantum superposition is unrelated to this lesson."
+        }
+      ]
+    },
+    {
+      "lesson_number": 4,
+      "lesson_code": "1-4",
+      "lesson_title": "Ethical Issues with AI",
+      "count": 20,
+      "questions": [
+        {
+          "id": "EN-U01-L04-M01",
+          "number": 1,
+          "category": "classwork",
+          "prompt": "Which of the following options is an inappropriate or incorrect reason for the emergence of algorithmic bias?",
+          "options": [
+            "Biased training data",
+            "Reflection of prior discriminatory biases in the data",
+            "The computer's processing speed is slow.",
+            "Insufficient data on certain characteristics"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "The computer's processing speed is slow.",
+          "explanation": "Training-data bias, inherited discrimination and insufficient representation can cause algorithmic bias; processing speed is not given as a cause."
+        },
+        {
+          "id": "EN-U01-L04-M02",
+          "number": 2,
+          "category": "classwork",
+          "prompt": "What does the term \"algorithmic bias\" represent in artificial intelligence systems?",
+          "options": [
+            "Biases in AI outputs can lead to unfair or harmful results.",
+            "A technology that enables humans to understand why artificial intelligence has reached a specific decision.",
+            "Proper handling and protection of personal data",
+            "Identifying the entities responsible for the system, its decisions, and its effects."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Biases in AI outputs can lead to unfair or harmful results.",
+          "explanation": "Algorithmic bias concerns unfair or harmful AI judgments; the other choices describe explainability, privacy protection and accountability."
+        },
+        {
+          "id": "EN-U01-L04-M03",
+          "number": 3,
+          "category": "homework",
+          "prompt": "Which of the following options represents the precise concept of \"training data\"?",
+          "options": [
+            "The examples from which an AI system learns its patterns prior to use.",
+            "A technique that enables humans to understand the reason behind a specific judgment made by the AI.",
+            "Identifying the parties responsible for the system, its decisions, and its impacts",
+            "Avoiding unfair discrimination against any individual or group"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "The examples from which an AI system learns its patterns prior to use.",
+          "explanation": "Training data are the examples used to learn patterns, not the techniques for explaining decisions or ethical principles."
+        },
+        {
+          "id": "EN-U01-L04-M04",
+          "number": 4,
+          "category": "homework",
+          "prompt": "What is one of the privacy issues associated with artificial intelligence?",
+          "options": [
+            "Improving AI computing speed",
+            "Creating AI for creative work",
+            "Identifying and tracking individuals using facial recognition technology.",
+            "Increasing microprocessor efficiency"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Identifying and tracking individuals using facial recognition technology.",
+          "explanation": "Public-space facial recognition can identify and track individuals, creating a privacy issue."
+        },
+        {
+          "id": "EN-U01-L04-M05",
+          "number": 5,
+          "category": "classwork",
+          "prompt": "What is the term that describes the technology enabling humans to understand the factors and reasons that led an artificial intelligence to make a specific decision?",
+          "options": [
+            "Cloud Computing.",
+            "Explainable artificial intelligence (XAI).",
+            "edge computing",
+            "algorithmic bias"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Explainable artificial intelligence (XAI).",
+          "explanation": "Explainable AI makes it possible for people to understand the reasons behind AI judgments."
+        },
+        {
+          "id": "EN-U01-L04-M06",
+          "number": 6,
+          "category": "classwork",
+          "prompt": "What is the fundamental difference between responsibility and accountability, as explained in the lesson?",
+          "options": [
+            "Responsibility entails demonstrating the decision-making process, whereas accountability entails prompt handling.",
+            "Responsibility relates to defining the roles and duties of the parties, whereas accountability entails identifying the entities that can be held answerable based on their roles.",
+            "Accountability is the technique of understanding the logic of artificial intelligence, whereas responsibility is the collection of data.",
+            "There is no difference between them; they are synonymous terms."
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Responsibility relates to defining the roles and duties of the parties, whereas accountability entails identifying the entities that can be held answerable based on their roles.",
+          "explanation": "Responsibility asks who holds relevant roles and duties when an AI decision is wrong; accountability concerns being answerable for those decisions."
+        },
+        {
+          "id": "EN-U01-L04-M07",
+          "number": 7,
+          "category": "homework",
+          "prompt": "Among the fundamental principles of AI ethics, which principle requires avoiding unfair discrimination against any specific individual or group?",
+          "options": [
+            "Transparency",
+            "Accountability",
+            "Fairness",
+            "Privacy Protection"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Fairness",
+          "explanation": "Fairness requires avoiding unjust discrimination; transparency concerns explaining decisions, and the other principles concern privacy and answerability."
+        },
+        {
+          "id": "EN-U01-L04-M08",
+          "number": 8,
+          "category": "homework",
+          "prompt": "What is the principle that refers to providing clear and appropriate information about the system, its use, the decision-making process, and its limitations?",
+          "options": [
+            "Fairness",
+            "Transparency",
+            "Privacy Protection",
+            "Accountability"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Transparency",
+          "explanation": "Transparency makes the AI decision-making process and its workings clear."
+        },
+        {
+          "id": "EN-U01-L04-M09",
+          "number": 9,
+          "category": "weekly_model_a",
+          "prompt": "A pattern in the outputs of Artificial Intelligence that leads to unfair or harmful results and arises from data or system design is called:",
+          "options": [
+            "Explainable Artificial Intelligence (XAI)",
+            "Algorithmic Bias",
+            "Absolute Transparency",
+            "Privacy Protection"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Algorithmic Bias",
+          "explanation": "Algorithmic bias can result from biased training data or inappropriate system design."
+        },
+        {
+          "id": "EN-U01-L04-M10",
+          "number": 10,
+          "category": "weekly_model_a",
+          "prompt": "A technique that allows humans to understand the reason behind an AI system’s decision, provides meaningful judgment, and helps avoid the Black Box problem is:",
+          "options": [
+            "Explainable Artificial Intelligence (XAI)",
+            "edge computing",
+            "Training Data",
+            "Algorithmic Bias"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Explainable Artificial Intelligence (XAI)",
+          "explanation": "XAI helps people understand AI decisions, addressing the difficulty of examining an opaque decision process."
+        },
+        {
+          "id": "EN-U01-L04-M11",
+          "number": 11,
+          "category": "weekly_model_a",
+          "prompt": "The principle concerned with handling personal information appropriately and protecting it is:",
+          "options": [
+            "Fairness",
+            "Transparency",
+            "Privacy Protection",
+            "Accountability"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Privacy Protection",
+          "explanation": "Privacy protection focuses on appropriate handling and protection of personal information."
+        },
+        {
+          "id": "EN-U01-L04-M12",
+          "number": 12,
+          "category": "weekly_model_a",
+          "prompt": "Identifying the parties responsible for the system, its decisions, its impacts, and ensuring that they can be held accountable according to their roles represents the principle of:",
+          "options": [
+            "Transparency",
+            "Fairness",
+            "Accountability",
+            "Privacy Protection"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Accountability",
+          "explanation": "Accountability requires the relevant parties to be answerable for AI decisions."
+        },
+        {
+          "id": "EN-U01-L04-M13",
+          "number": 13,
+          "category": "weekly_model_b",
+          "prompt": "The examples from which an Artificial Intelligence system learns its patterns before being used, and which directly affect the quality of its outputs, are called:",
+          "options": [
+            "Training Data",
+            "Operating Algorithms",
+            "Peripheral Devices",
+            "Random Memory"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Training Data",
+          "explanation": "The AI learns patterns from training data; problems in this data can be reflected in its judgments."
+        },
+        {
+          "id": "EN-U01-L04-M14",
+          "number": 14,
+          "category": "weekly_model_b",
+          "prompt": "Providing clear and appropriate information about the system, its use, the decision-making process, and its limitations is an accurate definition of the principle of:",
+          "options": [
+            "Fairness",
+            "Transparency",
+            "Accountability",
+            "Privacy Protection"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Transparency",
+          "explanation": "Transparency makes the AI decision-making process and its workings clear."
+        },
+        {
+          "id": "EN-U01-L04-M15",
+          "number": 15,
+          "category": "weekly_model_b",
+          "prompt": "Avoiding unfair discrimination against any individual or specific group in Artificial Intelligence judgments and outputs represents the principle of:",
+          "options": [
+            "Fairness",
+            "Transparency",
+            "Privacy Protection",
+            "Accountability"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Fairness",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L04-M16",
+          "number": 16,
+          "category": "weekly_model_b",
+          "prompt": "The method or technique that helps humans understand the factors that contributed to the system reaching a specific output or decision is:",
+          "options": [
+            "Algorithmic Bias",
+            "Explainable Artificial Intelligence (XAI)",
+            "Mass Data Collection",
+            "Network Auditing"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Explainable Artificial Intelligence (XAI)",
+          "explanation": "XAI is designed to help humans understand the reasons for AI judgments."
+        },
+        {
+          "id": "EN-U01-L04-M17",
+          "number": 17,
+          "category": "weekly_model_c",
+          "prompt": "Identifying the roles and duties of the parties involved in developing, operating, and using the system (developer, operator, and user) refers to the concept of:",
+          "options": [
+            "Accountability",
+            "Algorithmic Bias",
+            "Training Data",
+            "Transparency"
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "Accountability",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L04-M18",
+          "number": 18,
+          "category": "weekly_model_c",
+          "prompt": "A system or technology that collects large amounts of online behavioral data and allows individuals to be tracked in public places may create concerns related to:",
+          "options": [
+            "Algorithm Efficiency",
+            "Privacy Protection",
+            "Memory Efficiency",
+            "Moore’s Law"
+          ],
+          "correctIndex": 1,
+          "correctAnswer": "Privacy Protection",
+          "explanation": "Collecting personal behavior data and tracking individuals through cameras can threaten privacy."
+        },
+        {
+          "id": "EN-U01-L04-M19",
+          "number": 19,
+          "category": "weekly_model_c",
+          "prompt": "One of the following represents the precise definition of the principle of \"accountability.\"",
+          "options": [
+            "Providing clear information about the system and its limitations",
+            "Non-discrimination against any person or group",
+            "Understanding the factors that contributed to the system reaching a specific outcome.",
+            "Transparency"
+          ],
+          "correctIndex": 2,
+          "correctAnswer": "Understanding the factors that contributed to the system reaching a specific outcome.",
+          "explanation": null
+        },
+        {
+          "id": "EN-U01-L04-M20",
+          "number": 20,
+          "category": "weekly_model_c",
+          "prompt": "Which of the following options is a clear example of bias in artificial intelligence systems?",
+          "options": [
+            "A hiring system that unfairly favors a particular group, or a facial recognition system with lower accuracy for certain groups.",
+            "A program for organizing personal folders and files on the local computer.",
+            "An application for calculating simple mathematical operations and geometric operations.",
+            "A tool for editing landscape photos and enhancing their lighting."
+          ],
+          "correctIndex": 0,
+          "correctAnswer": "A hiring system that unfairly favors a particular group, or a facial recognition system with lower accuracy for certain groups.",
+          "explanation": "Unfair hiring preferences and differences in face-recognition errors across groups are examples of algorithmic bias."
+        }
+      ]
+    }
+  ]
+}
