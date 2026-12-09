@@ -124,7 +124,10 @@ interface MemoSettings {
   numPosition: "left" | "right" | "center";
   studentFields: boolean;
   showWatermark: boolean;
+  watermarkType?: "text" | "logo" | "both";
   watermarkText: string;
+  watermarkLogoUrl?: string;
+  watermarkLogoSizeMm?: number;
   watermarkOpacity: number;
   numberingStyle?: "continuous" | "per_type";
   essayLines?: number;
@@ -188,8 +191,11 @@ const DEFAULT_SETTINGS: MemoSettings = {
   numPosition: "left",
   studentFields: true,
   showWatermark: false,
+  watermarkType: "logo",
   watermarkText: "د. محمود المهدي — الحاسب الآلي والذكاء الاصطناعي",
-  watermarkOpacity: 0.05,
+  watermarkLogoUrl: "/logo.webp",
+  watermarkLogoSizeMm: 95,
+  watermarkOpacity: 0.07,
   numberingStyle: "continuous",
   essayLines: 3,
   showAnswerSummary: false,
@@ -1769,8 +1775,16 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             : "مذكرة تدريبات وبنك أسئلة";
 
     const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
-    const watermarkHtml = settings.showWatermark && settings.watermarkText
-      ? buildWatermarkLayerHtml(settings.watermarkText, settings.watermarkOpacity)
+    const rawWmLogo = (settings.watermarkLogoUrl || "/logo.webp").trim();
+    const resolvedWmLogo = rawWmLogo.startsWith("/") ? `${window.location.origin}${rawWmLogo}` : rawWmLogo;
+    const watermarkHtml = settings.showWatermark
+      ? buildWatermarkLayerHtml({
+          type: settings.watermarkType || "logo",
+          text: settings.watermarkText,
+          logoUrl: resolvedWmLogo,
+          opacity: settings.watermarkOpacity,
+          logoSizeMm: settings.watermarkLogoSizeMm || 95,
+        })
       : "";
 
     let htmlPages = "";
@@ -4168,9 +4182,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                   </div>
                 </div>
 
-                {/* 6. Light Watermark */}
+                {/* 6. Light Watermark (Logo / Text / Both) */}
                 <label className="flex items-center justify-between text-xs cursor-pointer">
-                  <span className="font-bold">علامة مائية خفيفة لحماية المذكرة:</span>
+                  <span className="font-bold">علامة مائية في منتصف الصفحة (لوجو / نص):</span>
                   <input
                     type="checkbox"
                     checked={Boolean(settings.showWatermark)}
@@ -4179,22 +4193,99 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                   />
                 </label>
                 {settings.showWatermark && (
-                  <div className="pr-3 border-r-2 border-primary/30 space-y-1.5">
-                    <input
-                      type="text"
-                      value={settings.watermarkText}
-                      onChange={(e) => setSettings((s) => ({ ...s, watermarkText: e.target.value }))}
-                      placeholder="نص العلامة المائية..."
-                      className="w-full h-7 px-2 rounded border border-border bg-background text-[11px]"
-                    />
+                  <div className="pr-3 border-r-2 border-primary/30 space-y-2">
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: "logo", label: "لوجو فقط" },
+                          { id: "both", label: "لوجو + نص" },
+                          { id: "text", label: "نص فقط" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSettings((s) => ({ ...s, watermarkType: opt.id }))}
+                          className={`rounded-lg border py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                            (settings.watermarkType || "logo") === opt.id
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(settings.watermarkType || "logo") !== "text" && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <label className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 rounded border border-dashed border-primary/50 bg-primary/5 text-[11px] font-bold text-primary hover:bg-primary/10 cursor-pointer">
+                            <Upload className="h-3 w-3" />
+                            <span>رفع لوجو مخصص</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  if (typeof reader.result === "string") {
+                                    setSettings((s) => ({ ...s, watermarkLogoUrl: reader.result as string }));
+                                    toast({ title: "تم تعيين اللوجو كعلامة مائية في منتصف الصفحة ✅" });
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          {settings.watermarkLogoUrl && settings.watermarkLogoUrl !== "/logo.webp" && (
+                            <button
+                              type="button"
+                              onClick={() => setSettings((s) => ({ ...s, watermarkLogoUrl: "/logo.webp" }))}
+                              className="h-7 px-2 rounded border border-border bg-background text-[10.5px] font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+                              title="استعادة لوجو المنصة الرسمي"
+                            >
+                              لوجو المنصة
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>حجم اللوجو: {settings.watermarkLogoSizeMm || 95} مم</span>
+                          <input
+                            type="range"
+                            min={45}
+                            max={150}
+                            step={5}
+                            value={settings.watermarkLogoSizeMm || 95}
+                            onChange={(e) => setSettings((s) => ({ ...s, watermarkLogoSizeMm: Number(e.target.value) }))}
+                            className="w-28 accent-primary"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {(settings.watermarkType || "logo") !== "logo" && (
+                      <input
+                        type="text"
+                        value={settings.watermarkText}
+                        onChange={(e) => setSettings((s) => ({ ...s, watermarkText: e.target.value }))}
+                        placeholder="نص العلامة المائية..."
+                        className="w-full h-7 px-2 rounded border border-border bg-background text-[11px]"
+                      />
+                    )}
+
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>الشفافية: {Math.round((settings.watermarkOpacity || 0.05) * 100)}%</span>
+                      <span>الشفافية: {Math.round((settings.watermarkOpacity || 0.07) * 100)}%</span>
                       <input
                         type="range"
                         min={0.02}
-                        max={0.14}
+                        max={0.22}
                         step={0.01}
-                        value={settings.watermarkOpacity || 0.05}
+                        value={settings.watermarkOpacity || 0.07}
                         onChange={(e) => setSettings((s) => ({ ...s, watermarkOpacity: Number(e.target.value) }))}
                         className="w-28 accent-primary"
                       />
@@ -4588,11 +4679,17 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           />
                         ) : (
                         <>
-                        {/* Subtle Diagonal Watermark Layer */}
-                        {settings.showWatermark && settings.watermarkText && (
+                        {/* Subtle Centered Watermark Layer (Logo / Text / Both) */}
+                        {settings.showWatermark && (
                           <div
                             dangerouslySetInnerHTML={{
-                              __html: buildWatermarkLayerHtml(settings.watermarkText, settings.watermarkOpacity),
+                              __html: buildWatermarkLayerHtml({
+                                type: settings.watermarkType || "logo",
+                                text: settings.watermarkText,
+                                logoUrl: settings.watermarkLogoUrl || "/logo.webp",
+                                opacity: settings.watermarkOpacity,
+                                logoSizeMm: settings.watermarkLogoSizeMm || 95,
+                              }),
                             }}
                           />
                         )}

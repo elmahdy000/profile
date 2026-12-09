@@ -360,12 +360,43 @@ export function buildBubbleSheetPagesHtml(opts: {
   return pages;
 }
 
-export function buildWatermarkLayerHtml(text: string, opacity: number): string {
-  const safeOpacity = Math.max(0.02, Math.min(0.18, opacity || 0.05));
+export interface WatermarkLayerOptions {
+  type?: "text" | "logo" | "both";
+  text?: string;
+  logoUrl?: string;
+  opacity?: number;
+  logoSizeMm?: number;
+}
+
+export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
+  const mode = opts.type || "text";
+  const safeOpacity = Math.max(0.02, Math.min(0.25, opts.opacity ?? 0.06));
+  const safeSize = Math.max(40, Math.min(155, opts.logoSizeMm || 95));
+  const cleanText = (opts.text || "").trim();
+  const cleanLogo = (opts.logoUrl || "").trim();
+
+  if (mode === "logo" && cleanLogo) {
+    return `
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;z-index:0;">
+        <img src="${esc(cleanLogo)}" alt="" style="width:${safeSize}mm;max-height:155mm;object-fit:contain;opacity:${safeOpacity};user-select:none;filter:grayscale(15%);" />
+      </div>
+    `;
+  }
+
+  if (mode === "both" && cleanLogo) {
+    return `
+      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4mm;pointer-events:none;overflow:hidden;z-index:0;">
+        <img src="${esc(cleanLogo)}" alt="" style="width:${safeSize}mm;max-height:140mm;object-fit:contain;opacity:${safeOpacity};user-select:none;filter:grayscale(15%);" />
+        ${cleanText ? `<div style="font-size:18pt;font-weight:800;color:#0f172a;opacity:${safeOpacity};white-space:nowrap;user-select:none;letter-spacing:0.4mm;">${esc(cleanText)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  if (!cleanText) return "";
   return `
     <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden;z-index:0;">
       <div style="transform:rotate(-32deg);font-size:28pt;font-weight:800;color:#0f172a;opacity:${safeOpacity};white-space:nowrap;user-select:none;letter-spacing:0.5mm;">
-        ${esc(text)}
+        ${esc(cleanText)}
       </div>
     </div>
   `;
