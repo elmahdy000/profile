@@ -791,6 +791,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const [editingDefLessonKey, setEditingDefLessonKey] = useState<string | null>(null);
   const [defDraftText, setDefDraftText] = useState<string>("");
   const [loadingKholasaDefs, setLoadingKholasaDefs] = useState<boolean>(false);
+  const [editingSingleDef, setEditingSingleDef] = useState<{
+    lessonKey: string;
+    defIndex: number;
+    term: string;
+    definition: string;
+    translation: string;
+  } | null>(null);
 
   useEffect(() => {
     ensureMemoGoogleFontsLoaded();
@@ -1430,17 +1437,23 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         const rawDefs = Array.isArray(mat.summaryData.definitions) ? mat.summaryData.definitions : [];
         const rawConcepts = Array.isArray(mat.summaryData.keyConcepts) ? mat.summaryData.keyConcepts : [];
         for (const d of rawDefs) {
-          const term = String(d?.term || "").trim();
-          const definition = String(d?.definition || "").trim();
+          const term = String(d?.term || d?.title || d?.name || "").trim();
+          const definition = String(
+            d?.definition || d?.meaning || d?.description || d?.explanation || d?.text || "",
+          ).trim();
+          const translation = String(d?.translation || d?.arabicTranslation || "").trim() || undefined;
           if (term || definition) {
-            defs.push({ term, definition, translation: d?.translation ? String(d.translation).trim() : undefined });
+            defs.push({ term, definition, translation });
           }
         }
         for (const c of rawConcepts) {
-          const term = String(c?.title || "").trim();
-          const definition = String(c?.description || "").trim();
+          const term = String(c?.title || c?.term || c?.name || "").trim();
+          const definition = String(
+            c?.description || c?.meaning || c?.definition || c?.details || c?.text || "",
+          ).trim();
+          const translation = String(c?.translation || c?.arabicTranslation || "").trim() || undefined;
           if ((term || definition) && !defs.some((x) => norm(x.term) === norm(term))) {
-            defs.push({ term, definition, translation: c?.translation ? String(c.translation).trim() : undefined });
+            defs.push({ term, definition, translation });
           }
         }
         if (defs.length > 0) {
@@ -1504,7 +1517,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   ]);
 
   // Content-Aware A4 Pagination Engine supporting 1-Col, 2-Col, Cover Page, Auto TOC, Answer Key, and Bubble Sheet
-  type PageCardItem = { html: string; h: number; qNumber: number; rawQuestion?: any; qIndex?: number; sectionHeader?: string };
+  type PageCardItem = {
+    html: string;
+    h: number;
+    qNumber: number;
+    rawQuestion?: any;
+    qIndex?: number;
+    sectionHeader?: string;
+    defMeta?: { lessonKey: string; defIndex: number };
+  };
   type StudioPage = {
     pageKind?: "cover" | "toc" | "questions" | "answer-key" | "bubble-sheet";
     col1: PageCardItem[];
@@ -1633,6 +1654,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             html: rowHtml,
             h: measureHeight(rowHtml, colWidthMm),
             qNumber: 0,
+            defMeta: { lessonKey, defIndex: defIdx },
           });
         });
       }
@@ -5184,6 +5206,44 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                                       حذف
                                     </button>
                                   )}
+                                  {item.defMeta && (
+                                    <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const dm = item.defMeta!;
+                                          const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
+                                          if (!cur) return;
+                                          setEditingSingleDef({
+                                            lessonKey: dm.lessonKey,
+                                            defIndex: dm.defIndex,
+                                            term: cur.term || "",
+                                            definition: cur.definition || "",
+                                            translation: cur.translation || "",
+                                          });
+                                        }}
+                                        className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                        تعديل
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const dm = item.defMeta!;
+                                          setLessonDefinitionsMap((prev) => ({
+                                            ...prev,
+                                            [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
+                                          }));
+                                          toast({ title: "تم حذف التعريف من المذكرة" });
+                                        }}
+                                        className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                        حذف
+                                      </button>
+                                    </div>
+                                  )}
                                   <div dangerouslySetInnerHTML={{ __html: item.html }} />
                                 </div>
                               ))}
@@ -5216,6 +5276,44 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                                       حذف
                                     </button>
                                   )}
+                                  {item.defMeta && (
+                                    <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const dm = item.defMeta!;
+                                          const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
+                                          if (!cur) return;
+                                          setEditingSingleDef({
+                                            lessonKey: dm.lessonKey,
+                                            defIndex: dm.defIndex,
+                                            term: cur.term || "",
+                                            definition: cur.definition || "",
+                                            translation: cur.translation || "",
+                                          });
+                                        }}
+                                        className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                        تعديل
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const dm = item.defMeta!;
+                                          setLessonDefinitionsMap((prev) => ({
+                                            ...prev,
+                                            [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
+                                          }));
+                                          toast({ title: "تم حذف التعريف من المذكرة" });
+                                        }}
+                                        className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                        حذف
+                                      </button>
+                                    </div>
+                                  )}
                                   <div dangerouslySetInnerHTML={{ __html: item.html }} />
                                 </div>
                               ))}
@@ -5247,6 +5345,44 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                                     <Trash2 className="h-3 w-3" />
                                     حذف
                                   </button>
+                                )}
+                                {item.defMeta && (
+                                  <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const dm = item.defMeta!;
+                                        const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
+                                        if (!cur) return;
+                                        setEditingSingleDef({
+                                          lessonKey: dm.lessonKey,
+                                          defIndex: dm.defIndex,
+                                          term: cur.term || "",
+                                          definition: cur.definition || "",
+                                          translation: cur.translation || "",
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                    >
+                                      <Edit3 className="h-3 w-3" />
+                                      تعديل
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const dm = item.defMeta!;
+                                        setLessonDefinitionsMap((prev) => ({
+                                          ...prev,
+                                          [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
+                                        }));
+                                        toast({ title: "تم حذف التعريف من المذكرة" });
+                                      }}
+                                      className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      حذف
+                                    </button>
+                                  </div>
                                 )}
                                 <div
                                   dangerouslySetInnerHTML={{ __html: item.html }}
@@ -5677,6 +5813,102 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Definition Quick-Edit Modal */}
+      {editingSingleDef && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
+          <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-foreground">تعديل التعريف مباشرة</h3>
+              <button
+                type="button"
+                onClick={() => setEditingSingleDef(null)}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              <div>
+                <label className="text-xs font-bold block mb-1">المصطلح / الاسم:</label>
+                <input
+                  type="text"
+                  value={editingSingleDef.term}
+                  onChange={(e) => setEditingSingleDef((prev) => (prev ? { ...prev, term: e.target.value } : null))}
+                  className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold block mb-1">نص التعريف:</label>
+                <textarea
+                  rows={4}
+                  value={editingSingleDef.definition}
+                  onChange={(e) => setEditingSingleDef((prev) => (prev ? { ...prev, definition: e.target.value } : null))}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background text-xs leading-relaxed"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold block mb-1">الترجمة العربية (اختياري):</label>
+                <textarea
+                  rows={2}
+                  value={editingSingleDef.translation}
+                  onChange={(e) => setEditingSingleDef((prev) => (prev ? { ...prev, translation: e.target.value } : null))}
+                  className="w-full p-2.5 rounded-lg border border-border bg-background text-xs leading-relaxed"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const target = editingSingleDef;
+                  setLessonDefinitionsMap((prev) => ({
+                    ...prev,
+                    [target.lessonKey]: (prev[target.lessonKey] || []).filter((_, i) => i !== target.defIndex),
+                  }));
+                  setEditingSingleDef(null);
+                  toast({ title: "تم حذف التعريف من المذكرة" });
+                }}
+                className="text-rose-600 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 ml-1" />
+                حذف التعريف
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingSingleDef(null)} className="cursor-pointer">
+                  إلغاء
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const target = editingSingleDef;
+                    setLessonDefinitionsMap((prev) => ({
+                      ...prev,
+                      [target.lessonKey]: (prev[target.lessonKey] || []).map((d, i) =>
+                        i === target.defIndex
+                          ? {
+                              term: target.term.trim(),
+                              definition: target.definition.trim(),
+                              translation: target.translation.trim() || undefined,
+                            }
+                          : d,
+                      ),
+                    }));
+                    setEditingSingleDef(null);
+                    toast({ title: "تم حفظ تعديل التعريف ✅" });
+                  }}
+                  className="bg-primary text-white cursor-pointer"
+                >
+                  حفظ التعديل
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
