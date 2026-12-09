@@ -274,7 +274,7 @@
           "prompt": "Using two or more factors from different categories to verify identity (such as knowledge, possession, and biometric traits) is called:",
           "options": [
             "multi-factor authentication (MFA)",
-            "A. Public-key encryption",
+            "Public-key encryption",
             "TLS handshake",
             "Symmetric cryptography"
           ],
