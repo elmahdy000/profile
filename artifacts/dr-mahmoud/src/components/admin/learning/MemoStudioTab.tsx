@@ -996,10 +996,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     if (optionLayout === "one") return 1;
     const maxLen = Math.max(...opts.map((o) => (o.text || "").trim().length), 0);
     if (columnsMode === 2) {
-      return maxLen <= 18 ? 2 : 1;
+      return maxLen <= 22 ? 2 : 1;
     }
-    if (maxLen <= 14 && opts.length <= 4) return opts.length <= 2 ? 2 : 4;
-    if (maxLen <= 44) return 2;
+    if (maxLen <= 20 && opts.length <= 4) return opts.length <= 2 ? 2 : 4;
+    if (maxLen <= 54) return 2;
     return 1;
   };
 
@@ -1523,8 +1523,8 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     const studentH = settings.studentFields ? measureHeight(studentStripHtml, region.width) : 0;
     const examMetaH = examMetaBarHtml ? measureHeight(examMetaBarHtml, region.width) : 0;
-    const safetyBuffer = 8.0;
-    const footerReserveMm = settings.showFooter !== false ? 11.5 : 0;
+    const safetyBuffer = 2.5;
+    const footerReserveMm = settings.showFooter !== false ? 7.0 : 0;
     const effectiveBottom = Math.max(region.bottom, 8) + footerReserveMm;
 
     const p1Top = region.top;
@@ -1614,7 +1614,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           });
         pushFlowItem({
           html: defHeadHtml,
-          h: measureHeight(defHeadHtml, colWidthMm) * 1.02,
+          h: measureHeight(defHeadHtml, colWidthMm),
           qNumber: 0,
           sectionHeader: effectiveSectionHeader,
         });
@@ -1631,14 +1631,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           });
           pushFlowItem({
             html: rowHtml,
-            h: measureHeight(rowHtml, colWidthMm) * 1.02,
+            h: measureHeight(rowHtml, colWidthMm),
             qNumber: 0,
           });
         });
       }
 
       const html = getCardHtml(q, qNumber, effectiveSectionHeader);
-      const h = measureHeight(html, colWidthMm) * 1.02;
+      const h = measureHeight(html, colWidthMm);
 
       const effectiveTargetH = all.length === 0 ? p1AvailableH : contAvailableH;
       if (h > effectiveTargetH) {
@@ -2032,7 +2032,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             : `${footerLeftSpan}${pageNumHtml}`;
 
       const footerBlock = settings.showFooter !== false
-        ? `<div style="flex-shrink:0;margin-top:3mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.5mm;background:#ffffff;position:relative;z-index:1;">${footerInner}</div>`
+        ? `<div style="flex-shrink:0;margin-top:2mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.2mm;background:#ffffff;position:relative;z-index:1;">${footerInner}</div>`
         : "";
 
       htmlPages += `
@@ -4465,7 +4465,13 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                   <input
                     type="checkbox"
                     checked={Boolean(settings.showLessonDefinitions)}
-                    onChange={(e) => setSettings((s) => ({ ...s, showLessonDefinitions: e.target.checked }))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSettings((s) => ({ ...s, showLessonDefinitions: checked }));
+                      if (checked && Object.keys(lessonDefinitionsMap).length === 0) {
+                        void handleAutoPullKholasaDefinitions();
+                      }
+                    }}
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
@@ -5261,7 +5267,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         <div
                           style={{
                             flexShrink: 0,
-                            marginTop: "3mm",
+                            marginTop: "2mm",
                             display: "flex",
                             justifyContent: settings.numPosition === "center" ? "center" : "space-between",
                             alignItems: "center",
@@ -5269,7 +5275,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                             fontWeight: 600,
                             color: "#64748b",
                             borderTop: "1px solid #e2e8f0",
-                            paddingTop: "1.5mm",
+                            paddingTop: "1.2mm",
                             backgroundColor: "#ffffff",
                           }}
                         >
