@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { BrandTokens, PresentationSlide } from "./types";
 import { getRadiusClass, isDarkColor } from "./design-systems";
+import { StructuredModelAnswer } from "@/components/kholasa/StructuredModelAnswer";
 
 export interface SlideRendererProps {
   slide: PresentationSlide;
@@ -968,12 +969,13 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                     <ShieldCheck className="w-4 h-4" />
                     <span>{isRtl ? "الإجابة النموذجية المعتمدة" : "Model Answer"}</span>
                   </div>
-                  <p
-                    className="font-bold whitespace-pre-line leading-relaxed"
+                  <StructuredModelAnswer
+                    text={q?.modelAnswer || q?.correctAnswer || q?.explanation || "—"}
+                    className="font-bold"
+                    bulletColor={tokens.successColor}
                     style={{ color: tokens.textColor, fontSize: bodySize }}
-                  >
-                    {q?.modelAnswer || q?.correctAnswer || q?.explanation || "—"}
-                  </p>
+                    dir={isRtl ? "rtl" : "ltr"}
+                  />
                 </motion.div>
               )}
             </AnimatePresence>

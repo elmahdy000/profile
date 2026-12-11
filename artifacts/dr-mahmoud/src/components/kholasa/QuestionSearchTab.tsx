@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { studentApi } from "./kholasa-api";
 import { BidiStatement } from "./BidiStatement";
+import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import { isPrimarilyEnglish } from "./kholasa-speech";
 
 interface SearchQuestionItem {
@@ -416,8 +417,8 @@ export function QuestionSearchTab({
                       <CheckCircle2 className="h-4 w-4" />
                       <span>الإجابة النموذجية</span>
                     </div>
-                    <div className="text-xs sm:text-sm font-semibold text-foreground leading-relaxed whitespace-pre-wrap">
-                      <BidiStatement text={item.modelAnswer} />
+                    <div className="text-xs sm:text-sm font-semibold text-foreground leading-relaxed">
+                      <StructuredModelAnswer text={item.modelAnswer} />
                     </div>
                   </div>
                 )}

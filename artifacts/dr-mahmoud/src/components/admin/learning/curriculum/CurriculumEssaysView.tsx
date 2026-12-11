@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { StructuredModelAnswer } from "@/components/kholasa/StructuredModelAnswer";
 
 interface CurriculumEssaysViewProps {
   stage: string;
@@ -182,7 +183,7 @@ export function CurriculumEssaysView({
                     ✓ الإجابة النموذجية:
                   </strong>
                   <div className="leading-relaxed">
-                    <BidiStatement text={essay.modelAnswer} />
+                    <StructuredModelAnswer text={essay.modelAnswer} />
                   </div>
                 </div>
               )}

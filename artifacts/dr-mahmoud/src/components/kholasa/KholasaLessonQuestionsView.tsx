@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "./kholasa-api";
 import { ProtectedKholasaImage } from "./ProtectedKholasaImage";
 import { BidiStatement } from "./BidiStatement";
+import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import {
   isPrimarilyEnglish,
   splitModelAnswerTranslation,
@@ -590,12 +591,11 @@ export function KholasaLessonQuestionsView({
                           </button>
                         )}
                       </div>
-                      <div
+                      <StructuredModelAnswer
+                        text={mainAns}
                         dir={isAnsEng ? "ltr" : "rtl"}
-                        className={`whitespace-pre-line leading-relaxed ${isAnsEng ? "text-left font-sans" : "text-right"}`}
-                      >
-                        <BidiStatement text={mainAns} />
-                      </div>
+                        className={isAnsEng ? "font-sans" : ""}
+                      />
                       {ansTrans && (
                         <div
                           dir="rtl"

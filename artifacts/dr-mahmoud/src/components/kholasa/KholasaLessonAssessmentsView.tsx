@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { studentApi } from "./kholasa-api";
 import { BidiStatement } from "./BidiStatement";
+import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import { isPrimarilyEnglish } from "./kholasa-speech";
 
 interface AssessmentMcqItem {
@@ -486,8 +487,8 @@ export function KholasaLessonAssessmentsView({
                         <CheckCircle2 className="h-4 w-4" />
                         <span>الإجابة النموذجية</span>
                       </div>
-                      <div className="text-xs sm:text-sm font-semibold leading-relaxed whitespace-pre-wrap">
-                        <BidiStatement text={q.modelAnswer} />
+                      <div className="text-xs sm:text-sm font-semibold leading-relaxed">
+                        <StructuredModelAnswer text={q.modelAnswer} />
                       </div>
                       {q.explanation && (
                         <div className="pt-1.5 mt-1.5 border-t border-emerald-500/20 text-xs opacity-90">

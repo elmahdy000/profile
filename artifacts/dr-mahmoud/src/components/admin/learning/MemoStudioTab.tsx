@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import QRCode from "qrcode";
+import { formatModelAnswerBulletsHtml } from "@/components/kholasa/StructuredModelAnswer";
 import {
   MEMO_GOOGLE_FONTS_URL,
   PREMIUM_FONT_OPTIONS,
@@ -1147,7 +1148,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           ${settings.showTranslations && cleanTranslation ? `<div style="white-space:pre-wrap;color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;direction:${transDir};text-align:${transAlign};">${escapeMemoHtml(cleanTranslation)}</div>` : ""}
           ${optionsHtml}
           ${essayRuledLinesHtml}
-          ${settings.showAnswers && cleanAnswer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;white-space:pre-wrap;overflow-wrap:anywhere;direction:${ansDir};text-align:${ansAlign};"><span style="font-weight:700;">${ansIsArabic ? "الإجابة:" : "Answer:"}</span> ${escapeMemoHtml(cleanAnswer)}</div>` : ""}
+          ${settings.showAnswers && cleanAnswer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;overflow-wrap:anywhere;direction:${ansDir};text-align:${ansAlign};"><span style="font-weight:700;">${ansIsArabic ? "الإجابة:" : "Answer:"}</span> ${q.type === "ESSAY" ? formatModelAnswerBulletsHtml(cleanAnswer, { dir: ansDir, bulletColor: "#16a34a", escapeHtml: escapeMemoHtml }) : escapeMemoHtml(cleanAnswer)}</div>` : ""}
           ${settings.showExplain && cleanExplanation ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #d97706;margin-top:0.8mm;padding:0.5mm 2mm;font-size:0.84em;color:#78350f;white-space:pre-wrap;overflow-wrap:anywhere;direction:${expDir};text-align:${expAlign};"><span style="font-weight:700;">${expIsArabic ? "التوضيح:" : "Explanation:"}</span> ${escapeMemoHtml(cleanExplanation)}</div>` : ""}
         </div>
       </div>
@@ -2401,7 +2402,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
       if (settings.showAnswers && q.answer) {
         const ansDir = isArabicText(q.answer) ? "rtl" : "ltr";
-        wordContent += `<div class="answer-box" dir="${ansDir}" style="text-align:${ansDir === "rtl" ? "right" : "left"};"><strong>${ansDir === "rtl" ? "الإجابة النموذجية:" : "Model Answer:"}</strong> ${escapeMemoHtml(q.answer)}</div>`;
+        const formattedWordAns =
+          q.type === "ESSAY"
+            ? formatModelAnswerBulletsHtml(q.answer, {
+                dir: ansDir,
+                bulletColor: "#16a34a",
+                escapeHtml: escapeMemoHtml,
+              })
+            : escapeMemoHtml(q.answer);
+        wordContent += `<div class="answer-box" dir="${ansDir}" style="text-align:${ansDir === "rtl" ? "right" : "left"};"><strong>${ansDir === "rtl" ? "الإجابة النموذجية:" : "Model Answer:"}</strong> ${formattedWordAns}</div>`;
       }
 
       if (settings.showExplain && q.explanation) {

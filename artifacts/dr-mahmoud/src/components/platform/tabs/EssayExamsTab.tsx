@@ -51,6 +51,7 @@ import {
 } from "../../kholasa/kholasa-speech";
 import { AssessmentQuestionBadge } from "../AssessmentQuestionBadge";
 import { BidiStatement } from "../../kholasa/BidiStatement";
+import { StructuredModelAnswer } from "../../kholasa/StructuredModelAnswer";
 import { ProtectedKholasaImage } from "../../kholasa/ProtectedKholasaImage";
 
 interface EssayBankQuestion {
@@ -1021,14 +1022,13 @@ export function EssayExamsTab({
                           </div>
 
                           {/* Main Model Answer */}
-                          <div
+                          <StructuredModelAnswer
+                            text={modelMain}
                             dir={isModelEng ? "ltr" : "rtl"}
-                            className={`whitespace-pre-line text-xs sm:text-sm font-medium leading-relaxed text-slate-800 dark:text-slate-200 ${
-                              isModelEng ? "text-left font-sans" : "text-right"
+                            className={`text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 ${
+                              isModelEng ? "font-sans" : ""
                             }`}
-                          >
-                            <BidiStatement text={modelMain} />
-                          </div>
+                          />
 
                           {/* Arabic Translation of Model Answer */}
                           {modelTrans && (
@@ -1853,8 +1853,8 @@ export function EssayExamsTab({
                       </div>
 
                       {q.modelAnswer ? (
-                        <div className="text-xs sm:text-sm text-foreground font-mono leading-relaxed whitespace-pre-wrap bg-white dark:bg-[#0E1626] rounded-xl p-3.5 border border-emerald-500/25 shadow-2xs select-text">
-                          {q.modelAnswer}
+                        <div className="text-xs sm:text-sm text-foreground bg-white dark:bg-[#0E1626] rounded-xl p-3.5 border border-emerald-500/25 shadow-2xs select-text">
+                          <StructuredModelAnswer text={q.modelAnswer} />
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground italic">

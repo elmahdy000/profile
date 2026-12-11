@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { ACADEMIC_TRACKS } from "@/data/academic";
+import { StructuredModelAnswer } from "@/components/kholasa/StructuredModelAnswer";
 
 export interface EssayBankQuestion {
   id: number;
@@ -1129,8 +1130,8 @@ export function EssayBankTab({
                         <Check className="w-3.5 h-3.5" />
                         <span>الإجابة النموذجية والحل المثالي:</span>
                       </div>
-                      <div className="text-xs text-foreground/90 leading-relaxed whitespace-pre-wrap">
-                        {q.modelAnswer}
+                      <div className="text-xs text-foreground/90 leading-relaxed">
+                        <StructuredModelAnswer text={q.modelAnswer} />
                       </div>
                       {q.modelAnswerImageUrl && (
                         <div className="mt-2">
