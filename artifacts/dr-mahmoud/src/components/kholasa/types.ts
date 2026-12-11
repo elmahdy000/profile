@@ -37,9 +37,78 @@ export interface KholasaCommonMistake {
   why?: string;
 }
 
+export interface GuidedQuickCheck {
+  question: string;
+  hint?: string;
+  options: Array<{ text: string; correct: boolean }>;
+  feedbackOk: string;
+  feedbackNo: string;
+  isEnglish?: boolean;
+}
+
+export interface GuidedStationCard {
+  title: string;
+  badge?: string;
+  textbook?: string;
+  body: string;
+  points?: string[];
+  tone?: "primary" | "success" | "warning" | "error" | "neutral";
+}
+
+export interface GuidedStation {
+  id: string;
+  tabLabel: string;
+  badge: string;
+  title: string;
+  titleIsEnglish?: boolean;
+  imageUrl?: string;
+  imageCaption?: string;
+  intro?: string;
+  textbookQuote?: { label?: string; text: string; dir?: "ltr" | "rtl" };
+  colloquialNote?: string;
+  cards?: GuidedStationCard[];
+  table?: {
+    headers: string[];
+    rows: string[][];
+    ltrColumns?: number[];
+  };
+  callout?: {
+    title: string;
+    body: string;
+    tone?: "primary" | "warning" | "success";
+  };
+  quickCheck?: GuidedQuickCheck;
+}
+
+export interface GuidedGlossaryEntry {
+  term: string;
+  meaning: string;
+  tip?: string;
+  example?: string;
+}
+
+export interface GuidedGlossaryData {
+  terms: GuidedGlossaryEntry[];
+  verbs?: GuidedGlossaryEntry[];
+  templates?: Array<{ title: string; text: string; isEnglish?: boolean }>;
+}
+
+export interface GuidedLessonExplanation {
+  version: 1;
+  track: "languages" | "arabic";
+  lessonTitle: string;
+  lessonSubtitle: string;
+  readingMinutes?: number;
+  stations: GuidedStation[];
+  cheatSheet?: Array<{ cue: string; answer: string }>;
+  examTraps?: Array<{ title: string; detail: string }>;
+  glossary?: GuidedGlossaryData;
+}
+
 export interface KholasaSummaryData {
   explanation?: string;
   explanationText?: string;
+  guidedExplanation?: GuidedLessonExplanation;
   keyConcepts?: KholasaKeyConcept[];
   definitions?: KholasaDefinition[];
   formulas?: KholasaFormula[];

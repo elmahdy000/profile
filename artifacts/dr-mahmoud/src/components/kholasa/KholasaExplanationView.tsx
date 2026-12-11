@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { BidiStatement } from "./BidiStatement";
+import { KholasaGuidedExplanationView } from "./KholasaGuidedExplanationView";
 import type { KholasaMaterial, KholasaStructuredSection } from "./types";
 
 interface KholasaExplanationViewProps {
@@ -221,6 +222,17 @@ export function KholasaExplanationView({
     const q = searchTerm.trim().toLowerCase();
     return parsedBlocks.filter((b) => b.content.toLowerCase().includes(q));
   }, [parsedBlocks, searchTerm]);
+
+  const guided = material.summaryData?.guidedExplanation;
+  if (guided && Array.isArray(guided.stations) && guided.stations.length > 0) {
+    return (
+      <KholasaGuidedExplanationView
+        key={material.id}
+        guide={guided}
+        onNavigateTab={onNavigateTab}
+      />
+    );
+  }
 
   return (
     <div className={`space-y-5 text-right ${isFocusMode ? "max-w-4xl mx-auto py-2" : ""}`} dir="rtl">

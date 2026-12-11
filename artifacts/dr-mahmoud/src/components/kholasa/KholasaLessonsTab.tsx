@@ -184,6 +184,7 @@ export function KholasaLessonsTab({
   };
 
   const pickDefaultStudyTab = (m: KholasaMaterial): LessonStudyTab => {
+    if (m.summaryData?.guidedExplanation?.stations?.length) return "explanation";
     const isLangMat = student ? isStudentLanguages : isLanguagesMaterial(m);
     if (isLangMat && hasZatonaContent(m)) return "summary";
     const defsTotal = (m.summaryData?.definitions?.length || 0) + (m.summaryData?.keyConcepts?.length || 0);
@@ -318,8 +319,12 @@ export function KholasaLessonsTab({
     }> = [
       {
         id: "explanation",
-        label: "شرح الدرس",
-        meta: "قراءة منسّقة",
+        label: activeMaterial.summaryData?.guidedExplanation?.stations?.length
+          ? "افهم الدرس"
+          : "شرح الدرس",
+        meta: activeMaterial.summaryData?.guidedExplanation?.stations?.length
+          ? "شرح تفاعلي + قاموس"
+          : "قراءة منسّقة",
         icon: FileText,
         iconTint: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
       },
