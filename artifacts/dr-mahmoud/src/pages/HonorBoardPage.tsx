@@ -12,9 +12,12 @@ import {
   Layers,
   MapPin,
   Medal,
+  Pause,
+  Play,
   RotateCcw,
   Search,
   ShieldCheck,
+  Shuffle,
   SlidersHorizontal,
   Trophy,
   X,
@@ -118,6 +121,9 @@ export default function HonorBoardPage() {
   const [error, setError] = useState("");
   const [students, setStudents] = useState<RankedStudent[]>([]);
   const [availableExams, setAvailableExams] = useState<HonorExamOption[]>([]);
+  const [rotationTick, setRotationTick] = useState(0);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [isHoverPaused, setIsHoverPaused] = useState(false);
   const [selectedStudentForModal, setSelectedStudentForModal] = useState<RankedStudent | null>(null);
   const [brokenAvatarIds, setBrokenAvatarIds] = useState<Set<number>>(() => new Set());
 
@@ -247,6 +253,20 @@ export default function HonorBoardPage() {
       </div>
     );
   };
+
+  useEffect(() => {
+    setRotationTick(0);
+  }, [activeTrack, selectedCycleId, selectedQuizId]);
+
+  useEffect(() => {
+    if (!autoRotate || isHoverPaused || Boolean(selectedStudentForModal) || searchQuery.trim()) return;
+    const hasTies = students.some((s) => Number(s.track_tie_count ?? 1) > 1);
+    if (!hasTies) return;
+    const timer = window.setInterval(() => {
+      setRotationTick((t) => t + 1);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [autoRotate, isHoverPaused, selectedStudentForModal, searchQuery, students]);
 
   return (
     <div className="min-h-screen bg-background text-foreground" dir="rtl">
@@ -535,23 +555,48 @@ export default function HonorBoardPage() {
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               {searchQuery.trim()
                 ? "جرّب تكتب الاسم بشكل مختلف أو امسح البحث."
-                : "أول ما ينزل امتحان النهارده ويبدأ الطلاب يسلموا إجاباتهم، هيظهر ترتيب الأوائل هنا تلقائياً حسب أعلى درجة مع أولوية أول محاولة وسرعة الحل."}
+                : "أول ما ينزل امتحان النهارده ويبدأ الطلاب يسلموا إجاباتهم، هيظهر ترتيب الأوائل هنا تلقائياً حسب الدرجة فقط مع تساوي تام وتدوير عادل بين المتعادلين."}
             </p>
           </div>
         ) : (() => {
           const isSearching = Boolean(searchQuery.trim());
           const isOverallMultiExam = selectedQuizId === "all" && availableExams.length > 1;
           const maxPossiblePoints = Math.max(100, availableExams.length * 100);
+
+          // Rotate students within every tied rank group so everyone with the same score takes fair turns in spot #1
+          const rotateTiedGroups = (list: RankedStudent[]): RankedStudent[] => {
+            if (isSearching || list.length <= 1) return list;
+            const grouped = new Map<number, RankedStudent[]>();
+            for (const s of list) {
+              const r = Number(s.track_rank);
+              const arr = grouped.get(r) || [];
+              arr.push(s);
+              grouped.set(r, arr);
+            }
+            const out: RankedStudent[] = [];
+            for (const [, grp] of grouped) {
+              if (grp.length <= 1) {
+                out.push(...grp);
+              } else {
+                const shift = rotationTick % grp.length;
+                out.push(...grp.slice(shift), ...grp.slice(0, shift));
+              }
+            }
+            return out;
+          };
+
+          const hasAnyTies = students.some((s) => Number(s.track_tie_count ?? 1) > 1);
           const podiumStudents = isSearching
             ? []
-            : students.filter((s) => Number(s.track_rank) <= 3);
+            : rotateTiedGroups(students.filter((s) => Number(s.track_rank) <= 3));
           const remainingStudents = isSearching
             ? students
-            : students.filter((s) => Number(s.track_rank) > 3);
+            : rotateTiedGroups(students.filter((s) => Number(s.track_rank) > 3));
 
           const renderStudentCard = (student: RankedStudent) => {
             const rank = Number(student.track_rank);
-            const isRepeated = Number(student.track_tie_order ?? 1) > 1;
+            // Fair equal badge: ALL tied students share the exact same rank label (no one is "1st" while another with 100% is "1st repeated")
+            const isRepeated = Number(student.track_tie_count ?? 1) > 1;
             const bestAvgScore = Number(student.best_avg_score ?? student.avg_score ?? 0);
             const firstTryAvg = Number(student.first_try_avg ?? bestAvgScore);
             const avgScore = bestAvgScore;
@@ -560,7 +605,6 @@ export default function HonorBoardPage() {
             const isFirstTryAce =
               firstTryAvg >= bestAvgScore &&
               (student.first_try_mastered_count || 0) >= student.quizzes_taken;
-            const timeLabel = formatDurationArabic(student.avg_time_seconds);
 
             const accentTopClass =
               rank === 1
@@ -573,8 +617,8 @@ export default function HonorBoardPage() {
 
             return (
               <article
-                key={student.student_id}
-                className={`rounded-2xl border bg-card p-5 flex flex-col justify-between gap-4 transition-colors shadow-2xs ${accentTopClass}`}
+                key={`${student.student_id}-${rotationTick}`}
+                className={`rounded-2xl border bg-card p-5 flex flex-col justify-between gap-4 transition-all duration-500 animate-in fade-in shadow-2xs ${accentTopClass}`}
               >
                 <div className="space-y-4">
                   {/* Top Row: Rank Badge + Cumulative Points (General) or % (Single Exam) */}
@@ -646,8 +690,8 @@ export default function HonorBoardPage() {
                     </div>
                   </div>
 
-                  {/* Non-redundant Distinction Tags */}
-                  {(completedAll || bestAvgScore === 100 || isFirstTryAce || timeLabel) && (
+                  {/* Non-redundant Distinction Tags (No speed/time comparison so careful students feel equally celebrated) */}
+                  {(completedAll || bestAvgScore === 100 || isFirstTryAce) && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {completedAll && (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-blue-500/10 border border-blue-500/25 px-2.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:text-blue-300">
@@ -664,12 +708,6 @@ export default function HonorBoardPage() {
                         <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-700 dark:text-amber-300">
                           <Zap className="w-3 h-3" />
                           <span>تفوق من أول محاولة</span>
-                        </span>
-                      )}
-                      {timeLabel && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-muted border border-border px-2.5 py-0.5 text-[10.5px] font-bold text-muted-foreground">
-                          <Clock className="w-3 h-3" />
-                          <span>{timeLabel}</span>
                         </span>
                       )}
                     </div>
@@ -692,10 +730,39 @@ export default function HonorBoardPage() {
             <div className="space-y-8">
               {/* Top 3 Podium Section */}
               {podiumStudents.length > 0 && (
-                <section className="space-y-3">
-                  <div className="flex items-center gap-2 text-sm font-black text-foreground">
-                    <Crown className="w-4 h-4 text-amber-500" />
-                    <span>منصة الأوائل (المراكز الثلاثة الأولى)</span>
+                <section
+                  className="space-y-3"
+                  onMouseEnter={() => setIsHoverPaused(true)}
+                  onMouseLeave={() => setIsHoverPaused(false)}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-black text-foreground">
+                      <Crown className="w-4 h-4 text-amber-500" />
+                      <span>منصة الأوائل (المراكز الثلاثة الأولى)</span>
+                    </div>
+                    {hasAnyTies && !isSearching && (
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/25 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                          <Shuffle className="w-3.5 h-3.5" />
+                          <span>
+                            {autoRotate
+                              ? isHoverPaused
+                                ? "متوقف مؤقتًا أثناء التصفح"
+                                : "تدوير عادل تلقائي بين المتعادلين كل 4 ثوانٍ"
+                              : "التدوير التلقائي متوقف"}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAutoRotate((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-card hover:bg-muted px-2.5 py-1 text-[11px] font-bold text-foreground cursor-pointer transition-colors"
+                          title={autoRotate ? "إيقاف التدوير التلقائي" : "تشغيل التدوير التلقائي"}
+                        >
+                          {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                          <span>{autoRotate ? "إيقاف" : "تشغيل"}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
                     {podiumStudents.map(renderStudentCard)}

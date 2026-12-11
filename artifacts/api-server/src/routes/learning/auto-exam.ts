@@ -589,11 +589,7 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
                   CASE WHEN s.grade ILIKE '%لغات%' OR s.grade ILIKE '%languages%' OR COALESCE(s.school_type, '') ILIKE '%languages%' OR COALESCE(s.language_track, '') ILIKE '%لغات%' THEN 'languages' ELSE 'general' END,
                   ss.total_points
                 ORDER BY
-                  ss.first_try_mastered_count DESC,
-                  ss.first_try_total_points DESC,
-                  ss.quizzes_taken DESC,
-                  COALESCE(ss.avg_time_seconds, 999999) ASC,
-                  ss.earliest_submit_at ASC,
+                  s.name ASC,
                   s.id ASC
               )::int as track_tie_order,
               COUNT(*) OVER(
@@ -607,11 +603,7 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
               ROW_NUMBER() OVER(
                 PARTITION BY ss.total_points
                 ORDER BY
-                  ss.first_try_mastered_count DESC,
-                  ss.first_try_total_points DESC,
-                  ss.quizzes_taken DESC,
-                  COALESCE(ss.avg_time_seconds, 999999) ASC,
-                  ss.earliest_submit_at ASC,
+                  s.name ASC,
                   s.id ASC
               )::int as overall_tie_order,
               ss.quizzes_details
