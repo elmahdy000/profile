@@ -43,6 +43,7 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { AdminProgressRadarCard } from "./AdminProgressRadarCard";
+import { StudentFullDossierModal } from "./StudentFullDossierModal";
 
 export type WatchDetail = {
   videoId: number;
@@ -77,12 +78,14 @@ export type StudentAnalyticsItem = {
   avatarUrl?: string | null;
   status: string;
   grade?: string | null;
+  languageTrack?: string | null;
   centerName?: string | null;
   appointmentSlot?: string | null;
   learningMode: string;
   paymentStatus: string;
   lastLoginAt?: string | null;
   lastActiveAt?: string | null;
+  lastAction?: string | null;
   neverLoggedIn?: boolean;
   createdAt: string;
   daysInactive: number;
@@ -1078,13 +1081,14 @@ export function StudentAnalyticsTab() {
                 <th className="px-3 font-bold text-center">الامتحانات</th>
                 <th className="px-3 font-bold text-center">الدروس</th>
                 <th className="px-3 font-bold text-center">حضور السنتر / اليومي</th>
-                <th className="px-3 font-bold text-center">آخر نشاط</th>
+                <th className="px-3 font-bold text-center">آخر دخول / نشاط</th>
+                <th className="px-3 font-bold">آخر حاجة عملها على المنصة</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center text-muted-foreground font-bold">
+                  <td colSpan={9} className="p-10 text-center text-muted-foreground font-bold">
                     لا توجد نتائج مطابقة للفلاتر الحالية
                   </td>
                 </tr>
@@ -1191,6 +1195,19 @@ export function StudentAnalyticsTab() {
                       >
                         {s.neverLoggedIn ? "لم يدخل بعد" : s.daysInactive === 0 ? "نشط اليوم" : `منذ ${s.daysInactive} يوم`}
                       </span>
+                      {s.lastActiveAt && (
+                        <div className="text-[10px] text-muted-foreground mt-0.5 whitespace-nowrap">
+                          {formatDate(s.lastActiveAt)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 max-w-[240px]">
+                      <div className="text-[11px] font-bold text-foreground truncate" title={s.lastAction || ""}>
+                        {s.lastAction || "—"}
+                      </div>
+                      <div className="text-[10px] text-primary font-bold mt-0.5">
+                        اضغط لعرض الملف الكامل ←
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -1231,157 +1248,12 @@ export function StudentAnalyticsTab() {
         )}
       </div>
 
-      {/* 7. Student Deep Drill-Down Modal */}
+      {/* 7. Student 360° Full Dossier Modal */}
       {selectedStudent && (
-        <div
-          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/75 p-3 sm:p-5"
-          dir="rtl"
-          onClick={() => setSelectedStudent(null)}
-        >
-          <div
-            className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl border border-border bg-card text-foreground shadow-2xl overflow-hidden text-right"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-4 border-b border-border bg-muted/40">
-              <div className="flex items-center gap-3 min-w-0">
-                {selectedStudent.avatarUrl ? (
-                  <img
-                    src={selectedStudent.avatarUrl}
-                    alt={selectedStudent.name}
-                    className="h-12 w-12 rounded-2xl object-cover border border-border shrink-0"
-                  />
-                ) : (
-                  <span className="h-12 w-12 rounded-2xl bg-blue-500/10 text-blue-600 font-black text-base grid place-items-center shrink-0">
-                    {selectedStudent.name.charAt(0)}
-                  </span>
-                )}
-                <div className="min-w-0">
-                  <h3 className="text-base font-black text-foreground truncate">{selectedStudent.name}</h3>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {selectedStudent.grade || "—"} {selectedStudent.centerName ? `· ${selectedStudent.centerName}` : ""} ·{" "}
-                    <span className="font-mono">{selectedStudent.accessCode || selectedStudent.phone}</span>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedStudent(null)}
-                className="h-9 w-9 rounded-xl border border-border bg-card hover:bg-muted grid place-items-center cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Quick KPI Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="rounded-2xl border border-border bg-muted/30 p-3">
-                  <span className="text-[10.5px] font-bold text-muted-foreground block">مؤشر الالتزام</span>
-                  <strong className="text-lg font-black font-mono text-blue-600 dark:text-blue-400">
-                    {selectedStudent.engagementScore ?? 0}%
-                  </strong>
-                </div>
-                <div className="rounded-2xl border border-border bg-muted/30 p-3">
-                  <span className="text-[10.5px] font-bold text-muted-foreground block">متوسط الدرجات</span>
-                  <strong className="text-lg font-black font-mono text-emerald-600 dark:text-emerald-400">
-                    {typeof selectedStudent.avgScore === "number" ? `${selectedStudent.avgScore}%` : "—"}
-                  </strong>
-                </div>
-                <div className="rounded-2xl border border-border bg-muted/30 p-3">
-                  <span className="text-[10.5px] font-bold text-muted-foreground block">حضور السنتر</span>
-                  <strong className="text-lg font-black font-mono text-foreground">
-                    {selectedStudent.centerAttendanceCount ?? 0} حصة
-                  </strong>
-                </div>
-                <div className="rounded-2xl border border-border bg-muted/30 p-3">
-                  <span className="text-[10.5px] font-bold text-muted-foreground block">حضور المنصة اليومي</span>
-                  <strong className="text-lg font-black font-mono text-foreground">
-                    {selectedStudent.dailyCheckinsCount ?? 0} يوم
-                  </strong>
-                </div>
-              </div>
-
-              {/* Quiz History */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-black text-foreground flex items-center gap-1.5">
-                  <Award className="h-4 w-4 text-amber-500" />
-                  <span>سجل الامتحانات ({selectedStudent.quizDetails.length})</span>
-                </h4>
-                {selectedStudent.quizDetails.length === 0 ? (
-                  <p className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3">لم يحل أي امتحان بعد.</p>
-                ) : (
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto">
-                    {selectedStudent.quizDetails.map((q) => (
-                      <div
-                        key={q.id}
-                        className="rounded-xl border border-border bg-background px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-foreground truncate flex items-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black shrink-0 ${
-                              q.isHomework
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                : "bg-blue-500/15 text-blue-700 dark:text-blue-300"
-                            }`}>
-                              {q.isHomework ? "واجب" : "امتحان"}
-                            </span>
-                            <span className="truncate">{q.quizTitle || `اختبار #${q.quizId}`}</span>
-                          </div>
-                          <div className="text-[10px] text-muted-foreground">
-                            {formatDate(q.createdAt)} · المدة: {formatSeconds(q.timeSpentSeconds)}
-                          </div>
-                        </div>
-                        <span
-                          className={`font-mono font-black px-2 py-0.5 rounded-lg shrink-0 ${
-                            q.passed
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                          }`}
-                        >
-                          {q.score}%
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Watch History */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-black text-foreground flex items-center gap-1.5">
-                  <Video className="h-4 w-4 text-blue-600" />
-                  <span>سجل مشاهدة الدروس ({selectedStudent.watchDetails.length})</span>
-                </h4>
-                {selectedStudent.watchDetails.length === 0 ? (
-                  <p className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3">لم يشاهد أي فيديو بعد.</p>
-                ) : (
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto">
-                    {selectedStudent.watchDetails.map((w) => (
-                      <div
-                        key={w.videoId}
-                        className="rounded-xl border border-border bg-background px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-foreground truncate">{w.videoTitle}</div>
-                          <div className="text-[10px] text-muted-foreground">{formatDate(w.updatedAt)}</div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${w.completed ? "bg-emerald-600" : "bg-blue-600"}`}
-                              style={{ width: `${Math.min(100, w.progress)}%` }}
-                            />
-                          </div>
-                          <span className="font-mono font-black text-[11px]">{w.progress}%</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <StudentFullDossierModal
+          student={selectedStudent}
+          onClose={() => setSelectedStudent(null)}
+        />
       )}
     </div>
   );

@@ -473,6 +473,44 @@ router.get("/admin/students/analytics", requireAdmin, async (_req, res, next) =>
       const attendancePts = Math.min(10, (centerAttendanceCount + dailyCheckinsCount) * 2);
       const engagementScore = Math.min(100, recencyPts + quizPts + watchPts + attendancePts);
 
+      // Compute human-readable lastAction across latest quiz, video, daily check-in, or login
+      const actionCandidates: Array<{ ms: number; label: string }> = [];
+      if (watchDetails[0]?.updatedAt) {
+        const ms = new Date(watchDetails[0].updatedAt).getTime();
+        if (Number.isFinite(ms)) {
+          actionCandidates.push({
+            ms,
+            label: `فيديو: ${watchDetails[0].videoTitle} (${watchDetails[0].progress}%)`,
+          });
+        }
+      }
+      if (stAttempts.length > 0) {
+        const latestQuiz = [...stAttempts].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        )[0];
+        const ms = new Date(latestQuiz.createdAt).getTime();
+        if (Number.isFinite(ms)) {
+          const meta = quizMetaMap.get(latestQuiz.quizId);
+          actionCandidates.push({
+            ms,
+            label: `${meta?.scope === "homework" ? "واجب" : "اختبار"}: ${meta?.title || `#${latestQuiz.quizId}`} (${clampPct(latestQuiz.score)}%)`,
+          });
+        }
+      }
+      if (checkinInfo?.last_checkin_at) {
+        const ms = new Date(checkinInfo.last_checkin_at).getTime();
+        if (Number.isFinite(ms)) {
+          actionCandidates.push({ ms, label: "تسجيل حضور يومي على المنصة" });
+        }
+      }
+      actionCandidates.sort((a, b) => b.ms - a.ms);
+      const lastAction =
+        actionCandidates[0]?.label ||
+        (neverLoggedIn ? "لم يدخل المنصة بعد" : "تسجيل دخول وتصفح المنصة");
+
+      const rawLangTrack = String((st as any).languageTrack || (st as any).schoolType || "");
+      const languageTrack = /lang|لغات/i.test(rawLangTrack) ? "لغات" : "عربي";
+
       return {
         id: st.id,
         name: st.name,
@@ -483,12 +521,14 @@ router.get("/admin/students/analytics", requireAdmin, async (_req, res, next) =>
         avatarUrl: st.avatarUrl || null,
         status: st.status,
         grade: st.grade,
+        languageTrack,
         centerName: (st as any).centerName || null,
         appointmentSlot: (st as any).appointmentSlot || null,
         learningMode: st.learningMode,
         paymentStatus: st.paymentStatus,
         lastLoginAt: st.lastLoginAt,
         lastActiveAt: neverLoggedIn ? null : new Date(referenceMs).toISOString(),
+        lastAction,
         neverLoggedIn,
         createdAt: st.createdAt,
         daysInactive,
@@ -1426,6 +1466,333 @@ router.get("/admin/students/:id/whatsapp-message", requireAdmin, async (req, res
     const normalisedPhone = rawPhone.startsWith("0") ? `2${rawPhone}` : rawPhone.startsWith("20") ? rawPhone : `20${rawPhone}`;
     const whatsappUrl = `https://wa.me/${normalisedPhone}?text=${encodeURIComponent(message)}`;
     res.json({ whatsappUrl, message });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/students/:id/full-dossier — Complete 360° student profile, timeline, quizzes, essays, videos, mistakes & logins
+router.get("/admin/students/:id/full-dossier", requireAdmin, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف الطالب غير صالح" });
+      return;
+    }
+
+    const [student] = await db
+      .select()
+      .from(studentsTable)
+      .where(eq(studentsTable.id, id))
+      .limit(1);
+
+    if (!student) {
+      res.status(404).json({ error: "الطالب غير موجود" });
+      return;
+    }
+
+    const [
+      quizzesRaw,
+      videosRaw,
+      essaysRaw,
+      dailyRaw,
+      solvedRaw,
+      mistakesRaw,
+      loginsRaw,
+      attendanceRaw,
+    ] = await Promise.all([
+      db.execute(sql`
+        SELECT qa.id, qa.quiz_id, COALESCE(q.title, 'اختبار #' || qa.quiz_id) AS quiz_title,
+               qa.score, qa.passed, qa.correct_count, qa.time_spent_seconds, qa.created_at
+        FROM quiz_attempts qa
+        LEFT JOIN quizzes q ON q.id = qa.quiz_id
+        WHERE qa.student_id = ${id}
+        ORDER BY qa.created_at DESC
+        LIMIT 80
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT vp.video_id, COALESCE(v.title, 'فيديو #' || vp.video_id) AS video_title,
+               COALESCE(vp.progress, 0) AS progress,
+               COALESCE(vp.current_time_seconds, 0) AS current_time_seconds,
+               COALESCE(vp.duration_seconds, 0) AS duration_seconds,
+               COALESCE(vp.view_count, 1) AS view_count,
+               COALESCE(vp.completed, false) AS completed,
+               vp.updated_at
+        FROM video_progress vp
+        LEFT JOIN videos v ON v.id = vp.video_id
+        WHERE vp.student_id = ${id}
+        ORDER BY vp.updated_at DESC
+        LIMIT 80
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT ee.id, ee.exam_id, COALESCE(ex.title, 'امتحان مقالي #' || ee.exam_id) AS exam_title,
+               ee.status, ee.admin_score, ee.admin_feedback,
+               COALESCE(ee.submitted_at, ee.created_at) AS submitted_at
+        FROM essay_exam_submissions ee
+        LEFT JOIN essay_exams ex ON ex.id = ee.exam_id
+        WHERE ee.student_id = ${id}
+        ORDER BY COALESCE(ee.submitted_at, ee.created_at) DESC
+        LIMIT 40
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT id, challenge_date, score, total_questions, completed,
+               COALESCE(completed_at, created_at) AS activity_at
+        FROM student_daily_challenges
+        WHERE student_id = ${id}
+        ORDER BY COALESCE(completed_at, created_at) DESC
+        LIMIT 30
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT id, lesson, unit, question_type, is_correct, solved_at
+        FROM student_lesson_solved_questions
+        WHERE student_id = ${id}
+        ORDER BY solved_at DESC
+        LIMIT 60
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT id, source_type, unit, lesson, question_prompt, wrong_count, is_resolved, updated_at
+        FROM student_mistakes
+        WHERE student_id = ${id}
+        ORDER BY updated_at DESC
+        LIMIT 30
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT id, status, ip_address, device_id, user_agent, created_at
+        FROM student_login_logs
+        WHERE student_id = ${id}
+        ORDER BY created_at DESC
+        LIMIT 25
+      `).catch(() => ({ rows: [] as any[] })),
+      db.execute(sql`
+        SELECT id, attendance_date, center_name, status, notes, created_at
+        FROM student_attendance
+        WHERE student_id = ${id}
+        ORDER BY attendance_date DESC, created_at DESC
+        LIMIT 30
+      `).catch(() => ({ rows: [] as any[] })),
+    ]);
+
+    const quizzes = (quizzesRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      quizId: Number(r.quiz_id),
+      quizTitle: String(r.quiz_title || ""),
+      score: Math.max(0, Math.min(100, Number(r.score) || 0)),
+      passed: Boolean(r.passed),
+      correctCount: r.correct_count != null ? Number(r.correct_count) : null,
+      timeSpentSeconds: Number(r.time_spent_seconds) || 0,
+      createdAt: r.created_at,
+    }));
+
+    const videos = (videosRaw.rows as any[]).map((r) => ({
+      videoId: Number(r.video_id),
+      videoTitle: String(r.video_title || ""),
+      progress: Math.max(0, Math.min(100, Number(r.progress) || 0)),
+      watchMinutes: Math.round(((Number(r.current_time_seconds) || 0) / 60) * 10) / 10,
+      viewCount: Number(r.view_count) || 1,
+      completed: Boolean(r.completed),
+      updatedAt: r.updated_at,
+    }));
+
+    const essays = (essaysRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      examId: Number(r.exam_id),
+      examTitle: String(r.exam_title || ""),
+      status: String(r.status || "submitted"),
+      adminScore: r.admin_score != null ? Number(r.admin_score) : null,
+      adminFeedback: r.admin_feedback ? String(r.admin_feedback) : null,
+      submittedAt: r.submitted_at,
+    }));
+
+    const dailyChallenges = (dailyRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      challengeDate: r.challenge_date,
+      score: Number(r.score) || 0,
+      totalQuestions: Number(r.total_questions) || 0,
+      completed: Boolean(r.completed),
+      activityAt: r.activity_at,
+    }));
+
+    const solvedRows = solvedRaw.rows as any[];
+    const kholasaSolvedTotal = solvedRows.length;
+    const kholasaCorrectTotal = solvedRows.filter((r) => Boolean(r.is_correct)).length;
+
+    const mistakes = (mistakesRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      lesson: String(r.lesson || r.unit || "عام"),
+      prompt: String(r.question_prompt || ""),
+      wrongCount: Number(r.wrong_count) || 1,
+      isResolved: Boolean(r.is_resolved),
+      updatedAt: r.updated_at,
+    }));
+
+    const loginLogs = (loginsRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      status: String(r.status || "success"),
+      ipAddress: r.ip_address ? String(r.ip_address) : null,
+      deviceId: r.device_id ? String(r.device_id) : null,
+      createdAt: r.created_at,
+    }));
+
+    const attendance = (attendanceRaw.rows as any[]).map((r) => ({
+      id: Number(r.id),
+      date: r.attendance_date || r.created_at,
+      centerName: r.center_name ? String(r.center_name) : null,
+      status: String(r.status || "present"),
+      notes: r.notes ? String(r.notes) : null,
+    }));
+
+    // Build unified chronological timeline (newest first, max 60 events)
+    type TimelineItem = {
+      type: "quiz" | "video" | "essay" | "daily" | "kholasa" | "login" | "attendance";
+      title: string;
+      detail: string;
+      at: string;
+      badge?: string;
+      tone?: "emerald" | "blue" | "amber" | "rose" | "slate";
+    };
+
+    const timeline: TimelineItem[] = [];
+    for (const q of quizzes.slice(0, 20)) {
+      if (!q.createdAt) continue;
+      timeline.push({
+        type: "quiz",
+        title: `حل اختبار: ${q.quizTitle}`,
+        detail: `الدرجة ${q.score}% · ${q.passed ? "ناجح" : "راسب"}`,
+        at: new Date(q.createdAt).toISOString(),
+        badge: `${q.score}%`,
+        tone: q.passed ? "emerald" : "rose",
+      });
+    }
+    for (const v of videos.slice(0, 20)) {
+      if (!v.updatedAt) continue;
+      timeline.push({
+        type: "video",
+        title: `شاهد فيديو: ${v.videoTitle}`,
+        detail: `وصل إلى ${v.progress}% (${v.watchMinutes} دقيقة)${v.completed ? " · مكتمل" : ""}`,
+        at: new Date(v.updatedAt).toISOString(),
+        badge: `${v.progress}%`,
+        tone: v.completed ? "emerald" : "blue",
+      });
+    }
+    for (const e of essays.slice(0, 15)) {
+      if (!e.submittedAt) continue;
+      timeline.push({
+        type: "essay",
+        title: `سلّم امتحان مقالي: ${e.examTitle}`,
+        detail: e.adminScore != null ? `الدرجة: ${e.adminScore}` : `الحالة: ${e.status}`,
+        at: new Date(e.submittedAt).toISOString(),
+        badge: e.adminScore != null ? String(e.adminScore) : "مقالي",
+        tone: "amber",
+      });
+    }
+    for (const d of dailyChallenges.slice(0, 10)) {
+      if (!d.activityAt) continue;
+      timeline.push({
+        type: "daily",
+        title: "التحدي اليومي",
+        detail: `النتيجة: ${d.score}/${d.totalQuestions}`,
+        at: new Date(d.activityAt).toISOString(),
+        badge: `${d.score}/${d.totalQuestions}`,
+        tone: "blue",
+      });
+    }
+    for (const s of solvedRows.slice(0, 12)) {
+      if (!s.solved_at) continue;
+      timeline.push({
+        type: "kholasa",
+        title: `حل سؤال خلاصة: ${s.lesson || "درس"}`,
+        detail: s.is_correct ? "إجابة صحيحة" : "إجابة خاطئة",
+        at: new Date(s.solved_at).toISOString(),
+        badge: s.is_correct ? "صح" : "خطأ",
+        tone: s.is_correct ? "emerald" : "rose",
+      });
+    }
+    for (const l of loginLogs.slice(0, 12)) {
+      if (!l.createdAt) continue;
+      timeline.push({
+        type: "login",
+        title: "تسجيل دخول للمنصة",
+        detail: l.ipAddress ? `IP: ${l.ipAddress}` : "جلسة نشطة",
+        at: new Date(l.createdAt).toISOString(),
+        badge: "دخول",
+        tone: "slate",
+      });
+    }
+    for (const a of attendance.slice(0, 10)) {
+      if (!a.date) continue;
+      timeline.push({
+        type: "attendance",
+        title: `حضور سنتر${a.centerName ? `: ${a.centerName}` : ""}`,
+        detail: a.notes || a.status,
+        at: new Date(a.date).toISOString(),
+        badge: "حضور",
+        tone: "emerald",
+      });
+    }
+
+    timeline.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+
+    const avgScore =
+      quizzes.length > 0
+        ? Math.round((quizzes.reduce((sum, q) => sum + q.score, 0) / quizzes.length) * 10) / 10
+        : null;
+
+    const boundDevices = Array.isArray((student as any).boundDevices)
+      ? (student as any).boundDevices.length
+      : (student as any).deviceId
+        ? 1
+        : 0;
+
+    res.json({
+      profile: {
+        id: student.id,
+        name: student.name,
+        phone: student.phone,
+        parentPhone: student.parentPhone || null,
+        email: student.email || null,
+        accessCode: student.accessCode || null,
+        avatarUrl: student.avatarUrl || null,
+        status: student.status,
+        paymentStatus: student.paymentStatus,
+        grade: (student as any).educationGrade || student.grade || null,
+        languageTrack: /lang|لغات/i.test(String((student as any).languageTrack || "")) ? "لغات" : "عربي",
+        learningMode: student.learningMode,
+        centerName: (student as any).centerName || null,
+        appointmentSlot: (student as any).appointmentSlot || null,
+        subscriptionStartDate: (student as any).subscriptionStartDate || null,
+        subscriptionEndDate: (student as any).subscriptionEndDate || null,
+        subscriptionStatus: (student as any).subscriptionStatus || null,
+        notes: student.notes || null,
+        boundDevices,
+        maxDevices: Number((student as any).maxDevices) || 1,
+        createdAt: student.createdAt,
+        lastLoginAt: student.lastLoginAt || loginLogs[0]?.createdAt || null,
+        lastActiveAt: timeline[0]?.at || student.lastActiveAt || student.lastLoginAt || null,
+        lastAction: timeline[0] ? `${timeline[0].title} (${timeline[0].detail})` : "لم يدخل المنصة بعد",
+      },
+      summary: {
+        avgScore,
+        quizzesCount: quizzes.length,
+        videosStarted: videos.length,
+        videosCompleted: videos.filter((v) => v.completed).length,
+        watchMinutes: Math.round(videos.reduce((s, v) => s + v.watchMinutes, 0) * 10) / 10,
+        essaysCount: essays.length,
+        dailyChallengesCount: dailyChallenges.length,
+        kholasaSolvedTotal,
+        kholasaCorrectTotal,
+        mistakesCount: mistakes.length,
+        loginsCount: loginLogs.length,
+        attendanceCount: attendance.length,
+      },
+      timeline: timeline.slice(0, 60),
+      quizzes,
+      videos,
+      essays,
+      dailyChallenges,
+      mistakes,
+      loginLogs,
+      attendance,
+    });
   } catch (error) {
     next(error);
   }
