@@ -55,10 +55,6 @@ import {
   normalizeAssessmentPrompt,
   normalizeSearchText,
 } from "../../lib/official-assessments";
-import {
-  ensureProgressCountersSchema,
-  recordLessonSolvedQuestion,
-} from "./progress-counters";
 
 const router: IRouter = Router();
 
@@ -90,7 +86,6 @@ function sanitizeQuestionForStudent(q: QuizQuestion | undefined | null) {
 }
 
 // ── 1. Ultra-Fast Protected Mindmap / Kholasa Media Endpoint ──────────────────
-// 1A) Short-TTL auth cache (60s) so parallel mindmap image fetches hit Postgres 0 extra times
 const MEDIA_AUTH_TTL_MS = 60_000;
 const mediaAuthCache = new Map<string, number>();
 
@@ -108,7 +103,6 @@ function getMediaAuthCacheKey(req: any): string | null {
   return null;
 }
 
-// 1B) In-memory LRU Buffer cache (64 MB) — holds all optimized WebP mindmaps in RAM (<1ms TTFB)
 interface CachedMediaEntry {
   buf: Buffer;
   mime: string;
@@ -170,9 +164,7 @@ function generateWebpCopyAsync(sourcePath: string): void {
       webpPath,
     ],
     { timeout: 25_000 },
-    () => {
-      // Best-effort background optimization; original file remains available
-    },
+    () => {},
   );
 }
 
@@ -224,7 +216,6 @@ router.get("/learning/kholasa/media/:filename", async (req, res, next) => {
       return;
     }
 
-    // Transparent WebP negotiation: serve crisp ~180KB WebP instead of 2MB+ PNG when browser supports it
     const acceptHeader = String(req.headers["accept"] || "");
     const wantsWebp = acceptHeader.includes("image/webp") && !safeName.toLowerCase().endsWith(".webp");
     if (wantsWebp) {
@@ -237,7 +228,6 @@ router.get("/learning/kholasa/media/:filename", async (req, res, next) => {
       }
     }
 
-    // Serve directly from RAM LRU cache if present
     let entry = mediaFileCache.get(targetPath);
     if (!entry) {
       if (!fs.existsSync(targetPath)) {
@@ -254,7 +244,6 @@ router.get("/learning/kholasa/media/:filename", async (req, res, next) => {
       };
       setMediaCache(targetPath, entry);
     } else {
-      // Refresh LRU order
       mediaFileCache.delete(targetPath);
       mediaFileCache.set(targetPath, entry);
     }
@@ -465,47 +454,12 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
       else counts.mcq += Number(r.cnt) || 0;
     }
 
-    await ensureProgressCountersSchema();
-    const solvedRaw = await db.execute(sql`
-      SELECT question_type, question_id, selected_option, correct_option, is_correct, solved_at
-      FROM student_lesson_solved_questions
-      WHERE student_id = ${student.id} AND material_id = ${materialId}
-    `);
-    const solvedList = (solvedRaw.rows || []) as Array<{
-      question_type: string;
-      question_id: number;
-      selected_option: number | null;
-      correct_option: number | null;
-      is_correct: boolean;
-      solved_at: string | Date;
-    }>;
-    const activeTypeKey = qTypeParam === "essay" ? "essay" : qTypeParam === "true_false" ? "true_false" : "mcq";
-    const solvedForType = new Map<
-      number,
-      { selectedOption: number | null; correctOption: number | null; isCorrect: boolean; solvedAt: string }
-    >();
-    for (const s of solvedList) {
-      if (s.question_type === activeTypeKey) {
-        solvedForType.set(Number(s.question_id), {
-          selectedOption: s.selected_option,
-          correctOption: s.correct_option,
-          isCorrect: Boolean(s.is_correct),
-          solvedAt: new Date(s.solved_at).toISOString(),
-        });
-      }
-    }
-
     if (qTypeParam === "essay") {
       const conds = [essayBaseCond];
       if (diffParam === "easy" || diffParam === "medium" || diffParam === "hard") {
         conds.push(eq(essayQuestionBankTable.difficulty, diffParam));
       }
-      const [allEssayIdsRows, items, totalRow] = await Promise.all([
-        db
-          .select({ id: essayQuestionBankTable.id })
-          .from(essayQuestionBankTable)
-          .where(and(...conds))
-          .orderBy(essayQuestionBankTable.id),
+      const [items, totalRow] = await Promise.all([
         db
           .select({
             id: essayQuestionBankTable.id,
@@ -527,29 +481,12 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
           .where(and(...conds)),
       ]);
       const total = Number(totalRow[0]?.cnt) || 0;
-      const orderedIds = allEssayIdsRows.map((x) => x.id);
-      const firstUnsolvedIdx = orderedIds.findIndex((id) => !solvedForType.has(id));
-      const solvedCountInFilter = orderedIds.filter((id) => solvedForType.has(id)).length;
-      const solvedMap: Record<number, { selectedOption: number | null; correctOption: number | null; isCorrect: boolean; solvedAt: string }> = {};
-      for (const it of items) {
-        const hit = solvedForType.get(it.id);
-        if (hit) solvedMap[it.id] = hit;
-      }
       res.json({
         type: "essay",
         counts,
         total,
         page,
         totalPages: Math.max(1, Math.ceil(total / limit)),
-        progress: {
-          solvedCount: solvedCountInFilter,
-          correctCount: solvedCountInFilter,
-          totalCount: total,
-          nextUnsolvedIndex: firstUnsolvedIdx >= 0 ? firstUnsolvedIdx + 1 : null,
-          nextUnsolvedPage: firstUnsolvedIdx >= 0 ? Math.floor(firstUnsolvedIdx / limit) + 1 : null,
-          nextUnsolvedQuestionId: firstUnsolvedIdx >= 0 ? orderedIds[firstUnsolvedIdx] : null,
-        },
-        solvedMap,
         items,
       });
       return;
@@ -565,12 +502,7 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
       qbConds.push(eq(questionBankTable.difficulty, diffParam));
     }
 
-    const [allQbIdsRows, rows, totalRow] = await Promise.all([
-      db
-        .select({ id: questionBankTable.id })
-        .from(questionBankTable)
-        .where(and(...qbConds))
-        .orderBy(questionBankTable.id),
+    const [rows, totalRow] = await Promise.all([
       db
         .select({
           id: questionBankTable.id,
@@ -591,53 +523,12 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
     ]);
 
     const total = Number(totalRow[0]?.cnt) || 0;
-    const orderedIds = allQbIdsRows.map((x) => x.id);
-    const firstUnsolvedIdx = orderedIds.findIndex((id) => !solvedForType.has(id));
-    let solvedCountInFilter = 0;
-    let correctCountInFilter = 0;
-    for (const id of orderedIds) {
-      const hit = solvedForType.get(id);
-      if (hit) {
-        solvedCountInFilter++;
-        if (hit.isCorrect) correctCountInFilter++;
-      }
-    }
-    const solvedMap: Record<
-      number,
-      {
-        selectedOption: number | null;
-        correctOption: number | null;
-        isCorrect: boolean;
-        explanation: string | null;
-        translation: string | null;
-        solvedAt: string;
-      }
-    > = {};
-    for (const r of rows) {
-      const hit = solvedForType.get(r.id);
-      if (hit) {
-        solvedMap[r.id] = {
-          ...hit,
-          explanation: r.question?.explanation || null,
-          translation: r.translation || r.question?.translation || null,
-        };
-      }
-    }
     res.json({
       type: qTypeParam === "true_false" ? "true_false" : "mcq",
       counts,
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
-      progress: {
-        solvedCount: solvedCountInFilter,
-        correctCount: correctCountInFilter,
-        totalCount: total,
-        nextUnsolvedIndex: firstUnsolvedIdx >= 0 ? firstUnsolvedIdx + 1 : null,
-        nextUnsolvedPage: firstUnsolvedIdx >= 0 ? Math.floor(firstUnsolvedIdx / limit) + 1 : null,
-        nextUnsolvedQuestionId: firstUnsolvedIdx >= 0 ? orderedIds[firstUnsolvedIdx] : null,
-      },
-      solvedMap,
       items: rows.map((r) => ({
         id: r.id,
         difficulty: r.difficulty,
@@ -1324,39 +1215,25 @@ router.post("/learning/kholasa/materials/:id/check-answer", requireStudent, asyn
     const q = row.question;
     const { isCorrect, resolvedCorrectOption, normalizedOption } = gradeQuestionOption(q, selectedOption);
 
-    await Promise.all([
-      recordSubmissionMistakes({
-        studentId: student.id,
-        stage: row.stage,
-        unit: row.unit,
-        lesson: row.lesson,
-        sourceType: "quiz",
-        sourceId: material.id,
-        items: [
-          {
-            question: q,
-            questionBankId: row.id,
-            selectedOption: normalizedOption,
-            isCorrect,
-            unit: row.unit,
-            lesson: row.lesson,
-            concept: row.concept,
-          },
-        ],
-      }),
-      recordLessonSolvedQuestion({
-        studentId: student.id,
-        materialId: material.id,
-        questionType: q.questionType === "true_false" ? "true_false" : "mcq",
-        questionId: row.id,
-        selectedOption: normalizedOption,
-        correctOption: resolvedCorrectOption,
-        isCorrect,
-        promptSnapshot: q.prompt || "",
-        unit: material.unit,
-        lesson: material.lesson,
-      }),
-    ]);
+    await recordSubmissionMistakes({
+      studentId: student.id,
+      stage: row.stage,
+      unit: row.unit,
+      lesson: row.lesson,
+      sourceType: "quiz",
+      sourceId: material.id,
+      items: [
+        {
+          question: q,
+          questionBankId: row.id,
+          selectedOption: normalizedOption,
+          isCorrect,
+          unit: row.unit,
+          lesson: row.lesson,
+          concept: row.concept,
+        },
+      ],
+    });
 
     res.json({
       isCorrect,
