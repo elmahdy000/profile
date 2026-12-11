@@ -173,6 +173,8 @@ export interface StudentProgressCountersPayload {
   exams: {
     completedCount: number;
     availableCount: number;
+    pendingCount: number;
+    latestPendingTitle: string | null;
     avgScore: number | null;
     bestScore: number | null;
     bestExamTitle: string | null;
@@ -327,7 +329,9 @@ export async function computeStudentProgressCounters(
 
   // Split attempts since startAt into homework vs exams
   const hwAttempts: Array<{ quizId: number; pct: number; at: Date }> = [];
-  const examAttempts: Array<{ title: string; lesson: string | null; pct: number; at: Date }> = [];
+  const examAttempts: Array<{ quizId?: number; title: string; lesson: string | null; pct: number; at: Date }> = [];
+  const attemptedExamQuizIds = new Set<number>();
+  const attemptedEssayExamIds = new Set<number>();
 
   for (const att of quizAttempts) {
     const q = quizById.get(att.quizId);
@@ -335,7 +339,9 @@ export async function computeStudentProgressCounters(
     if (q && isHomeworkQuiz(q)) {
       hwAttempts.push({ quizId: att.quizId, pct, at: new Date(att.createdAt) });
     } else {
+      attemptedExamQuizIds.add(att.quizId);
       examAttempts.push({
+        quizId: att.quizId,
         title: q?.title || `اختبار #${att.quizId}`,
         lesson: q?.lesson || q?.unit || null,
         pct,
@@ -345,6 +351,7 @@ export async function computeStudentProgressCounters(
   }
 
   for (const sub of essaySubs) {
+    attemptedEssayExamIds.add(sub.examId);
     const ex = essayExamById.get(sub.examId);
     const subDate = sub.submittedAt ? new Date(sub.submittedAt) : new Date(sub.createdAt);
     examAttempts.push({
@@ -381,6 +388,9 @@ export async function computeStudentProgressCounters(
   }
   if (student.lastLoginAt && new Date(student.lastLoginAt).getTime() >= startAt.getTime()) {
     loginDaySet.add(getCairoDayKey(new Date(student.lastLoginAt)));
+  }
+  if (student.lastActiveAt && new Date(student.lastActiveAt).getTime() >= startAt.getTime()) {
+    loginDaySet.add(getCairoDayKey(new Date(student.lastActiveAt)));
   }
   for (const a of quizAttempts) {
     const dk = getCairoDayKey(new Date(a.createdAt));
@@ -435,17 +445,31 @@ export async function computeStudentProgressCounters(
     }
   }
 
+  const candidateLastDates = [
+    loginLogs[0]?.createdAt ? new Date(loginLogs[0].createdAt) : null,
+    student.lastActiveAt ? new Date(student.lastActiveAt) : null,
+    student.lastLoginAt ? new Date(student.lastLoginAt) : null,
+  ].filter((d): d is Date => d !== null && !Number.isNaN(d.getTime()));
   const lastLoginDate =
-    loginLogs[0]?.createdAt
-      ? new Date(loginLogs[0].createdAt)
-      : student.lastLoginAt
-        ? new Date(student.lastLoginAt)
-        : null;
+    candidateLastDates.length > 0
+      ? candidateLastDates.sort((a, b) => b.getTime() - a.getTime())[0]
+      : null;
   const daysSinceLastLogin = lastLoginDate
     ? Math.max(0, Math.floor((now.getTime() - lastLoginDate.getTime()) / 86400000))
     : null;
 
-  // 3) Exams metrics (since startAt)
+  // 3) Exams metrics (since startAt) + Detect newly published untaken open exams for glowing beacon
+  const pendingOpenExams = examQuizzesPublishedSinceStart.filter((q) => {
+    const stillOpen = !q.availableUntil || new Date(q.availableUntil).getTime() >= now.getTime();
+    return stillOpen && !attemptedExamQuizIds.has(q.id);
+  });
+  const pendingOpenEssayExams = accessibleEssayExamsSinceStart.filter(
+    (e) => !attemptedEssayExamIds.has(e.id),
+  );
+  const examsPendingCount = pendingOpenExams.length + pendingOpenEssayExams.length;
+  const latestPendingTitle =
+    pendingOpenExams[0]?.title || pendingOpenEssayExams[0]?.title || null;
+
   const examsCompletedCount = examAttempts.length;
   const examsAvailableCount = Math.max(
     examQuizzesPublishedSinceStart.length + accessibleEssayExamsSinceStart.length,
@@ -583,6 +607,8 @@ export async function computeStudentProgressCounters(
     exams: {
       completedCount: examsCompletedCount,
       availableCount: examsAvailableCount,
+      pendingCount: examsPendingCount,
+      latestPendingTitle,
       avgScore: examsAvgScore,
       bestScore,
       bestExamTitle,
@@ -598,11 +624,48 @@ export async function computeStudentProgressCounters(
   };
 }
 
-// ── 1. Student: Get Own Progress Counters ─────────────────────────────────────
+// ── 1. Student: Get Own Progress Counters (also records today's active presence) ──
 router.get("/learning/student/progress-counters", requireStudent, async (_req, res, next) => {
   try {
     const student = assertActivePaidStudent(res);
     if (!student) return;
+
+    // Record today's presence if student is already logged in via persistent cookie
+    const now = new Date();
+    const todayKey = getCairoDayKey(now);
+    const lastActiveKey = student.lastActiveAt ? getCairoDayKey(new Date(student.lastActiveAt)) : "";
+    if (lastActiveKey !== todayKey) {
+      await db
+        .update(studentsTable)
+        .set({ lastActiveAt: now })
+        .where(eq(studentsTable.id, student.id))
+        .catch(() => {});
+      // Also ensure 1 login log entry exists for today so Admin Radar & streaks see it immediately
+      const todayStartUtc = new Date(Date.now() - 24 * 3600 * 1000);
+      const recentLogs = await db
+        .select({ createdAt: studentLoginLogsTable.createdAt })
+        .from(studentLoginLogsTable)
+        .where(
+          and(
+            eq(studentLoginLogsTable.studentId, student.id),
+            eq(studentLoginLogsTable.status, "success"),
+            gte(studentLoginLogsTable.createdAt, todayStartUtc),
+          ),
+        );
+      const hasTodayLog = recentLogs.some((l) => getCairoDayKey(new Date(l.createdAt)) === todayKey);
+      if (!hasTodayLog) {
+        await db
+          .insert(studentLoginLogsTable)
+          .values({
+            studentId: student.id,
+            status: "success",
+            createdAt: now,
+          })
+          .catch(() => {});
+      }
+      student.lastActiveAt = now;
+    }
+
     const data = await computeStudentProgressCounters(student);
     res.json(data);
   } catch (error) {

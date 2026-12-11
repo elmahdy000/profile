@@ -43,6 +43,8 @@ export interface StudentProgressCountersData {
   exams: {
     completedCount: number;
     availableCount: number;
+    pendingCount?: number;
+    latestPendingTitle?: string | null;
     avgScore: number | null;
     bestScore: number | null;
     bestExamTitle: string | null;
@@ -256,13 +258,13 @@ export function StudentProgressCountersCard({
         <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-700 ${style.bar}`}
-            style={{ width: `${data.isDayOne ? Math.max(12, data.overallScore) : data.overallScore}%` }}
+            style={{ width: `${data.isDayOne ? Math.max(8, data.activity.consistencyPct > 0 ? 15 : 0) : data.overallScore}%` }}
           />
         </div>
         <div className="flex items-center justify-between text-[10.5px] font-semibold text-muted-foreground mt-1.5">
-          <span>الاختبارات {data.weights.exams}%</span>
-          <span>الواجبات {data.weights.homework}%</span>
-          <span>الانتظام {data.weights.activity}%</span>
+          <span>بداية الدورة</span>
+          <span>تقدّم مستمر</span>
+          <span>جاهز للامتحان</span>
         </div>
       </div>
 
@@ -276,7 +278,7 @@ export function StudentProgressCountersCard({
                 <BookCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 عداد حل الواجب
               </div>
-              <p className="text-[11px] text-muted-foreground mt-0.5">وزن 35% من المؤشر</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">إنجاز الواجبات المتاحة</p>
             </div>
             <span className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md bg-muted text-foreground border border-border">
               {data.homework.avgScore !== null ? `متوسط ${data.homework.avgScore}%` : "بدون تقييم بعد"}
@@ -325,7 +327,7 @@ export function StudentProgressCountersCard({
                 <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 عداد الدخول والانتظام
               </div>
-              <p className="text-[11px] text-muted-foreground mt-0.5">وزن 20% • أيام فعلية</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">أيام الحضور الفعلية</p>
             </div>
             <span className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               {data.activity.currentStreak} يوم متتالي
@@ -370,15 +372,37 @@ export function StudentProgressCountersCard({
           </div>
         </div>
 
-        {/* 3. Exams Counter (Since Start Date) */}
-        <div className="rounded-xl border border-border bg-background p-4 flex flex-col justify-between gap-3">
+        {/* 3. Exams Counter (Since Start Date) with Glowing Beacon when New Exam is Available */}
+        <div
+          className={`relative rounded-xl border p-4 flex flex-col justify-between gap-3 transition ${
+            (data.exams.pendingCount ?? 0) > 0
+              ? "border-amber-500/60 bg-amber-500/[0.04] ring-1 ring-amber-500/25 shadow-sm"
+              : "border-border bg-background"
+          }`}
+        >
+          {(data.exams.pendingCount ?? 0) > 0 && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
+                </span>
+                <span className="truncate">
+                  {data.exams.pendingCount === 1
+                    ? "امتحان جديد متاح للحل الآن"
+                    : `${data.exams.pendingCount} امتحانات جديدة متاحة الآن`}
+                </span>
+              </span>
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-foreground">
                 <Target className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                 عداد الاختبارات (منذ البداية)
               </div>
-              <p className="text-[11px] text-muted-foreground mt-0.5">وزن 45% من المؤشر</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">الاختبارات المنجزة في الدورة</p>
             </div>
             {data.exams.trendDelta !== null ? (
               <span
@@ -417,19 +441,25 @@ export function StudentProgressCountersCard({
 
           <div className="pt-2.5 border-t border-border space-y-2">
             <div className="text-[11px] text-muted-foreground truncate">
-              {data.exams.weakestLesson
-                ? `نقطة تركيز: ${data.exams.weakestLesson}`
-                : data.exams.bestExamTitle
-                  ? `أفضل أداء: ${data.exams.bestExamTitle}`
-                  : "أدِّ أول اختبار لقياس تطور مستواك"}
+              {data.exams.latestPendingTitle
+                ? `المتاح الآن: ${data.exams.latestPendingTitle}`
+                : data.exams.weakestLesson
+                  ? `نقطة تركيز: ${data.exams.weakestLesson}`
+                  : data.exams.bestExamTitle
+                    ? `أفضل أداء: ${data.exams.bestExamTitle}`
+                    : "أدِّ أول اختبار لقياس تطور مستواك"}
             </div>
             {onOpenQuizzes && (
               <button
                 type="button"
                 onClick={onOpenQuizzes}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold border border-border bg-card hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer"
+                className={`w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                  (data.exams.pendingCount ?? 0) > 0
+                    ? "border-amber-500 bg-amber-500 text-slate-950 hover:bg-amber-400 font-extrabold"
+                    : "border-border bg-card hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400"
+                }`}
               >
-                <span>دخول الاختبارات</span>
+                <span>{(data.exams.pendingCount ?? 0) > 0 ? "ابدأ الامتحان المتاح الآن" : "دخول الاختبارات"}</span>
                 <ArrowUpLeft className="h-3.5 w-3.5" />
               </button>
             )}
