@@ -2483,6 +2483,8 @@ async function generateQuizFromBank(params: GenerateQuizParams) {
 
       if (r.kind === "essay") {
         finalQuestions.push({
+          bankId: r.id,
+          sourceTable: "essay_question_bank",
           prompt: q.prompt,
           options: [],
           correctIndex: -1,
@@ -2493,7 +2495,7 @@ async function generateQuizFromBank(params: GenerateQuizParams) {
           difficulty: r.difficulty || undefined,
           points: r.points || 5,
           questionType: "essay",
-        });
+        } as any);
         continue;
       }
 
@@ -2507,6 +2509,8 @@ async function generateQuizFromBank(params: GenerateQuizParams) {
       }
 
       finalQuestions.push({
+        bankId: r.id,
+        sourceTable: "question_bank",
         prompt: q.prompt,
         options: q.options,
         correctIndex: q.correctIndex,
@@ -2518,7 +2522,7 @@ async function generateQuizFromBank(params: GenerateQuizParams) {
         difficulty: r.difficulty || undefined,
         points: r.points || 1,
         questionType: r.kind,
-      });
+      } as any);
     }
   }
 
@@ -2699,6 +2703,59 @@ router.post("/admin/learning/test-bank/preview-exam", requireAdmin, async (req, 
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message || "تعذر استخراج ومعاينة الأسئلة من بنك الأسئلة" });
+  }
+});
+
+// POST /api/admin/learning/test-bank/replace-question - Swap a single question with an unused one from the same exam lessons
+router.post("/admin/learning/test-bank/replace-question", requireAdmin, async (req, res) => {
+  try {
+    const excludeBankIds = new Set<number>(
+      Array.isArray(req.body?.excludeBankIds)
+        ? req.body.excludeBankIds.map((v: any) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [],
+    );
+    const excludePrompts = new Set<string>(
+      Array.isArray(req.body?.excludePrompts)
+        ? req.body.excludePrompts.map((p: any) => normalizeQuestionPrompt(String(p || ""))).filter(Boolean)
+        : [],
+    );
+    const preferredLesson = typeof req.body?.preferredLesson === "string" ? req.body.preferredLesson.trim() : "";
+
+    const pool = await generateQuizFromBank({
+      ...req.body,
+      count: 600,
+      shuffleQuestions: true,
+      previewOnly: true,
+    });
+
+    const unused = (pool.finalQuestions as any[]).filter((q) => {
+      const bId = Number(q.bankId);
+      if (Number.isInteger(bId) && bId > 0 && excludeBankIds.has(bId)) return false;
+      const np = normalizeQuestionPrompt(String(q.prompt || ""));
+      if (np && excludePrompts.has(np)) return false;
+      return true;
+    });
+
+    if (unused.length === 0) {
+      res.status(404).json({
+        error: "لا توجد أسئلة بديلة غير مكررة متاحة في بنك الأسئلة لنفس الدروس المختارة.",
+      });
+      return;
+    }
+
+    // Prefer a question from the exact same lesson first, then any other lesson in the exam scope
+    const sameLessonUnused = preferredLesson
+      ? unused.filter((q) => String(q.lesson || "").trim() === preferredLesson)
+      : [];
+    const pickPool = sameLessonUnused.length > 0 ? sameLessonUnused : unused;
+    const replacement = pickPool[Math.floor(Math.random() * pickPool.length)];
+
+    res.json({
+      question: replacement,
+      remainingCount: unused.length - 1,
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || "تعذر استبدال السؤال من بنك الأسئلة" });
   }
 });
 

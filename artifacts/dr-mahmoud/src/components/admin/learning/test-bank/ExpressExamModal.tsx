@@ -207,6 +207,10 @@ export function ExpressExamModal({
   // Action states
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [previewQuestions, setPreviewQuestions] = useState<any[]>([]);
+  const [swappingIdx, setSwappingIdx] = useState<number | null>(null);
+  const [deletingBankIdx, setDeletingBankIdx] = useState<number | null>(null);
+  const [skippedBankIds, setSkippedBankIds] = useState<number[]>([]);
+  const [skippedPrompts, setSkippedPrompts] = useState<string[]>([]);
   const [createdQuiz, setCreatedQuiz] = useState<any | null>(null);
   const [notifyingStudents, setNotifyingStudents] = useState<boolean>(false);
   const [notifiedCount, setNotifiedCount] = useState<number | null>(null);
@@ -513,11 +517,115 @@ export function ExpressExamModal({
         throw new Error("لم يتم العثور على أسئلة تطابق اختيارك");
       }
       setPreviewQuestions(res.questions);
+      setSkippedBankIds([]);
+      setSkippedPrompts([]);
       setView("preview");
     } catch (err: any) {
       toast({ variant: "destructive", description: err.message || "تعذر جلب المعاينة" });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Swap a single question in preview with a fresh non-duplicate from the same lessons in Question Bank
+  const handleSwapQuestion = async (idx: number) => {
+    const targetQ = previewQuestions[idx];
+    if (!targetQ || swappingIdx !== null || deletingBankIdx !== null) return;
+    setSwappingIdx(idx);
+    try {
+      const currentBankIds = previewQuestions
+        .map((q) => Number(q.bankId))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const currentPrompts = previewQuestions.map((q) => String(q.prompt || "")).filter(Boolean);
+
+      const excludeBankIds = Array.from(new Set([...currentBankIds, ...skippedBankIds]));
+      const excludePrompts = Array.from(new Set([...currentPrompts, ...skippedPrompts]));
+
+      const payload = buildRequestPayload();
+      const res = await adminApi<{ question: any; remainingCount: number }>(
+        "/api/admin/learning/test-bank/replace-question",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...payload,
+            excludeBankIds,
+            excludePrompts,
+            preferredLesson: targetQ.lesson || undefined,
+          }),
+        },
+      );
+
+      if (!res.question) {
+        throw new Error("لم يتم العثور على سؤال بديل غير مكرر");
+      }
+
+      // Track the replaced question so it won't reappear on subsequent swaps
+      const oldId = Number(targetQ.bankId);
+      if (Number.isInteger(oldId) && oldId > 0) {
+        setSkippedBankIds((prev) => (prev.includes(oldId) ? prev : [...prev, oldId]));
+      }
+      if (targetQ.prompt) {
+        setSkippedPrompts((prev) => [...prev, String(targetQ.prompt)]);
+      }
+
+      setPreviewQuestions((prev) => prev.map((item, i) => (i === idx ? res.question : item)));
+      toast({
+        title: "تم تبديل السؤال بسؤال جديد غير مكرر",
+        description:
+          res.remainingCount > 0
+            ? `متبقي ${res.remainingCount} سؤال بديل متاح لنفس الدروس`
+            : "تم استخدام آخر سؤال بديل متاح لهذه الدروس",
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "تعذر تبديل السؤال",
+        description: err.message || "لا توجد أسئلة بديلة غير مكررة لهذه الدروس",
+      });
+    } finally {
+      setSwappingIdx(null);
+    }
+  };
+
+  // Permanently delete a question from Question Bank AND remove it from current exam preview
+  const handleDeleteFromBank = async (idx: number) => {
+    const targetQ = previewQuestions[idx];
+    if (!targetQ || deletingBankIdx !== null || swappingIdx !== null) return;
+    const bankId = Number(targetQ.bankId);
+    if (!Number.isInteger(bankId) || bankId <= 0) {
+      toast({
+        variant: "destructive",
+        description: "معرف السؤال في بنك الأسئلة غير متوفر، يمكنك حذفه من الامتحان فقط.",
+      });
+      return;
+    }
+
+    const ok = window.confirm(
+      "سيتم حذف هذا السؤال نهائياً من بنك الأسئلة بالكامل ومن الامتحان الحالي. هل أنت متأكد؟",
+    );
+    if (!ok) return;
+
+    setDeletingBankIdx(idx);
+    try {
+      const endpoint =
+        targetQ.sourceTable === "essay_question_bank" || targetQ.questionType === "essay"
+          ? `/api/admin/learning/essay-question-bank/${bankId}`
+          : `/api/admin/learning/question-bank/${bankId}`;
+
+      await adminApi(endpoint, { method: "DELETE" });
+      setPreviewQuestions((prev) => prev.filter((_, i) => i !== idx));
+      setSkippedBankIds((prev) => (prev.includes(bankId) ? prev : [...prev, bankId]));
+      toast({
+        title: "تم حذف السؤال نهائياً من بنك الأسئلة ومن الامتحان",
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "تعذر حذف السؤال من بنك الأسئلة",
+        description: err.message || "حاول مرة أخرى",
+      });
+    } finally {
+      setDeletingBankIdx(null);
     }
   };
 
@@ -1256,14 +1364,44 @@ export function ExpressExamModal({
                           </div>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewQuestions((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
-                        title="حذف هذا السؤال من الامتحان"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex flex-col sm:flex-row items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={swappingIdx !== null || deletingBankIdx !== null}
+                          onClick={() => void handleSwapQuestion(idx)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border border-blue-500/35 bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition cursor-pointer disabled:opacity-50"
+                          title="تبديل بسؤال آخر غير مكرر من بنك الأسئلة لنفس الدروس"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${swappingIdx === idx ? "animate-spin" : ""}`} />
+                          <span className="hidden sm:inline">تبديل</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={swappingIdx !== null || deletingBankIdx !== null}
+                          onClick={() => setPreviewQuestions((prev) => prev.filter((_, i) => i !== idx))}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border border-border bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted transition cursor-pointer disabled:opacity-50"
+                          title="حذف من هذا الامتحان فقط (يبقى في بنك الأسئلة)"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">من الامتحان</span>
+                        </button>
+                        {Number.isInteger(Number(q.bankId)) && Number(q.bankId) > 0 && (
+                          <button
+                            type="button"
+                            disabled={swappingIdx !== null || deletingBankIdx !== null}
+                            onClick={() => void handleDeleteFromBank(idx)}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition cursor-pointer disabled:opacity-50"
+                            title="حذف نهائي من بنك الأسئلة ومن الامتحان"
+                          >
+                            {deletingBankIdx === idx ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            <span className="hidden sm:inline">من البنك</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
