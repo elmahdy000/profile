@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import {
+  Archive,
   ArrowRight,
   Award,
   BookOpen,
+  CalendarCheck2,
   ChevronDown,
   Clock,
   Crown,
+  Layers,
   MapPin,
   Medal,
   RotateCcw,
@@ -38,6 +41,16 @@ interface HonorExamOption {
   title: string;
   stage?: string | null;
   created_at: string;
+}
+
+interface HonorCycleMeta {
+  id: string;
+  label: string;
+  isCurrent: boolean;
+  examCount: number;
+  maxExams: number;
+  startDate: string;
+  endDate: string | null;
 }
 
 interface RankedStudent {
@@ -95,6 +108,10 @@ function formatCenterName(centerName?: string | null): string {
 
 export default function HonorBoardPage() {
   const [activeTrack, setActiveTrack] = useState<"general" | "languages">("general");
+  const [boardView, setBoardView] = useState<"current" | "archive">("current");
+  const [selectedCycleId, setSelectedCycleId] = useState<string>("current");
+  const [cycles, setCycles] = useState<HonorCycleMeta[]>([]);
+  const [activeCycle, setActiveCycle] = useState<HonorCycleMeta | null>(null);
   const [selectedQuizId, setSelectedQuizId] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -117,10 +134,10 @@ export default function HonorBoardPage() {
     document.title = "لوحة الشرف والتميز | د. محمود المهدي";
   }, []);
 
-  // Reset exam filter when switching tracks so we don't filter by another track's quiz
+  // Reset exam filter when switching tracks or cycles
   useEffect(() => {
     setSelectedQuizId("all");
-  }, [activeTrack]);
+  }, [activeTrack, selectedCycleId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -130,6 +147,7 @@ export default function HonorBoardPage() {
       try {
         const queryParams = new URLSearchParams();
         queryParams.set("track", activeTrack);
+        queryParams.set("cycle", selectedCycleId);
         queryParams.set("limit", "1000");
         if (selectedQuizId !== "all") queryParams.set("quiz_id", selectedQuizId);
         if (searchQuery.trim()) queryParams.set("search", searchQuery.trim());
@@ -140,6 +158,8 @@ export default function HonorBoardPage() {
         if (isMounted) {
           setStudents(Array.isArray(data.students) ? data.students : []);
           setAvailableExams(Array.isArray(data.exams) ? data.exams : []);
+          setCycles(Array.isArray(data.cycles) ? data.cycles : []);
+          setActiveCycle(data.activeCycle || null);
         }
       } catch (err) {
         if (isMounted) setError((err as Error).message || "حدث خطأ أثناء جلب البيانات");
@@ -153,7 +173,18 @@ export default function HonorBoardPage() {
       isMounted = false;
       clearTimeout(timer);
     };
-  }, [activeTrack, selectedQuizId, searchQuery]);
+  }, [activeTrack, selectedCycleId, selectedQuizId, searchQuery]);
+
+  const previousCycles = cycles.filter((c) => !c.isCurrent);
+
+  const handleSwitchBoardView = (view: "current" | "archive") => {
+    setBoardView(view);
+    if (view === "current") {
+      setSelectedCycleId("current");
+    } else if (previousCycles.length > 0) {
+      setSelectedCycleId(previousCycles[0].id);
+    }
+  };
 
   const renderRankBadge = (rank: number, isRepeated = false) => {
     const label = formatRankLabel(rank, isRepeated);
@@ -294,6 +325,71 @@ export default function HonorBoardPage() {
                 <span>أعلى درجة · المتساوون في الدرجة نفس المركز · أسبقية أول محاولة وسرعة الحل</span>
               </div>
             </div>
+          </div>
+
+          {/* Current vs Previous Honor Boards Switcher (3-Exam Auto Cycles) */}
+          <div className="flex flex-col items-center gap-3">
+            <div className="inline-flex p-1 rounded-2xl bg-card border border-border w-full sm:w-auto max-w-lg shadow-2xs">
+              <button
+                type="button"
+                onClick={() => handleSwitchBoardView("current")}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors cursor-pointer ${
+                  boardView === "current"
+                    ? "bg-amber-500 text-slate-950 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                <span>لوحة الشرف الحالية</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchBoardView("archive")}
+                disabled={previousCycles.length === 0}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 sm:px-6 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 ${
+                  boardView === "archive"
+                    ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Archive className="w-3.5 h-3.5 shrink-0" />
+                <span>لوحات الشرف السابقة ({previousCycles.length})</span>
+              </button>
+            </div>
+
+            {/* Active Cycle Status Pill or Archive Cycle Selector */}
+            {boardView === "current" && activeCycle ? (
+              <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300">
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>{activeCycle.label}</span>
+                <span>•</span>
+                <span className="tabular-nums font-black">
+                  {activeCycle.examCount} / {activeCycle.maxExams} امتحانات في هذه الدورة
+                </span>
+                <span>•</span>
+                <span className="inline-flex items-center gap-1">
+                  <CalendarCheck2 className="w-3.5 h-3.5" />
+                  تُجدَّد تلقائياً كل 3 امتحانات
+                </span>
+              </div>
+            ) : boardView === "archive" && previousCycles.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {previousCycles.map((cyc) => (
+                  <button
+                    key={cyc.id}
+                    type="button"
+                    onClick={() => setSelectedCycleId(cyc.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      selectedCycleId === cyc.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {cyc.label} ({cyc.examCount} امتحان)
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {/* Segmented Track Switcher */}

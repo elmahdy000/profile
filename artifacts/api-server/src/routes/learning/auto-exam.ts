@@ -347,15 +347,139 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
       }
     }
 
-    // Honor Board active for new exams starting today: Tuesday 2026-11-24 00:00 Africa/Cairo (= 2026-11-23T22:00:00.000Z)
-    const HONOR_BOARD_START_ISO = "2026-11-23T22:00:00.000Z";
+    // Honor Board Cycles:
+    // - Previous archived board: 2026-11-24 00:00 Cairo -> 2026-12-10 23:59:59 Cairo
+    // - New auto-rotating 3-exam cycles starting TODAY: 2026-12-11 00:00 Africa/Cairo (= 2026-12-10T22:00:00.000Z)
+    const LEGACY_START_ISO = "2026-11-23T22:00:00.000Z";
+    const NEW_CYCLE_EPOCH_ISO = "2026-12-10T22:00:00.000Z";
+    const EXAMS_PER_CYCLE = 3;
+    const cycleParam = typeof req.query.cycle === "string" ? req.query.cycle.trim().toLowerCase() : "current";
+
+    // Fetch all eligible published exams for this track since LEGACY_START_ISO
+    const allTrackExamsRaw = await db.execute(sql.raw(`
+      SELECT id, title, stage, created_at
+      FROM quizzes q
+      WHERE q.is_published = true
+        AND COALESCE(q.scope, '') != 'homework'
+        AND COALESCE(q.category, '') != 'واجب'
+        AND q.created_at >= '${LEGACY_START_ISO}'
+        ${quizTrackFilter}
+      ORDER BY q.created_at ASC, q.id ASC;
+    `));
+    const allTrackExams = (Array.isArray(allTrackExamsRaw) ? allTrackExamsRaw : (allTrackExamsRaw as any)?.rows || []) as Array<{
+      id: number;
+      title: string;
+      stage: string | null;
+      created_at: string;
+    }>;
+
+    const epochMs = new Date(NEW_CYCLE_EPOCH_ISO).getTime();
+    const legacyExams = allTrackExams.filter((e) => new Date(e.created_at).getTime() < epochMs);
+    const newCycleExams = allTrackExams.filter((e) => new Date(e.created_at).getTime() >= epochMs);
+
+    type CycleMeta = {
+      id: string;
+      label: string;
+      isCurrent: boolean;
+      examCount: number;
+      maxExams: number;
+      startDate: string;
+      endDate: string | null;
+      quizIds: number[];
+    };
+
+    const cycles: CycleMeta[] = [];
+
+    // Chunk new exams since 2026-12-11 into automatic 3-exam cycles
+    const totalNewCycles = Math.max(1, Math.ceil(newCycleExams.length / EXAMS_PER_CYCLE));
+    for (let c = 0; c < totalNewCycles; c++) {
+      const slice = newCycleExams.slice(c * EXAMS_PER_CYCLE, (c + 1) * EXAMS_PER_CYCLE);
+      const cycleNum = c + 1;
+      const isCurrent = c === totalNewCycles - 1;
+      cycles.push({
+        id: `cycle_${cycleNum}`,
+        label: isCurrent
+          ? `لوحة الشرف الحالية — الدورة #${cycleNum}`
+          : `الدورة #${cycleNum} (مكتملة — ${slice.length} امتحانات)`,
+        isCurrent,
+        examCount: slice.length,
+        maxExams: EXAMS_PER_CYCLE,
+        startDate: slice[0]?.created_at || NEW_CYCLE_EPOCH_ISO,
+        endDate: slice.length > 0 ? slice[slice.length - 1].created_at : null,
+        quizIds: slice.map((e) => Number(e.id)),
+      });
+    }
+
+    // Reverse new cycles so newest is first, then append legacy Honor Board at the end
+    cycles.reverse();
+    if (legacyExams.length > 0) {
+      cycles.push({
+        id: "archive_legacy",
+        label: "لوحة الشرف السابقة (24 نوفمبر – 10 ديسمبر)",
+        isCurrent: false,
+        examCount: legacyExams.length,
+        maxExams: legacyExams.length,
+        startDate: LEGACY_START_ISO,
+        endDate: NEW_CYCLE_EPOCH_ISO,
+        quizIds: legacyExams.map((e) => Number(e.id)),
+      });
+    }
+
+    const activeCycle =
+      cycleParam === "current"
+        ? cycles.find((c) => c.isCurrent) || cycles[0]
+        : cycles.find((c) => c.id === cycleParam) || cycles.find((c) => c.isCurrent) || cycles[0];
+
+    const cycleQuizIds = activeCycle?.quizIds || [];
+    const cycleExamsForResponse = allTrackExams
+      .filter((e) => cycleQuizIds.includes(Number(e.id)))
+      .slice()
+      .reverse();
+
+    const publicCycles = cycles.map(({ quizIds: _qids, ...rest }) => rest);
+    const activeCyclePublic = activeCycle
+      ? {
+          id: activeCycle.id,
+          label: activeCycle.label,
+          isCurrent: activeCycle.isCurrent,
+          examCount: activeCycle.examCount,
+          maxExams: activeCycle.maxExams,
+          startDate: activeCycle.startDate,
+          endDate: activeCycle.endDate,
+        }
+      : null;
+
+    // If the active new cycle has 0 published exams yet for this track, return empty cleanly
+    if (cycleQuizIds.length === 0) {
+      res.json({
+        success: true,
+        startDateIso: NEW_CYCLE_EPOCH_ISO,
+        activeCycle: activeCyclePublic,
+        cycles: publicCycles,
+        exams: [],
+        stats: {
+          totalStudents: 0,
+          generalStudents: 0,
+          languagesStudents: 0,
+          totalAttempts: 0,
+          overallAvgScore: 0,
+        },
+        students: [],
+      });
+      return;
+    }
+
+    const cycleQuizIdListSql = cycleQuizIds.join(",");
     const parsedMinQuizzes = typeof req.query.min_quizzes === "string" ? parseInt(req.query.min_quizzes, 10) : NaN;
     const minQuizzes = targetQuizId
       ? 1
       : Number.isInteger(parsedMinQuizzes) && parsedMinQuizzes >= 1
         ? parsedMinQuizzes
         : 1;
-    const specificQuizSql = targetQuizId ? `AND q.id = ${targetQuizId}` : "";
+    const specificQuizSql =
+      targetQuizId && cycleQuizIds.includes(targetQuizId)
+        ? `AND q.id = ${targetQuizId}`
+        : `AND q.id IN (${cycleQuizIdListSql})`;
 
     const query = `
       WITH best_attempts AS (
@@ -383,7 +507,6 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
           WHERE q.is_published = true
             AND COALESCE(q.scope, '') != 'homework'
             AND COALESCE(q.category, '') != 'واجب'
-            AND q.created_at >= '${HONOR_BOARD_START_ISO}'
             ${specificQuizSql}
             ${quizTrackFilter}
           GROUP BY qa.student_id, qa.quiz_id, q.title, q.stage
@@ -504,19 +627,8 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
       LIMIT ${limit};
     `;
 
-    const [result, examsResult, statsResult] = await Promise.all([
+    const [result, statsResult] = await Promise.all([
       db.execute(sql.raw(query)),
-      db.execute(sql.raw(`
-        SELECT id, title, stage, created_at
-        FROM quizzes q
-        WHERE q.is_published = true
-          AND COALESCE(q.scope, '') != 'homework'
-          AND COALESCE(q.category, '') != 'واجب'
-          AND q.created_at >= '${HONOR_BOARD_START_ISO}'
-          ${quizTrackFilter}
-        ORDER BY q.created_at DESC
-        LIMIT 30;
-      `)),
       db.execute(sql.raw(`
         SELECT 
           COUNT(DISTINCT qa.student_id) as total_active_students,
@@ -530,20 +642,20 @@ router.get(["/learning/honor-board", "/honor-board"], async (req, res, next) => 
         WHERE q.is_published = true
           AND COALESCE(q.scope, '') != 'homework'
           AND COALESCE(q.category, '') != 'واجب'
-          AND q.created_at >= '${HONOR_BOARD_START_ISO}'
           ${specificQuizSql}
           AND COALESCE(s.status, '') != 'pending';
       `)),
     ]);
 
     const students = Array.isArray(result) ? result : (result as any)?.rows || [];
-    const exams = Array.isArray(examsResult) ? examsResult : (examsResult as any)?.rows || [];
     const statsRow = Array.isArray(statsResult) ? statsResult[0] : (statsResult as any)?.rows?.[0] || {};
 
     res.json({
       success: true,
-      startDateIso: HONOR_BOARD_START_ISO,
-      exams,
+      startDateIso: activeCyclePublic?.startDate || NEW_CYCLE_EPOCH_ISO,
+      activeCycle: activeCyclePublic,
+      cycles: publicCycles,
+      exams: cycleExamsForResponse,
       stats: {
         totalStudents: Number(statsRow?.total_active_students || 0),
         generalStudents: Number(statsRow?.general_students || 0),
