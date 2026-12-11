@@ -45,10 +45,12 @@ import {
 import { EmptyState } from "../StudentDashboardUI";
 import { PaymentBanner } from "./PaymentBanner";
 import { DailyChallengeCard } from "@/components/kholasa/DailyChallengeCard";
+import { StudentProgressCountersCard } from "../StudentProgressCountersCard";
 
 export type StudentNavTab =
   | "lessons"
   | "kholasa"
+  | "solved-questions"
   | "mistakes"
   | "essay-exams"
   | "files"
@@ -933,6 +935,16 @@ export function DashboardTab({
         state={model.state}
         onOpenSearch={onOpenSearch}
       />
+
+      {/* A2. Executive Progress Counters (Homework / Activity / Exams from Start Date) */}
+      {student.paymentStatus === "paid" && (
+        <StudentProgressCountersCard
+          onOpenHomework={() => onOpen("homework")}
+          onOpenQuizzes={() => onOpen("quizzes")}
+          onOpenSolvedArchive={() => onOpen("solved-questions")}
+          onResumeLesson={() => onOpen("kholasa")}
+        />
+      )}
 
       {/* Conditional Actionable Alerts */}
       {!student.centerConfirmed && (

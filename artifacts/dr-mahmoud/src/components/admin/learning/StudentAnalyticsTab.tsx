@@ -42,6 +42,7 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/ui/button";
+import { AdminProgressRadarCard } from "./AdminProgressRadarCard";
 
 export type WatchDetail = {
   videoId: number;
@@ -535,6 +536,9 @@ export function StudentAnalyticsTab() {
 
   return (
     <div className="space-y-5 text-right" dir="rtl">
+      {/* 0. Executive 3-Counters Readiness Radar (Since Tracking Start Date) */}
+      <AdminProgressRadarCard />
+
       {/* 1. Executive Power BI Header */}
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">

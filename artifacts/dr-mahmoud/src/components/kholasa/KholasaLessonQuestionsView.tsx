@@ -11,6 +11,8 @@ import {
   Languages,
   RotateCcw,
   Volume2,
+  Play,
+  History,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -63,6 +65,15 @@ interface CheckResult {
   translation: string | null;
 }
 
+interface LessonQuestionProgress {
+  solvedCount: number;
+  correctCount: number;
+  totalCount: number;
+  nextUnsolvedIndex: number | null;
+  nextUnsolvedPage: number | null;
+  nextUnsolvedQuestionId: number | null;
+}
+
 interface KholasaLessonQuestionsViewProps {
   materialId: number;
   initialCounts?: QuestionCounts;
@@ -94,6 +105,10 @@ export function KholasaLessonQuestionsView({
 
   const [checkingId, setCheckingId] = useState<number | null>(null);
   const [results, setResults] = useState<Record<number, CheckResult>>({});
+  const [solvedEssays, setSolvedEssays] = useState<Record<number, boolean>>({});
+  const [markingEssayId, setMarkingEssayId] = useState<number | null>(null);
+  const [lessonProgress, setLessonProgress] = useState<LessonQuestionProgress | null>(null);
+  const [pendingScrollId, setPendingScrollId] = useState<number | null>(null);
   const [revealedEssays, setRevealedEssays] = useState<Record<number, boolean>>({});
   const [showTransMap, setShowTransMap] = useState<Record<number, boolean>>({});
 
@@ -110,6 +125,17 @@ export function KholasaLessonQuestionsView({
         total: number;
         page: number;
         totalPages: number;
+        progress?: LessonQuestionProgress;
+        solvedMap?: Record<
+          number,
+          {
+            selectedOption: number | null;
+            correctOption: number | null;
+            isCorrect: boolean;
+            explanation?: string | null;
+            translation?: string | null;
+          }
+        >;
         items: Array<McqOrTfItem | EssayItem>;
       }>(
         `/api/learning/kholasa/materials/${materialId}/questions?type=${qType}&difficulty=${difficulty}&page=${page}&limit=12`,
@@ -117,7 +143,31 @@ export function KholasaLessonQuestionsView({
       setCounts(res.counts || { mcq: 0, trueFalse: 0, essay: 0 });
       setTotal(res.total || 0);
       setTotalPages(res.totalPages || 1);
+      setLessonProgress(res.progress || null);
       setItems(Array.isArray(res.items) ? res.items : []);
+      if (res.solvedMap) {
+        if (qType === "essay") {
+          const nextEssays: Record<number, boolean> = {};
+          for (const idStr of Object.keys(res.solvedMap)) {
+            nextEssays[Number(idStr)] = true;
+          }
+          setSolvedEssays((prev) => ({ ...prev, ...nextEssays }));
+        } else {
+          const hydrated: Record<number, CheckResult> = {};
+          for (const [idStr, s] of Object.entries(res.solvedMap)) {
+            if (typeof s.selectedOption === "number" && typeof s.correctOption === "number") {
+              hydrated[Number(idStr)] = {
+                selectedOption: s.selectedOption,
+                correctOption: s.correctOption,
+                isCorrect: s.isCorrect,
+                explanation: s.explanation ?? null,
+                translation: s.translation ?? null,
+              };
+            }
+          }
+          setResults((prev) => ({ ...prev, ...hydrated }));
+        }
+      }
     } catch {
       setItems([]);
     } finally {
@@ -165,6 +215,16 @@ export function KholasaLessonQuestionsView({
       if (!res.isCorrect) {
         window.dispatchEvent(new Event("kholasa:mistakes-updated"));
       }
+      window.dispatchEvent(new Event("kholasa:solved-updated"));
+      setLessonProgress((prev) =>
+        prev
+          ? {
+              ...prev,
+              solvedCount: Math.min(prev.totalCount, prev.solvedCount + 1),
+              correctCount: prev.correctCount + (res.isCorrect ? 1 : 0),
+            }
+          : prev,
+      );
     } catch (err: any) {
       toast({
         title: "مش عارفين نتأكد من الإجابة دلوقتي",
@@ -173,6 +233,59 @@ export function KholasaLessonQuestionsView({
       });
     } finally {
       setCheckingId(null);
+    }
+  };
+
+  const handleMarkEssaySolved = async (essayId: number) => {
+    if (solvedEssays[essayId] || markingEssayId === essayId) return;
+    try {
+      setMarkingEssayId(essayId);
+      await studentApi(`/api/learning/kholasa/materials/${materialId}/mark-essay-solved`, {
+        method: "POST",
+        body: JSON.stringify({ essayId }),
+      });
+      setSolvedEssays((prev) => ({ ...prev, [essayId]: true }));
+      setLessonProgress((prev) =>
+        prev
+          ? {
+              ...prev,
+              solvedCount: Math.min(prev.totalCount, prev.solvedCount + 1),
+              correctCount: Math.min(prev.totalCount, prev.correctCount + 1),
+            }
+          : prev,
+      );
+      window.dispatchEvent(new Event("kholasa:solved-updated"));
+    } catch {
+      toast({
+        title: "تعذر حفظ حالة السؤال المقالي",
+        variant: "destructive",
+      });
+    } finally {
+      setMarkingEssayId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!loading && pendingScrollId) {
+      const targetEl = document.getElementById(`kholasa-q-${pendingScrollId}`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        setPendingScrollId(null);
+      }
+    }
+  }, [loading, pendingScrollId, items]);
+
+  const handleJumpToResume = () => {
+    if (!lessonProgress?.nextUnsolvedPage || !lessonProgress?.nextUnsolvedQuestionId) return;
+    setPendingScrollId(lessonProgress.nextUnsolvedQuestionId);
+    if (page !== lessonProgress.nextUnsolvedPage) {
+      setPage(lessonProgress.nextUnsolvedPage);
+    } else {
+      const el = document.getElementById(`kholasa-q-${lessonProgress.nextUnsolvedQuestionId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setPendingScrollId(null);
+      }
     }
   };
 
@@ -189,6 +302,83 @@ export function KholasaLessonQuestionsView({
 
   return (
     <div className="space-y-4 text-right" dir="rtl">
+      {/* Executive Resume-From-Here & Persisted Progress Banner */}
+      {lessonProgress && lessonProgress.totalCount > 0 && (
+        <div
+          className={`rounded-2xl border p-3.5 sm:p-4 space-y-2.5 ${
+            darkSurface
+              ? "border-white/15 bg-white/5 text-slate-100"
+              : "border-border bg-card text-foreground shadow-2xs"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-extrabold">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                تم حل{" "}
+                <strong className="tabular-nums text-primary">{lessonProgress.solvedCount}</strong>{" "}
+                من{" "}
+                <strong className="tabular-nums">{lessonProgress.totalCount}</strong>
+              </span>
+              <span className={mutedClass}>•</span>
+              <span className={`font-bold ${mutedClass}`}>
+                متبقي{" "}
+                <strong className="tabular-nums text-foreground">
+                  {Math.max(0, lessonProgress.totalCount - lessonProgress.solvedCount)}
+                </strong>
+              </span>
+              {qType !== "essay" && lessonProgress.solvedCount > 0 && (
+                <>
+                  <span className={mutedClass}>•</span>
+                  <span className="font-bold text-emerald-500 tabular-nums">
+                    الدقة {Math.round((lessonProgress.correctCount / lessonProgress.solvedCount) * 100)}%
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {lessonProgress.nextUnsolvedIndex && lessonProgress.solvedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleJumpToResume}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>أكمل من هنا (سؤال #{lessonProgress.nextUnsolvedIndex})</span>
+                </button>
+              ) : lessonProgress.solvedCount >= lessonProgress.totalCount ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold border border-emerald-500/35 bg-emerald-500/10 text-emerald-500">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  تم حل جميع أسئلة هذا القسم
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("platform:navigate", { detail: { tab: "solved-questions" } }))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                  darkSurface
+                    ? "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                    : "border-border bg-background text-foreground hover:border-primary/50"
+                }`}
+              >
+                <History className="h-3.5 w-3.5 text-primary" />
+                <span>صفحة ما تم حله</span>
+              </button>
+            </div>
+          </div>
+
+          <div className={`h-1.5 w-full rounded-full overflow-hidden ${darkSurface ? "bg-white/10" : "bg-muted"}`}>
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+              style={{
+                width: `${Math.min(100, Math.round((lessonProgress.solvedCount / Math.max(1, lessonProgress.totalCount)) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Live Session Scoreboard */}
       {qType !== "essay" && solvedCount > 0 && (
         <div
@@ -344,7 +534,7 @@ export function KholasaLessonQuestionsView({
                   />
                 )}
 
-                <div>
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -356,6 +546,21 @@ export function KholasaLessonQuestionsView({
                   >
                     {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     {revealed ? "إخفاء الإجابة النموذجية" : "عرض الإجابة النموذجية"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={solvedEssays[item.id] ? "secondary" : "default"}
+                    size="sm"
+                    disabled={solvedEssays[item.id] || markingEssayId === item.id}
+                    onClick={() => void handleMarkEssaySolved(item.id)}
+                    className="h-9 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                  >
+                    {markingEssayId === item.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    {solvedEssays[item.id] ? "تم الحفظ في ما تم حله" : "تأكيد الحل والمذاكرة"}
                   </Button>
                 </div>
 
@@ -447,11 +652,33 @@ export function KholasaLessonQuestionsView({
             const imageUrl = qObj?.imageUrl || (item as any)?.imageUrl || null;
             const translationText = item.translation || (qObj as any)?.translation || (item as any)?.translation || null;
 
+            const isResumeTarget = lessonProgress?.nextUnsolvedQuestionId === item.id && (lessonProgress?.solvedCount ?? 0) > 0;
             return (
-              <div key={item.id} className={cardClass}>
+              <div
+                key={item.id}
+                id={`kholasa-q-${item.id}`}
+                className={`${cardClass} ${isResumeTarget ? "ring-2 ring-primary border-primary/60" : ""}`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-black text-primary">سؤال #{qNum}</span>
+                    {isResumeTarget && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-2 py-0.5 text-[10px] font-extrabold">
+                        <Play className="h-2.5 w-2.5" /> أكمل من هنا
+                      </span>
+                    )}
+                    {res && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                          res.isCorrect
+                            ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-500"
+                            : "border-rose-500/35 bg-rose-500/10 text-rose-500"
+                        }`}
+                      >
+                        <CheckCircle2 className="h-2.5 w-2.5" />
+                        تم الحل
+                      </span>
+                    )}
                     {item.concept && (
                       <span className="rounded-md bg-sky-500/10 text-sky-500 px-2 py-0.5 text-[10px] font-bold">
                         {item.concept}

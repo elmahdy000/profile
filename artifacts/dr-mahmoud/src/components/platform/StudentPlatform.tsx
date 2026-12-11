@@ -77,6 +77,7 @@ import { FilesTab } from "./tabs/FilesTab";
 import { QuizzesTab } from "./tabs/QuizzesTab";
 import { HomeworkTab } from "./tabs/HomeworkTab";
 import { DashboardTab } from "./tabs/DashboardTab";
+import { SolvedQuestionsTab } from "./tabs/SolvedQuestionsTab";
 import { AccessScreen } from "./tabs/AccessScreen";
 import { IncompleteProfileModal } from "./tabs/IncompleteProfileModal";
 import { MandatoryAvatarModal } from "./tabs/MandatoryAvatarModal";
@@ -401,6 +402,7 @@ export type PlatformTab =
   | "offline-vault"
   | "kholasa"
   | "question-search"
+  | "solved-questions"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -427,6 +429,9 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
     case "search":
     case "search-questions":
       return "question-search";
+    case "solved-questions":
+    case "solved":
+      return "solved-questions";
     case "mistakes":
       return "mistakes";
     case "essay-exams":
@@ -485,6 +490,7 @@ export function StudentPlatform() {
       "offline-vault": "محفظة الأوفلاين والمحتوى المحفوظ ⚡",
       kholasa: "الخلاصة والخرائط الذهنية",
       "question-search": "ابحث عن سؤال وإجابته",
+      "solved-questions": "سجل ما تم حله",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -498,6 +504,15 @@ export function StudentPlatform() {
     const title = tabTitles[tab] || "المنصة التعليمية";
     document.title = `${title} | د. محمود المهدي`;
   }, [tab]);
+
+  useEffect(() => {
+    const onNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: PlatformTab }>).detail;
+      if (detail?.tab) setTab(detail.tab);
+    };
+    window.addEventListener("platform:navigate", onNavigate);
+    return () => window.removeEventListener("platform:navigate", onNavigate);
+  }, [setTab]);
 
   const [student, setStudent] = useState<Student | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1948,6 +1963,7 @@ export function StudentPlatform() {
     ["homework", "الواجب المنزلي", BookCheck],
     ["kholasa", "الخلاصة والخرائط", Sparkles],
     ["question-search", "ابحث عن سؤال", Search],
+    ["solved-questions", "ما تم حله", ClipboardCheck],
     ["mistakes", "ركن غلطاتي", Target],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
@@ -1992,6 +2008,7 @@ export function StudentPlatform() {
       id: "performance",
       title: "مستواك الدراسي",
       items: [
+        { id: "solved-questions" as const, label: "ما تم حله", icon: ClipboardCheck },
         { id: "mistakes" as const, label: "ركن غلطاتي", icon: Target },
       ],
     },
@@ -2012,6 +2029,7 @@ export function StudentPlatform() {
     "offline-vault": "محفظة الأوفلاين",
     kholasa: "الخلاصة والخرائط",
     "question-search": "ابحث عن سؤال وإجابته",
+    "solved-questions": "سجل ما تم حله",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2565,6 +2583,19 @@ export function StudentPlatform() {
                   }}
                 />
               </Suspense>
+            </PaidGate>
+          ) : tab === "solved-questions" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="سجل ما تم حله"
+              description="سجل الأسئلة المحلولة ومؤشر الإكمال متاح للطلاب المفعلين والمسددين."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <SolvedQuestionsTab
+                onBackToDashboard={() => setTab("dashboard")}
+                onResumeLesson={() => setTab("kholasa")}
+              />
             </PaidGate>
           ) : tab === "question-search" ? (
             <PaidGate

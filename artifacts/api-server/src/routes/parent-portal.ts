@@ -16,6 +16,7 @@ import {
 import { fixedWindowRateLimit } from "../middleware/rate-limit";
 import { requireAdmin, requireSuperAdmin } from "../middleware/auth";
 import { logAudit } from "./learning";
+import { computeStudentProgressCounters } from "./learning/progress-counters";
 
 const router: IRouter = Router();
 const PARENT_COOKIE = "parent_session";
@@ -578,6 +579,7 @@ router.get("/parent/report", async (req, res, next) => {
         recordedBy: a.recordedBy,
         createdAt: a.createdAt,
       })),
+      progressCounters: await computeStudentProgressCounters(student).catch(() => null),
     });
   } catch (error) {
     next(error);

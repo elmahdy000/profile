@@ -108,6 +108,17 @@ type ParentReportData = {
     recordedBy?: string | null;
     createdAt: string;
   }>;
+  progressCounters?: {
+    trackingStartAt: string;
+    elapsedDays: number;
+    isDayOne: boolean;
+    overallScore: number;
+    tierLabel: string;
+    homework: { completedCount: number; availableCount: number; avgScore: number | null };
+    activity: { activeDays: number; elapsedDays: number; currentStreak: number; daysSinceLastLogin: number | null };
+    exams: { completedCount: number; avgScore: number | null; trendDelta: number | null };
+    lessonPractice: { solvedCount: number; accuracyPct: number | null };
+  } | null;
 };
 
 // Web Audio API synthesized chime for crisp audio alert without external assets
@@ -847,6 +858,63 @@ export function ParentPortal() {
                 );
               })()}
             </div>
+
+            {/* Executive 3-Counters Summary (From Tracking Start Date) */}
+            {reportData.progressCounters && (
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      مؤشر التزام ومستوى الطالب (منذ بداية الدورة)
+                    </h3>
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                      الاحتساب بدءاً من {formatDate(reportData.progressCounters.trackingStartAt)}
+                    </p>
+                  </div>
+                  <span className="text-xs font-black px-3 py-1 rounded-lg bg-slate-900 text-white self-start sm:self-auto tabular-nums">
+                    {reportData.progressCounters.isDayOne
+                      ? reportData.progressCounters.tierLabel
+                      : `${reportData.progressCounters.overallScore}% — ${reportData.progressCounters.tierLabel}`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-1">
+                    <div className="text-[11px] font-bold text-slate-500">عداد حل الواجب المنزلي</div>
+                    <div className="text-xl font-black text-slate-900 tabular-nums">
+                      {reportData.progressCounters.homework.completedCount} / {reportData.progressCounters.homework.availableCount}
+                    </div>
+                    <div className="text-[11px] font-bold text-blue-700">
+                      {reportData.progressCounters.homework.avgScore !== null
+                        ? `متوسط الدرجات: ${reportData.progressCounters.homework.avgScore}%`
+                        : "لا توجد درجات مسجلة بعد"}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-1">
+                    <div className="text-[11px] font-bold text-slate-500">عداد الدخول والانتظام</div>
+                    <div className="text-xl font-black text-slate-900 tabular-nums">
+                      {reportData.progressCounters.activity.activeDays} / {reportData.progressCounters.activity.elapsedDays} يوم
+                    </div>
+                    <div className="text-[11px] font-bold text-emerald-700">
+                      سلسلة متتالية: {reportData.progressCounters.activity.currentStreak} يوم
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-1">
+                    <div className="text-[11px] font-bold text-slate-500">عداد الاختبارات (منذ البداية)</div>
+                    <div className="text-xl font-black text-slate-900 tabular-nums">
+                      {reportData.progressCounters.exams.completedCount} اختبار
+                    </div>
+                    <div className="text-[11px] font-bold text-amber-700">
+                      {reportData.progressCounters.exams.avgScore !== null
+                        ? `متوسط: ${reportData.progressCounters.exams.avgScore}%`
+                        : "بانتظار أول اختبار"}
+                      {reportData.progressCounters.lessonPractice.solvedCount > 0 &&
+                        ` • ${reportData.progressCounters.lessonPractice.solvedCount} سؤال درس محلول`}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Quiz History */}
             <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
