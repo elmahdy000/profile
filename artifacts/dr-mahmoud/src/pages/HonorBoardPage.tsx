@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
+import { LayoutGroup, motion } from "framer-motion";
 import {
   Archive,
   ArrowRight,
@@ -264,7 +265,7 @@ export default function HonorBoardPage() {
     if (!hasTies) return;
     const timer = window.setInterval(() => {
       setRotationTick((t) => t + 1);
-    }, 4000);
+    }, 4500);
     return () => window.clearInterval(timer);
   }, [autoRotate, isHoverPaused, selectedStudentForModal, searchQuery, students]);
 
@@ -616,9 +617,18 @@ export default function HonorBoardPage() {
                     : "border-t-4 border-t-blue-500/70 border-border hover:border-blue-500/40";
 
             return (
-              <article
-                key={`${student.student_id}-${rotationTick}`}
-                className={`rounded-2xl border bg-card p-5 flex flex-col justify-between gap-4 transition-all duration-500 animate-in fade-in shadow-2xs ${accentTopClass}`}
+              <motion.article
+                key={student.student_id}
+                layout="position"
+                transition={{
+                  layout: {
+                    type: "spring",
+                    stiffness: 115,
+                    damping: 22,
+                    mass: 1.05,
+                  },
+                }}
+                className={`rounded-2xl border bg-card p-5 flex flex-col justify-between gap-4 shadow-2xs will-change-transform ${accentTopClass}`}
               >
                 <div className="space-y-4">
                   {/* Top Row: Rank Badge + Cumulative Points (General) or % (Single Exam) */}
@@ -722,7 +732,7 @@ export default function HonorBoardPage() {
                   <BookOpen className="w-3.5 h-3.5 text-primary" />
                   <span>تفاصيل درجات الامتحانات ({student.quizzes_details.length})</span>
                 </button>
-              </article>
+              </motion.article>
             );
           };
 
@@ -764,9 +774,11 @@ export default function HonorBoardPage() {
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                    {podiumStudents.map(renderStudentCard)}
-                  </div>
+                  <LayoutGroup id="honor-podium">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                      {podiumStudents.map(renderStudentCard)}
+                    </div>
+                  </LayoutGroup>
                 </section>
               )}
 
