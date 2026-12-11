@@ -18,6 +18,25 @@ export function buildKholasaMediaUrl(url: string): string {
   return `${url}${sep}${qs}`;
 }
 
+const preloadedMediaSet = new Set<string>();
+
+/**
+ * Prefetches protected mindmap images into the browser cache/decoder in the background
+ * so opening the Mindmap tab or switching slides renders in 0ms.
+ */
+export function preloadKholasaImages(urls: string[] | null | undefined): void {
+  if (typeof window === "undefined" || !Array.isArray(urls) || urls.length === 0) return;
+  for (const raw of urls) {
+    if (!raw) continue;
+    const resolved = buildKholasaMediaUrl(raw);
+    if (!resolved || preloadedMediaSet.has(resolved)) continue;
+    preloadedMediaSet.add(resolved);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = resolved;
+  }
+}
+
 export async function studentApi<T>(url: string, options?: RequestInit): Promise<T> {
   const deviceId = localStorage.getItem("dr_mahmoud_device_id") || "";
   const token = localStorage.getItem("dr_mahmoud_student_token") || "";

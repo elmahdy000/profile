@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProtectedKholasaImage } from "./ProtectedKholasaImage";
+import { preloadKholasaImages } from "./kholasa-api";
 
 interface KholasaMindMapViewProps {
   title?: string | null;
@@ -32,6 +33,10 @@ export function KholasaMindMapView({ title, images, darkSurface = false }: Khola
     setImgError(false);
     setLightboxZoom(1);
   }, [safeIndex, images]);
+
+  useEffect(() => {
+    preloadKholasaImages(validImages);
+  }, [validImages]);
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -161,6 +166,8 @@ export function KholasaMindMapView({ title, images, darkSurface = false }: Khola
               <ProtectedKholasaImage
                 src={img}
                 alt={`خريطة ذهنية ${idx + 1}`}
+                loading={idx <= 1 ? "eager" : "lazy"}
+                fetchPriority={idx === 0 ? "high" : "auto"}
                 onClick={() => {
                   setSelectedIndex(idx);
                   setLightboxZoom(1);
@@ -190,6 +197,8 @@ export function KholasaMindMapView({ title, images, darkSurface = false }: Khola
             <ProtectedKholasaImage
               src={rawUrl}
               alt={`خريطة ذهنية ${safeIndex + 1}`}
+              loading="eager"
+              fetchPriority="high"
               onImageFail={() => setImgError(true)}
               onClick={() => {
                 setLightboxZoom(1);

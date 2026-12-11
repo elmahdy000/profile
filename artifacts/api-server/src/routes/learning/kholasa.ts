@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
 import multer from "multer";
@@ -54,6 +55,10 @@ import {
   normalizeAssessmentPrompt,
   normalizeSearchText,
 } from "../../lib/official-assessments";
+import {
+  ensureProgressCountersSchema,
+  recordLessonSolvedQuestion,
+} from "./progress-counters";
 
 const router: IRouter = Router();
 
@@ -84,22 +89,124 @@ function sanitizeQuestionForStudent(q: QuizQuestion | undefined | null) {
   return rest;
 }
 
-// ── 1. Protected Mindmap / Kholasa Media Endpoint ─────────────────────────────
+// ── 1. Ultra-Fast Protected Mindmap / Kholasa Media Endpoint ──────────────────
+// 1A) Short-TTL auth cache (60s) so parallel mindmap image fetches hit Postgres 0 extra times
+const MEDIA_AUTH_TTL_MS = 60_000;
+const mediaAuthCache = new Map<string, number>();
+
+function getMediaAuthCacheKey(req: any): string | null {
+  const adminSess = req.cookies?.admin_session || req.headers["x-admin-password"];
+  if (adminSess) return `adm:${String(adminSess).slice(0, 48)}`;
+  const stuSess =
+    req.cookies?.student_session ||
+    req.headers["x-student-token"] ||
+    req.headers["authorization"] ||
+    req.headers["x-student-code"] ||
+    req.query?.token ||
+    req.query?.code;
+  if (stuSess) return `stu:${String(stuSess).slice(0, 64)}`;
+  return null;
+}
+
+// 1B) In-memory LRU Buffer cache (64 MB) — holds all optimized WebP mindmaps in RAM (<1ms TTFB)
+interface CachedMediaEntry {
+  buf: Buffer;
+  mime: string;
+  etag: string;
+  mtimeMs: number;
+}
+const MEDIA_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const mediaFileCache = new Map<string, CachedMediaEntry>();
+let mediaCacheBytes = 0;
+
+function getMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".gif") return "image/gif";
+  if (ext === ".svg") return "image/svg+xml";
+  return "application/octet-stream";
+}
+
+function setMediaCache(key: string, entry: CachedMediaEntry): void {
+  const prev = mediaFileCache.get(key);
+  if (prev) {
+    mediaCacheBytes -= prev.buf.length;
+    mediaFileCache.delete(key);
+  }
+  if (entry.buf.length > 8 * 1024 * 1024) return;
+  while (mediaCacheBytes + entry.buf.length > MEDIA_CACHE_MAX_BYTES && mediaFileCache.size > 0) {
+    const oldestKey = mediaFileCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = mediaFileCache.get(oldestKey);
+    if (oldest) mediaCacheBytes -= oldest.buf.length;
+    mediaFileCache.delete(oldestKey);
+  }
+  mediaFileCache.set(key, entry);
+  mediaCacheBytes += entry.buf.length;
+}
+
+function generateWebpCopyAsync(sourcePath: string): void {
+  const ext = path.extname(sourcePath).toLowerCase();
+  if (ext === ".webp" || ext === ".svg") return;
+  const webpPath = sourcePath.slice(0, -ext.length) + ".webp";
+  execFile(
+    "ffmpeg",
+    [
+      "-loglevel",
+      "error",
+      "-y",
+      "-i",
+      sourcePath,
+      "-vf",
+      "scale='min(1600,iw)':-2",
+      "-c:v",
+      "libwebp",
+      "-quality",
+      "82",
+      "-compression_level",
+      "5",
+      webpPath,
+    ],
+    { timeout: 25_000 },
+    () => {
+      // Best-effort background optimization; original file remains available
+    },
+  );
+}
+
 router.get("/learning/kholasa/media/:filename", async (req, res, next) => {
   try {
-    let isAdmin = isAdminRequest(req);
-    if (!isAdmin && (req.headers["x-admin-password"] || req.cookies?.admin_session)) {
-      await getDynamicAdminPassword().catch(() => {});
-      isAdmin = isAdminRequest(req);
-    }
-    if (!isAdmin) {
-      const student = await getApprovedStudent(req);
-      if (!student || student.status !== "approved" || student.paymentStatus !== "paid") {
+    const authKey = getMediaAuthCacheKey(req);
+    const now = Date.now();
+    const cachedAuthUntil = authKey ? mediaAuthCache.get(authKey) : undefined;
+    let authorized = Boolean(cachedAuthUntil && cachedAuthUntil > now);
+
+    if (!authorized) {
+      let isAdmin = isAdminRequest(req);
+      if (!isAdmin && (req.headers["x-admin-password"] || req.cookies?.admin_session)) {
+        await getDynamicAdminPassword().catch(() => {});
+        isAdmin = isAdminRequest(req);
+      }
+      if (isAdmin) {
+        authorized = true;
+      } else {
+        const student = await getApprovedStudent(req);
+        if (student && student.status === "approved" && student.paymentStatus === "paid") {
+          authorized = true;
+        }
+      }
+      if (!authorized) {
         res.status(403).json({
           error: "عرض الخرائط الذهنية متاح فقط للطلاب المفعلين والمسددين.",
           code: "PAYMENT_REQUIRED",
         });
         return;
+      }
+      if (authKey) {
+        if (mediaAuthCache.size > 2000) mediaAuthCache.clear();
+        mediaAuthCache.set(authKey, now + MEDIA_AUTH_TTL_MS);
       }
     }
 
@@ -110,21 +217,61 @@ router.get("/learning/kholasa/media/:filename", async (req, res, next) => {
       return;
     }
 
-    const fullPath = path.resolve(kholasaMindmapsDir, safeName);
     const baseDir = path.resolve(kholasaMindmapsDir);
-    if (!fullPath.startsWith(baseDir + path.sep)) {
+    let targetPath = path.resolve(baseDir, safeName);
+    if (!targetPath.startsWith(baseDir + path.sep)) {
       res.status(403).json({ error: "وصول مرفوض" });
       return;
     }
 
-    if (!fs.existsSync(fullPath)) {
-      res.status(404).json({ error: "الصورة غير موجودة" });
-      return;
+    // Transparent WebP negotiation: serve crisp ~180KB WebP instead of 2MB+ PNG when browser supports it
+    const acceptHeader = String(req.headers["accept"] || "");
+    const wantsWebp = acceptHeader.includes("image/webp") && !safeName.toLowerCase().endsWith(".webp");
+    if (wantsWebp) {
+      const ext = path.extname(safeName);
+      if (ext) {
+        const webpCandidate = path.resolve(baseDir, safeName.slice(0, -ext.length) + ".webp");
+        if (webpCandidate.startsWith(baseDir + path.sep) && fs.existsSync(webpCandidate)) {
+          targetPath = webpCandidate;
+        }
+      }
+    }
+
+    // Serve directly from RAM LRU cache if present
+    let entry = mediaFileCache.get(targetPath);
+    if (!entry) {
+      if (!fs.existsSync(targetPath)) {
+        res.status(404).json({ error: "الصورة غير موجودة" });
+        return;
+      }
+      const stat = await fs.promises.stat(targetPath);
+      const buf = await fs.promises.readFile(targetPath);
+      entry = {
+        buf,
+        mime: getMimeType(targetPath),
+        etag: `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`,
+        mtimeMs: stat.mtimeMs,
+      };
+      setMediaCache(targetPath, entry);
+    } else {
+      // Refresh LRU order
+      mediaFileCache.delete(targetPath);
+      mediaFileCache.set(targetPath, entry);
     }
 
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=604800, immutable");
-    res.sendFile(fullPath);
+    res.setHeader("Vary", "Accept");
+    res.setHeader("ETag", entry.etag);
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+
+    if (req.headers["if-none-match"] === entry.etag) {
+      res.status(304).end();
+      return;
+    }
+
+    res.setHeader("Content-Type", entry.mime);
+    res.setHeader("Content-Length", String(entry.buf.length));
+    res.end(entry.buf);
   } catch (error) {
     next(error);
   }
@@ -318,12 +465,47 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
       else counts.mcq += Number(r.cnt) || 0;
     }
 
+    await ensureProgressCountersSchema();
+    const solvedRaw = await db.execute(sql`
+      SELECT question_type, question_id, selected_option, correct_option, is_correct, solved_at
+      FROM student_lesson_solved_questions
+      WHERE student_id = ${student.id} AND material_id = ${materialId}
+    `);
+    const solvedList = (solvedRaw.rows || []) as Array<{
+      question_type: string;
+      question_id: number;
+      selected_option: number | null;
+      correct_option: number | null;
+      is_correct: boolean;
+      solved_at: string | Date;
+    }>;
+    const activeTypeKey = qTypeParam === "essay" ? "essay" : qTypeParam === "true_false" ? "true_false" : "mcq";
+    const solvedForType = new Map<
+      number,
+      { selectedOption: number | null; correctOption: number | null; isCorrect: boolean; solvedAt: string }
+    >();
+    for (const s of solvedList) {
+      if (s.question_type === activeTypeKey) {
+        solvedForType.set(Number(s.question_id), {
+          selectedOption: s.selected_option,
+          correctOption: s.correct_option,
+          isCorrect: Boolean(s.is_correct),
+          solvedAt: new Date(s.solved_at).toISOString(),
+        });
+      }
+    }
+
     if (qTypeParam === "essay") {
       const conds = [essayBaseCond];
       if (diffParam === "easy" || diffParam === "medium" || diffParam === "hard") {
         conds.push(eq(essayQuestionBankTable.difficulty, diffParam));
       }
-      const [items, totalRow] = await Promise.all([
+      const [allEssayIdsRows, items, totalRow] = await Promise.all([
+        db
+          .select({ id: essayQuestionBankTable.id })
+          .from(essayQuestionBankTable)
+          .where(and(...conds))
+          .orderBy(essayQuestionBankTable.id),
         db
           .select({
             id: essayQuestionBankTable.id,
@@ -345,12 +527,29 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
           .where(and(...conds)),
       ]);
       const total = Number(totalRow[0]?.cnt) || 0;
+      const orderedIds = allEssayIdsRows.map((x) => x.id);
+      const firstUnsolvedIdx = orderedIds.findIndex((id) => !solvedForType.has(id));
+      const solvedCountInFilter = orderedIds.filter((id) => solvedForType.has(id)).length;
+      const solvedMap: Record<number, { selectedOption: number | null; correctOption: number | null; isCorrect: boolean; solvedAt: string }> = {};
+      for (const it of items) {
+        const hit = solvedForType.get(it.id);
+        if (hit) solvedMap[it.id] = hit;
+      }
       res.json({
         type: "essay",
         counts,
         total,
         page,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        progress: {
+          solvedCount: solvedCountInFilter,
+          correctCount: solvedCountInFilter,
+          totalCount: total,
+          nextUnsolvedIndex: firstUnsolvedIdx >= 0 ? firstUnsolvedIdx + 1 : null,
+          nextUnsolvedPage: firstUnsolvedIdx >= 0 ? Math.floor(firstUnsolvedIdx / limit) + 1 : null,
+          nextUnsolvedQuestionId: firstUnsolvedIdx >= 0 ? orderedIds[firstUnsolvedIdx] : null,
+        },
+        solvedMap,
         items,
       });
       return;
@@ -366,7 +565,12 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
       qbConds.push(eq(questionBankTable.difficulty, diffParam));
     }
 
-    const [rows, totalRow] = await Promise.all([
+    const [allQbIdsRows, rows, totalRow] = await Promise.all([
+      db
+        .select({ id: questionBankTable.id })
+        .from(questionBankTable)
+        .where(and(...qbConds))
+        .orderBy(questionBankTable.id),
       db
         .select({
           id: questionBankTable.id,
@@ -387,12 +591,53 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
     ]);
 
     const total = Number(totalRow[0]?.cnt) || 0;
+    const orderedIds = allQbIdsRows.map((x) => x.id);
+    const firstUnsolvedIdx = orderedIds.findIndex((id) => !solvedForType.has(id));
+    let solvedCountInFilter = 0;
+    let correctCountInFilter = 0;
+    for (const id of orderedIds) {
+      const hit = solvedForType.get(id);
+      if (hit) {
+        solvedCountInFilter++;
+        if (hit.isCorrect) correctCountInFilter++;
+      }
+    }
+    const solvedMap: Record<
+      number,
+      {
+        selectedOption: number | null;
+        correctOption: number | null;
+        isCorrect: boolean;
+        explanation: string | null;
+        translation: string | null;
+        solvedAt: string;
+      }
+    > = {};
+    for (const r of rows) {
+      const hit = solvedForType.get(r.id);
+      if (hit) {
+        solvedMap[r.id] = {
+          ...hit,
+          explanation: r.question?.explanation || null,
+          translation: r.translation || r.question?.translation || null,
+        };
+      }
+    }
     res.json({
       type: qTypeParam === "true_false" ? "true_false" : "mcq",
       counts,
       total,
       page,
       totalPages: Math.max(1, Math.ceil(total / limit)),
+      progress: {
+        solvedCount: solvedCountInFilter,
+        correctCount: correctCountInFilter,
+        totalCount: total,
+        nextUnsolvedIndex: firstUnsolvedIdx >= 0 ? firstUnsolvedIdx + 1 : null,
+        nextUnsolvedPage: firstUnsolvedIdx >= 0 ? Math.floor(firstUnsolvedIdx / limit) + 1 : null,
+        nextUnsolvedQuestionId: firstUnsolvedIdx >= 0 ? orderedIds[firstUnsolvedIdx] : null,
+      },
+      solvedMap,
       items: rows.map((r) => ({
         id: r.id,
         difficulty: r.difficulty,
@@ -1079,25 +1324,39 @@ router.post("/learning/kholasa/materials/:id/check-answer", requireStudent, asyn
     const q = row.question;
     const { isCorrect, resolvedCorrectOption, normalizedOption } = gradeQuestionOption(q, selectedOption);
 
-    await recordSubmissionMistakes({
-      studentId: student.id,
-      stage: row.stage,
-      unit: row.unit,
-      lesson: row.lesson,
-      sourceType: "quiz",
-      sourceId: material.id,
-      items: [
-        {
-          question: q,
-          questionBankId: row.id,
-          selectedOption: normalizedOption,
-          isCorrect,
-          unit: row.unit,
-          lesson: row.lesson,
-          concept: row.concept,
-        },
-      ],
-    });
+    await Promise.all([
+      recordSubmissionMistakes({
+        studentId: student.id,
+        stage: row.stage,
+        unit: row.unit,
+        lesson: row.lesson,
+        sourceType: "quiz",
+        sourceId: material.id,
+        items: [
+          {
+            question: q,
+            questionBankId: row.id,
+            selectedOption: normalizedOption,
+            isCorrect,
+            unit: row.unit,
+            lesson: row.lesson,
+            concept: row.concept,
+          },
+        ],
+      }),
+      recordLessonSolvedQuestion({
+        studentId: student.id,
+        materialId: material.id,
+        questionType: q.questionType === "true_false" ? "true_false" : "mcq",
+        questionId: row.id,
+        selectedOption: normalizedOption,
+        correctOption: resolvedCorrectOption,
+        isCorrect,
+        promptSnapshot: q.prompt || "",
+        unit: material.unit,
+        lesson: material.lesson,
+      }),
+    ]);
 
     res.json({
       isCorrect,
@@ -2249,6 +2508,9 @@ router.post("/admin/learning/kholasa/upload-mindmap", requireAdmin, (req, res, n
     if (!req.file) {
       res.status(400).json({ error: "لم يتم اختيار ملف صورة" });
       return;
+    }
+    if (req.file.path) {
+      generateWebpCopyAsync(req.file.path);
     }
     res.json({
       success: true,

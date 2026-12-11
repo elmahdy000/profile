@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { studentApi } from "./kholasa-api";
+import { studentApi, preloadKholasaImages } from "./kholasa-api";
 import { BidiStatement } from "./BidiStatement";
 import { isPrimarilyEnglish } from "./kholasa-speech";
 import { KholasaSummaryView, hasZatonaContent } from "./KholasaSummaryView";
@@ -211,6 +211,7 @@ export function KholasaLessonsTab({
   const openLesson = (m: KholasaMaterial, initialTab?: LessonStudyTab) => {
     setActiveMaterial(m);
     setStudyTab(initialTab || pickDefaultStudyTab(m));
+    preloadKholasaImages(m.mindmapImages);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 

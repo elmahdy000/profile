@@ -9,7 +9,7 @@ import {
 import { getYouTubePlaylistId, getYouTubeVideoId, getYoutubeThumbnail, type VideoItem } from "@/lib/video";
 import { compressMultipleFiles } from "@/lib/image-compression";
 import { getStudentAuthHeaders } from "@/lib/studentUploadHelpers";
-import { studentApi } from "@/components/kholasa/kholasa-api";
+import { studentApi, preloadKholasaImages } from "@/components/kholasa/kholasa-api";
 import { KholasaSummaryView, hasZatonaContent } from "@/components/kholasa/KholasaSummaryView";
 import { KholasaMindMapView } from "@/components/kholasa/KholasaMindMapView";
 import { KholasaFlashcardsView } from "@/components/kholasa/KholasaFlashcardsView";
@@ -449,6 +449,7 @@ export function PremiumLessonPlayer({ item, lessons, files = [], quizzes = [], o
         if (!active) return;
         if (res?.material) {
           setKholasaMaterial(res.material);
+          preloadKholasaImages(res.material.mindmapImages);
         } else {
           setTab((prev) =>
             ["definitions", "kholasa", "mindmap", "flashcards", "lesson-questions"].includes(prev) ? "overview" : prev,
