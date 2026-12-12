@@ -1,0 +1,211 @@
+import { createHash } from "crypto";
+import type { Server as HttpServer } from "http";
+import { WebSocketServer, WebSocket } from "ws";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { db, siteSettingsTable, studentSessionsTable, studentsTable } from "@workspace/db";
+import { logger } from "../lib/logger";
+
+async function isDuelsPublicInDb(): Promise<boolean> {
+  if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(eq(siteSettingsTable.key, "duels_public_enabled"))
+      .limit(1);
+    return row?.value === "true";
+  } catch {
+    return false;
+  }
+}
+
+export interface DuelWsEvent {
+  type:
+    | "duel:connected"
+    | "duel:challenge"
+    | "duel:started"
+    | "duel:progress"
+    | "duel:finished"
+    | "duel:declined"
+    | "duel:lobby_update"
+    | "pong";
+  payload?: Record<string, unknown>;
+}
+
+const studentSockets = new Map<number, Set<WebSocket>>();
+let wssInstance: WebSocketServer | null = null;
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Promise<number | null> {
+  try {
+    const parsedUrl = new URL(urlStr, "http://localhost");
+    const cookies = parseCookies(cookieHeader);
+    const token =
+      parsedUrl.searchParams.get("token")?.trim() ||
+      cookies["student_session"] ||
+      "";
+    const accessCode = parsedUrl.searchParams.get("accessCode")?.trim() || "";
+
+    if (token) {
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const [row] = await db
+        .select({ studentId: studentsTable.id, accessCode: studentsTable.accessCode })
+        .from(studentSessionsTable)
+        .innerJoin(studentsTable, eq(studentSessionsTable.studentId, studentsTable.id))
+        .where(
+          and(
+            eq(studentSessionsTable.tokenHash, tokenHash),
+            gt(studentSessionsTable.expiresAt, new Date()),
+            ne(studentsTable.status, "suspended"),
+          ),
+        )
+        .limit(1);
+      if (row?.studentId) {
+        const code = String(row.accessCode || "").trim().toUpperCase();
+        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+          return row.studentId;
+        }
+        return null;
+      }
+    }
+
+    if (accessCode) {
+      const [student] = await db
+        .select({ id: studentsTable.id, accessCode: studentsTable.accessCode })
+        .from(studentsTable)
+        .where(
+          and(
+            sql`LOWER(TRIM(${studentsTable.accessCode})) = LOWER(${accessCode})`,
+            eq(studentsTable.status, "approved"),
+          ),
+        )
+        .limit(1);
+      if (student?.id) {
+        const code = String(student.accessCode || "").trim().toUpperCase();
+        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+          return student.id;
+        }
+      }
+    }
+
+    return null;
+  } catch (err) {
+    logger.warn({ err }, "Duels WS auth failed");
+    return null;
+  }
+}
+
+export function attachDuelsWebSocketServer(server: HttpServer) {
+  if (wssInstance) return wssInstance;
+
+  const wss = new WebSocketServer({ noServer: true });
+  wssInstance = wss;
+
+  server.on("upgrade", (request, socket, head) => {
+    const reqUrl = request.url || "";
+    if (!reqUrl.startsWith("/ws/duels")) {
+      return;
+    }
+
+    void authenticateWsStudent(reqUrl, request.headers.cookie).then((studentId) => {
+      if (!studentId) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit("connection", ws, request, studentId);
+      });
+    });
+  });
+
+  wss.on("connection", (ws: WebSocket, _req: unknown, studentId: number) => {
+    let set = studentSockets.get(studentId);
+    if (!set) {
+      set = new Set();
+      studentSockets.set(studentId, set);
+    }
+    set.add(ws);
+
+    safeSend(ws, { type: "duel:connected", payload: { studentId, connectedAt: Date.now() } });
+
+    ws.on("message", (raw) => {
+      try {
+        const msg = JSON.parse(String(raw));
+        if (msg?.type === "ping") {
+          safeSend(ws, { type: "pong", payload: { ts: Date.now() } });
+        }
+      } catch {
+        // Ignore malformed client frames
+      }
+    });
+
+    ws.on("close", () => {
+      const current = studentSockets.get(studentId);
+      if (current) {
+        current.delete(ws);
+        if (current.size === 0) studentSockets.delete(studentId);
+      }
+    });
+
+    ws.on("error", () => {
+      const current = studentSockets.get(studentId);
+      if (current) {
+        current.delete(ws);
+        if (current.size === 0) studentSockets.delete(studentId);
+      }
+    });
+  });
+
+  logger.info("Duels WebSocket server attached at /ws/duels");
+  return wss;
+}
+
+function safeSend(ws: WebSocket, event: DuelWsEvent) {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(event));
+    } catch {
+      // Ignore transient send errors
+    }
+  }
+}
+
+export function emitDuelEventToStudent(studentId: number, event: DuelWsEvent) {
+  const sockets = studentSockets.get(studentId);
+  if (!sockets || sockets.size === 0) return;
+  for (const ws of sockets) {
+    safeSend(ws, event);
+  }
+}
+
+export function emitDuelEventToStudents(studentIds: Array<number | null | undefined>, event: DuelWsEvent) {
+  const unique = new Set<number>();
+  for (const id of studentIds) {
+    if (typeof id === "number" && Number.isFinite(id)) {
+      unique.add(id);
+    }
+  }
+  for (const id of unique) {
+    emitDuelEventToStudent(id, event);
+  }
+}

@@ -93,7 +93,8 @@ export type QuizQuestion = {
   explanation?: string;       // Explanation/Feedback for why the correct answer is right
   imageUrl?: string;          // Optional image attachment for the question (e.g. code snippet, diagram)
   points?: number;            // Custom points for this question (default 1)
-  questionType?: "mcq" | "true_false" | "short_answer" | "essay";
+  questionType?: "mcq" | "true_false" | "matching" | "short_answer" | "essay";
+  matchingPairs?: Array<{ left: string; right: string }>; // For matching questions in duels
   translation?: string;       // Arabic/English translation of the question statement
   concept?: string;           // Core concept tag for diagnosis & mistake review
   lesson?: string;            // Lesson attribution for transparent review

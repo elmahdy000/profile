@@ -137,7 +137,7 @@ export async function recordSubmissionMistakes(params: {
   stage?: string | null;
   unit?: string | null;
   lesson?: string | null;
-  sourceType: "quiz" | "self_assessment" | "daily_challenge" | "mistakes_practice";
+  sourceType: "quiz" | "self_assessment" | "daily_challenge" | "mistakes_practice" | "duel";
   sourceId?: number | null;
   items: MistakeRecordingItem[];
 }): Promise<void> {

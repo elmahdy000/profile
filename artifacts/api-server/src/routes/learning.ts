@@ -15,6 +15,7 @@ import essayQuestionBankRouter from "./learning/essay-question-bank";
 import kholasaRouter from "./learning/kholasa";
 import offlineVaultRouter from "./learning/offline-vault";
 import progressCountersRouter from "./learning/progress-counters";
+import duelsRouter from "./learning/duels";
 
 const router: IRouter = Router();
 
@@ -33,6 +34,7 @@ router.use(essayQuestionBankRouter);
 router.use(kholasaRouter);
 router.use(offlineVaultRouter);
 router.use(progressCountersRouter);
+router.use(duelsRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";

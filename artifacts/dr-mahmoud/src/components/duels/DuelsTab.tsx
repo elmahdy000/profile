@@ -1,0 +1,1985 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  Clock,
+  Crown,
+  Flame,
+  Link2,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Star,
+  Swords,
+  Trophy,
+  Unlock,
+  Users,
+  X,
+  XCircle,
+  Zap,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { studentApi } from "@/components/kholasa/kholasa-api";
+import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
+import type {
+  ActiveDuelResponse,
+  DuelAnswerFeedback,
+  DuelLeaderboardResponse,
+  DuelLessonCard,
+  DuelLobbyResponse,
+  DuelOverviewResponse,
+  DuelResultResponse,
+} from "./types";
+
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard";
+
+const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
+
+const AVATAR_COLORS = [
+  "bg-[#2563EB] text-white",
+  "bg-emerald-600 text-white",
+  "bg-sky-600 text-white",
+  "bg-amber-600 text-white",
+  "bg-indigo-600 text-white",
+  "bg-teal-600 text-white",
+];
+
+const MATCH_PAIR_COLORS = [
+  "bg-[#2563EB] text-white border-[#2563EB]",
+  "bg-emerald-600 text-white border-emerald-600",
+  "bg-amber-500 text-white border-amber-500",
+  "bg-sky-600 text-white border-sky-600",
+  "bg-indigo-600 text-white border-indigo-600",
+  "bg-teal-600 text-white border-teal-600",
+];
+
+function formatClockMMSS(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatFastestSec(ms: number): string {
+  if (!ms || ms <= 0) return "—";
+  return `${(ms / 1000).toFixed(1)} ث`;
+}
+
+function getFirstLetter(name: string): string {
+  const trimmed = String(name || "ط").trim();
+  return trimmed[0] || "ط";
+}
+
+function colorForId(id: number): string {
+  return AVATAR_COLORS[Math.abs(id) % AVATAR_COLORS.length];
+}
+
+function PlayerBadgeAvatar({
+  name,
+  avatarUrl,
+  id = 1,
+  size = "md",
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  id?: number;
+  size?: "sm" | "md" | "lg";
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const cls =
+    size === "sm"
+      ? "h-9 w-9 text-sm rounded-xl"
+      : size === "lg"
+        ? "h-12 w-12 text-lg rounded-2xl"
+        : "h-10 w-10 text-base rounded-xl";
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        onError={() => setImgFailed(true)}
+        className={`${cls} shrink-0 object-cover border border-border/70`}
+      />
+    );
+  }
+  return (
+    <div className={`${cls} ${colorForId(id)} shrink-0 font-bold grid place-items-center`}>
+      {getFirstLetter(name)}
+    </div>
+  );
+}
+
+export function DuelsTab({
+  studentName = "أنت",
+  studentAvatar = null,
+}: {
+  studentName?: string;
+  studentAvatar?: string | null;
+}) {
+  const { toast } = useToast();
+  const [view, setView] = useState<DuelsView>("map");
+  const [selectedSubject, setSelectedSubject] = useState<string>("");
+  const [overview, setOverview] = useState<DuelOverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [myWeeklyRank, setMyWeeklyRank] = useState<number | null>(null);
+  const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
+
+  // Lobby state
+  const [selectedLesson, setSelectedLesson] = useState<DuelLessonCard | null>(null);
+  const [lobby, setLobby] = useState<DuelLobbyResponse | null>(null);
+  const [loadingLobby, setLoadingLobby] = useState(false);
+  const [queueSecondsLeft, setQueueSecondsLeft] = useState<number>(0);
+  const [queueTimedOut, setQueueTimedOut] = useState<boolean>(false);
+  const [showAlternatives, setShowAlternatives] = useState<boolean>(false);
+  const [startingFallback, setStartingFallback] = useState<"solo" | "deferred" | null>(null);
+  const [startingBlitzUnit, setStartingBlitzUnit] = useState<string | null>(null);
+  const [challengingId, setChallengingId] = useState<number | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<{
+    duelId: number;
+    challengerName: string;
+    unit: string;
+    lesson: string;
+  } | null>(null);
+
+  // Active arena state
+  const [activeDuelId, setActiveDuelId] = useState<number | null>(null);
+  const [duel, setDuel] = useState<ActiveDuelResponse | null>(null);
+  const [loadingDuel, setLoadingDuel] = useState(false);
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [lastFeedback, setLastFeedback] = useState<DuelAnswerFeedback | null>(null);
+  const [questionElapsedSec, setQuestionElapsedSec] = useState(0);
+
+  // Matching interactive state
+  const [activeLeftIdx, setActiveLeftIdx] = useState<number | null>(null);
+  const [matchingMap, setMatchingMap] = useState<Record<number, number>>({});
+
+  // Result state
+  const [result, setResult] = useState<DuelResultResponse | null>(null);
+  const [loadingResult, setLoadingResult] = useState(false);
+
+  // Leaderboard state
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<"weekly" | "all_time">("weekly");
+  const [leaderboard, setLeaderboard] = useState<DuelLeaderboardResponse | null>(null);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+
+  const loadOverview = useCallback(
+    async (subj?: string) => {
+      setLoadingOverview(true);
+      try {
+        const qs = subj ? `?subject=${encodeURIComponent(subj)}` : "";
+        const data = await studentApi<DuelOverviewResponse>(`/api/learning/duels/overview${qs}`);
+        setOverview(data);
+        const activeSubj = subj || data.activeSubject;
+        if (!subj && data.activeSubject) {
+          setSelectedSubject(data.activeSubject);
+        }
+        // Auto-expand the unit that has the student's current active lesson (progressive disclosure)
+        const currentUnit =
+          data.units.find((u) => u.lessons.some((l) => l.unlocked && !l.completed))?.unit ??
+          data.units[0]?.unit ??
+          null;
+        setExpandedUnit((prev) => prev ?? currentUnit);
+
+        if (activeSubj) {
+          studentApi<DuelLeaderboardResponse>(
+            `/api/learning/duels/leaderboard?subject=${encodeURIComponent(activeSubj)}&period=weekly`,
+          )
+            .then((lb) => setMyWeeklyRank(lb.myRank?.rank ?? null))
+            .catch(() => {});
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل ساحة التنافس",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingOverview(false);
+      }
+    },
+    [toast],
+  );
+
+  const loadLobby = useCallback(
+    async (subject: string, unit: string, lesson: string) => {
+      setLoadingLobby(true);
+      try {
+        const qs = new URLSearchParams({ subject, unit, lesson }).toString();
+        const data = await studentApi<DuelLobbyResponse>(`/api/learning/duels/lobby?${qs}`);
+        setLobby(data);
+        if (data.inQueue && data.myQueueExpiresAt) {
+          const diff = Math.max(
+            0,
+            Math.ceil((new Date(data.myQueueExpiresAt).getTime() - Date.now()) / 1000),
+          );
+          setQueueSecondsLeft(diff);
+        } else {
+          setQueueSecondsLeft(0);
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل قائمة المنافسين",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingLobby(false);
+      }
+    },
+    [toast],
+  );
+
+  const loadDuel = useCallback(
+    async (duelId: number) => {
+      setLoadingDuel(true);
+      try {
+        const data = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
+        setDuel(data);
+        setActiveDuelId(duelId);
+        setActiveLeftIdx(null);
+        setMatchingMap({});
+        setLastFeedback(null);
+        if (data.me.finished) {
+          setView("result");
+        } else {
+          setView("arena");
+        }
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل المبارزة",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingDuel(false);
+      }
+    },
+    [toast],
+  );
+
+  const loadResult = useCallback(
+    async (duelId: number) => {
+      setLoadingResult(true);
+      try {
+        const data = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
+        setResult(data);
+        setView("result");
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل النتيجة",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingResult(false);
+      }
+    },
+    [toast],
+  );
+
+  const loadLeaderboard = useCallback(
+    async (subject: string, period: "weekly" | "all_time") => {
+      setLoadingLeaderboard(true);
+      try {
+        const qs = new URLSearchParams({ subject, period }).toString();
+        const data = await studentApi<DuelLeaderboardResponse>(
+          `/api/learning/duels/leaderboard?${qs}`,
+        );
+        setLeaderboard(data);
+        if (period === "weekly") setMyWeeklyRank(data.myRank?.rank ?? null);
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل لوحة الصدارة",
+          description: err instanceof Error ? err.message : "حاول مرة أخرى",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingLeaderboard(false);
+      }
+    },
+    [toast],
+  );
+
+  const handleWsEvent = useCallback(
+    (evt: IncomingDuelEvent) => {
+      if (evt.type === "duel:challenge" && evt.payload) {
+        setIncomingChallenge({
+          duelId: Number(evt.payload.duelId),
+          challengerName: String(evt.payload.challengerName || "منافس"),
+          unit: String(evt.payload.unit || ""),
+          lesson: String(evt.payload.lesson || ""),
+        });
+        toast({
+          title: "تحدي جديد وصلك الآن",
+          description: `${evt.payload.challengerName} يتحداك في ${evt.payload.lesson}`,
+        });
+      } else if (evt.type === "duel:started" && evt.payload?.duelId) {
+        const dId = Number(evt.payload.duelId);
+        setIncomingChallenge(null);
+        void loadDuel(dId);
+      } else if (evt.type === "duel:progress" && evt.payload?.duelId) {
+        const dId = Number(evt.payload.duelId);
+        const actorId = Number(evt.payload.studentId);
+        setDuel((prev) => {
+          if (!prev || prev.id !== dId) return prev;
+          if (prev.opponent && prev.opponent.studentId === actorId) {
+            return {
+              ...prev,
+              opponent: {
+                ...prev.opponent,
+                currentIndex: Number(evt.payload?.currentIndex ?? prev.opponent.currentIndex),
+                correctCount: Number(evt.payload?.correctCount ?? prev.opponent.correctCount),
+                score: Number(evt.payload?.score ?? prev.opponent.score),
+                totalTimeMs: Number(evt.payload?.totalTimeMs ?? prev.opponent.totalTimeMs),
+                finished: Boolean(evt.payload?.finished ?? prev.opponent.finished),
+              },
+            };
+          }
+          return prev;
+        });
+      } else if (evt.type === "duel:finished" && evt.payload?.duelId) {
+        const dId = Number(evt.payload.duelId);
+        if (activeDuelId === dId || result?.id === dId) {
+          void loadResult(dId);
+          void loadOverview(selectedSubject || undefined);
+        }
+      } else if (evt.type === "duel:declined") {
+        toast({ title: "تم إلغاء التحدي من قبل المنافس" });
+      }
+    },
+    [activeDuelId, loadDuel, loadOverview, loadResult, result?.id, selectedSubject, toast],
+  );
+
+  useDuelsSocket(handleWsEvent);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    if (queueSecondsLeft <= 0) return;
+    const t = window.setInterval(() => {
+      setQueueSecondsLeft((s) => {
+        if (s <= 1) {
+          setQueueTimedOut(true);
+          setShowAlternatives(true);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [queueSecondsLeft]);
+
+  // Auto-dismiss brief answer feedback after 1.6s so it never distracts on the next question
+  useEffect(() => {
+    if (!lastFeedback) return;
+    const t = window.setTimeout(() => setLastFeedback(null), 1600);
+    return () => clearTimeout(t);
+  }, [lastFeedback]);
+
+  useEffect(() => {
+    if (view !== "arena" || !duel || duel.me.finished) return;
+    setQuestionElapsedSec(0);
+    const t = window.setInterval(() => {
+      setQuestionElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished]);
+
+  useEffect(() => {
+    if (view !== "result" || !result || result.outcome !== "waiting_opponent") return;
+    const t = window.setInterval(() => {
+      void loadResult(result.id);
+    }, 3000);
+    return () => clearInterval(t);
+  }, [view, result, loadResult]);
+
+  const activeSubject = selectedSubject || overview?.activeSubject || "";
+
+  const nextActiveLesson = useMemo(() => {
+    if (!overview) return null;
+    for (const u of overview.units) {
+      for (const l of u.lessons) {
+        if (l.unlocked && !l.completed) return l;
+      }
+    }
+    return overview.units[0]?.lessons[0] ?? null;
+  }, [overview]);
+
+  const handleOpenLessonLobby = (lessonCard: DuelLessonCard) => {
+    if (!lessonCard.unlocked) {
+      toast({
+        title: "هذا المستوى مقفول",
+        description: "اكسب مبارزة في الدرس السابق لفتحه.",
+      });
+      return;
+    }
+    setSelectedLesson(lessonCard);
+    setShowAlternatives(false);
+    setQueueTimedOut(false);
+    setView("lobby");
+    void loadLobby(activeSubject, lessonCard.unit, lessonCard.lesson);
+  };
+
+  const handleToggleQueue = async () => {
+    if (!selectedLesson || !activeSubject) return;
+    try {
+      if (lobby?.inQueue) {
+        await studentApi("/api/learning/duels/queue/leave", { method: "POST" });
+        setQueueSecondsLeft(0);
+        setQueueTimedOut(false);
+      } else {
+        await studentApi("/api/learning/duels/queue/join", {
+          method: "POST",
+          body: JSON.stringify({
+            subject: activeSubject,
+            unit: selectedLesson.unit,
+            lesson: selectedLesson.lesson,
+          }),
+        });
+        setQueueTimedOut(false);
+        setQueueSecondsLeft(60);
+      }
+      await loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
+    } catch (err) {
+      toast({
+        title: "تعذر تحديث قائمة الانتظار",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleChallengeOpponent = async (opponentId: number) => {
+    if (!selectedLesson || !activeSubject) return;
+    setChallengingId(opponentId);
+    try {
+      const res = await studentApi<{ duelId: number; status: string; autoStarted: boolean }>(
+        "/api/learning/duels/challenge",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: activeSubject,
+            unit: selectedLesson.unit,
+            lesson: selectedLesson.lesson,
+            opponentId,
+          }),
+        },
+      );
+      if (res.autoStarted || res.status === "active") {
+        await loadDuel(res.duelId);
+      } else {
+        toast({
+          title: "تم إرسال التحدي",
+          description: "بانتظار قبول المنافس لبدء المبارزة.",
+        });
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر بدء التحدي",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setChallengingId(null);
+    }
+  };
+
+  const handleStartSoloTrial = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("solo");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/solo-trial", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      setQueueTimedOut(false);
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء المحاولة الفردية",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleStartDeferred = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("deferred");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/deferred", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      setQueueTimedOut(false);
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر إنشاء التحدي المؤجل",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleJoinDeferred = async (duelId: number) => {
+    try {
+      await studentApi(`/api/learning/duels/${duelId}/join-deferred`, { method: "POST" });
+      await loadDuel(duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر قبول التحدي المؤجل",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleStartUnitBlitz = async (unitName: string) => {
+    if (!activeSubject || startingBlitzUnit) return;
+    setStartingBlitzUnit(unitName);
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/unit-blitz/start", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: unitName,
+        }),
+      });
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء جولة لمّ الوحدة",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingBlitzUnit(null);
+    }
+  };
+
+  const handleAcceptChallenge = async (duelId: number) => {
+    try {
+      await studentApi(`/api/learning/duels/${duelId}/accept`, { method: "POST" });
+      setIncomingChallenge(null);
+      await loadDuel(duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر قبول التحدي",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDeclineChallenge = async (duelId: number) => {
+    try {
+      await studentApi(`/api/learning/duels/${duelId}/decline`, { method: "POST" });
+      setIncomingChallenge(null);
+      void loadOverview(activeSubject || undefined);
+    } catch {
+      setIncomingChallenge(null);
+    }
+  };
+
+  const currentQuestion = useMemo(() => {
+    if (!duel || duel.me.finished) return null;
+    return duel.questions[duel.me.currentIndex] ?? null;
+  }, [duel]);
+
+  const submitAnswer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
+    if (!duel || !currentQuestion || submittingAnswer) return;
+    setSubmittingAnswer(true);
+    try {
+      const fb = await studentApi<DuelAnswerFeedback>(`/api/learning/duels/${duel.id}/answer`, {
+        method: "POST",
+        body: JSON.stringify({
+          displayIndex: currentQuestion.displayIndex,
+          ...payload,
+        }),
+      });
+      setLastFeedback(fb);
+      setActiveLeftIdx(null);
+      setMatchingMap({});
+
+      setDuel((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          me: {
+            ...prev.me,
+            currentIndex: fb.currentIndex,
+            correctCount: fb.correctCount,
+            score: fb.score,
+            finished: fb.finished,
+          },
+        };
+      });
+
+      if (fb.finished) {
+        await loadResult(duel.id);
+        void loadOverview(activeSubject || undefined);
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر تسجيل الإجابة",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setSubmittingAnswer(false);
+    }
+  };
+
+  const handlePairRightItem = (rightIdx: number) => {
+    if (activeLeftIdx === null) {
+      toast({ title: "اختر عنصرًا من القائمة (أ) أولًا" });
+      return;
+    }
+    setMatchingMap((prev) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(next)) {
+        if (v === rightIdx) delete next[Number(k)];
+      }
+      next[activeLeftIdx] = rightIdx;
+      return next;
+    });
+    setActiveLeftIdx(null);
+  };
+
+  const handleOpenLeaderboard = () => {
+    setView("leaderboard");
+    if (activeSubject) {
+      void loadLeaderboard(activeSubject, leaderboardPeriod);
+    }
+  };
+
+  const incomingBanner = incomingChallenge ? (
+    <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+          <Swords className="h-5 w-5" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-bold truncate">
+            تحدي مباشر من {incomingChallenge.challengerName}
+          </p>
+          <p className="text-xs text-muted-foreground truncate mt-0.5">
+            {incomingChallenge.lesson}
+          </p>
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl"
+          onClick={() => void handleAcceptChallenge(incomingChallenge.duelId)}
+        >
+          قبول وبدء المبارزة
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="rounded-xl font-semibold"
+          onClick={() => void handleDeclineChallenge(incomingChallenge.duelId)}
+        >
+          رفض
+        </Button>
+      </div>
+    </div>
+  ) : null;
+
+  if (loadingOverview && !overview) {
+    return (
+      <div className="grid place-items-center py-20" dir="rtl">
+        <div className="flex flex-col items-center gap-3 text-muted-foreground">
+          <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
+          <span className="text-sm font-semibold">جارٍ تجهيز ساحة التنافس...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 3: CALM, FOCUSED ARENA (شاشة المبارزة)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "arena" && duel) {
+    const totalLeft = currentQuestion?.leftItems?.length ?? 0;
+    const allMatched = totalLeft > 0 && Object.keys(matchingMap).length === totalLeft;
+    const progressPct = Math.round((duel.me.currentIndex / Math.max(1, duel.totalQuestions)) * 100);
+
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        {/* Clean Minimal Top Bar */}
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-bold text-muted-foreground truncate">{duel.lesson}</p>
+          <button
+            type="button"
+            onClick={() => setView("map")}
+            aria-label="خروج"
+            className="h-9 w-9 shrink-0 rounded-xl bg-card border border-border/70 grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Calm Live Scoreboard */}
+        <div className="rounded-2xl border border-border/70 bg-card p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <PlayerBadgeAvatar
+              name={duel.me.name}
+              avatarUrl={duel.me.avatarUrl}
+              id={duel.me.studentId}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground font-semibold">أنت</p>
+              <p className="text-xl font-extrabold text-[#2563EB] tabular-nums leading-tight">
+                {duel.me.correctCount}
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0 px-3.5 py-1.5 rounded-xl bg-muted/70 text-center">
+            <span className="text-sm font-bold text-foreground tabular-nums">
+              {formatClockMMSS(questionElapsedSec * 1000)}
+            </span>
+          </div>
+
+          {duel.opponent ? (
+            <div className="flex items-center justify-end gap-2.5 min-w-0 flex-1 text-left">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground font-semibold truncate">
+                  {duel.opponent.name.split(" ")[0]}
+                </p>
+                <p className="text-xl font-extrabold text-foreground tabular-nums leading-tight">
+                  {duel.opponent.correctCount}
+                </p>
+              </div>
+              <PlayerBadgeAvatar
+                name={duel.opponent.name}
+                avatarUrl={duel.opponent.avatarUrl}
+                id={duel.opponent.studentId + 2}
+                size="sm"
+              />
+            </div>
+          ) : (
+            <div className="flex-1 text-left">
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-bold">
+                {duel.mode === "unit_blitz"
+                  ? "لمّ الوحدة"
+                  : duel.mode === "solo_trial"
+                    ? "ضد الساعة"
+                    : "تحدي مؤجل"}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Single Clean Progress Bar + Question Number */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+            <span>
+              سؤال {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} من {duel.totalQuestions}
+            </span>
+            {currentQuestion && (
+              <span>
+                {currentQuestion.questionType === "mcq"
+                  ? "اختيار من متعدد"
+                  : currentQuestion.questionType === "true_false"
+                    ? "صح أو خطأ"
+                    : "توصيل"}
+              </span>
+            )}
+          </div>
+          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
+              style={{ width: `${Math.max(5, progressPct)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Brief Auto-Dismissing Feedback Pill */}
+        {lastFeedback && (
+          <div
+            className={`rounded-xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2 ${
+              lastFeedback.isCorrect
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {lastFeedback.isCorrect ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 shrink-0" />
+              )}
+              {lastFeedback.isCorrect
+                ? `إجابة صحيحة (+${lastFeedback.pointsAwarded} نقطة)`
+                : "إجابة غير صحيحة — ستظهر في مراجعة الأخطاء"}
+            </span>
+          </div>
+        )}
+
+        {/* Question Card + Generous Spacing */}
+        {loadingDuel || !currentQuestion ? (
+          <div className="rounded-2xl border border-border/70 bg-card p-12 grid place-items-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-border/70 bg-card p-5 sm:p-6 space-y-4">
+              <div className="text-base sm:text-[18px] font-bold leading-[1.8] text-foreground">
+                <BidiStatement text={currentQuestion.prompt} />
+              </div>
+              {currentQuestion.imageUrl && (
+                <img
+                  src={currentQuestion.imageUrl}
+                  alt="صورة السؤال"
+                  className="w-full max-h-56 object-contain rounded-xl border border-border/70 bg-muted/30"
+                />
+              )}
+            </div>
+
+            {/* MCQ Options — Calm, Roomy, Easy to Tap */}
+            {currentQuestion.questionType === "mcq" && (
+              <div className="space-y-3">
+                {(currentQuestion.options ?? []).map((opt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={submittingAnswer}
+                    onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                    className="w-full min-h-[56px] text-right rounded-2xl border border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 disabled:opacity-50"
+                  >
+                    <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-bold">
+                      {ARABIC_OPTION_LETTERS[idx] ?? idx + 1}
+                    </span>
+                    <span className="flex-1 leading-relaxed break-words">
+                      <BidiStatement text={opt} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* True / False Options — Strictly Colored by Text */}
+            {currentQuestion.questionType === "true_false" && (
+              <div className="grid grid-cols-2 gap-3.5">
+                {(currentQuestion.options ?? []).map((opt, idx) => {
+                  const norm = String(opt || "").trim().toLowerCase();
+                  const isTrueOpt =
+                    norm === "صح" ||
+                    norm === "صواب" ||
+                    norm === "true" ||
+                    norm.startsWith("صح") ||
+                    norm.startsWith("صواب") ||
+                    norm.startsWith("true");
+                  const isFalseOpt =
+                    norm === "خطأ" ||
+                    norm === "غلط" ||
+                    norm === "false" ||
+                    norm.startsWith("خطأ") ||
+                    norm.startsWith("غلط") ||
+                    norm.startsWith("false");
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={submittingAnswer}
+                      onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                      className={`min-h-[60px] rounded-2xl border-2 px-4 py-4 font-bold text-base transition-all active:scale-[0.98] disabled:opacity-50 ${
+                        isTrueOpt
+                          ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
+                          : isFalseOpt
+                            ? "border-rose-200 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                            : "border-border bg-card text-foreground hover:border-[#2563EB]"
+                      }`}
+                    >
+                      <BidiStatement text={opt} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Matching Interactive UI */}
+            {currentQuestion.questionType === "matching" && (
+              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
+                <p className="text-xs text-muted-foreground font-semibold">
+                  اضغط على عنصر من القائمة (أ) ثم اختر ما يناسبه في القائمة (ب):
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-[#2563EB] px-1">القائمة (أ)</div>
+                    {(currentQuestion.leftItems ?? []).map((leftText, lIdx) => {
+                      const pairedRight = matchingMap[lIdx];
+                      const isSelected = activeLeftIdx === lIdx;
+                      const colorCls =
+                        pairedRight !== undefined
+                          ? MATCH_PAIR_COLORS[lIdx % MATCH_PAIR_COLORS.length]
+                          : isSelected
+                            ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
+                            : "border-border bg-background";
+                      return (
+                        <button
+                          key={lIdx}
+                          type="button"
+                          onClick={() => setActiveLeftIdx(isSelected ? null : lIdx)}
+                          className={`w-full text-right rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
+                        >
+                          <span className="leading-snug whitespace-normal break-words">{leftText}</span>
+                          <span className="shrink-0 h-5 w-5 rounded-full bg-black/15 grid place-items-center text-[11px] font-bold">
+                            {lIdx + 1}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-muted-foreground px-1">القائمة (ب)</div>
+                    {(currentQuestion.rightItems ?? []).map((rightText, rIdx) => {
+                      const matchedLeftEntry = Object.entries(matchingMap).find(
+                        ([, v]) => v === rIdx,
+                      );
+                      const matchedLeftIdx = matchedLeftEntry ? Number(matchedLeftEntry[0]) : null;
+                      const colorCls =
+                        matchedLeftIdx !== null
+                          ? MATCH_PAIR_COLORS[matchedLeftIdx % MATCH_PAIR_COLORS.length]
+                          : activeLeftIdx !== null
+                            ? "border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/40 dark:bg-[#2563EB]/10"
+                            : "border-border bg-background";
+                      return (
+                        <button
+                          key={rIdx}
+                          type="button"
+                          onClick={() => handlePairRightItem(rIdx)}
+                          className={`w-full text-right rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
+                        >
+                          <span className="leading-snug whitespace-normal break-words">{rightText}</span>
+                          {matchedLeftIdx !== null && (
+                            <span className="shrink-0 h-5 w-5 rounded-full bg-black/20 grid place-items-center text-[11px] font-bold">
+                              {matchedLeftIdx + 1}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <Button
+                  className="w-full h-12 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold gap-2"
+                  disabled={!allMatched || submittingAnswer}
+                  onClick={() => {
+                    const arr = Array.from({ length: totalLeft }, (_, i) => matchingMap[i]);
+                    void submitAnswer({ matchingSelection: arr });
+                  }}
+                >
+                  {submittingAnswer ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Link2 className="h-4 w-4" />
+                  )}
+                  تأكيد التوصيل ({Object.keys(matchingMap).length} / {totalLeft})
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 4: RESULT & MISTAKE REVIEW (النتيجة ومراجعة الأخطاء)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "result" && result) {
+    const isWin = result.outcome === "win";
+    const isLoss = result.outcome === "loss";
+    const isWaiting = result.outcome === "waiting_opponent";
+    const isDeferredWaiting = result.outcome === "deferred_waiting";
+    const mistakesOnly = result.review.filter((r) => !r.isCorrect);
+
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        {/* Clean Header */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-extrabold">نتيجة المبارزة</h1>
+            <p className="text-xs text-muted-foreground truncate mt-0.5">{result.lesson}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setView("map");
+              void loadOverview(activeSubject || undefined);
+            }}
+            className="h-9 w-9 shrink-0 rounded-xl bg-card border border-border/70 grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Hero Outcome Card */}
+        <div
+          className={`rounded-2xl p-5 text-white space-y-4 ${
+            isWin
+              ? "bg-gradient-to-bl from-[#2563EB] to-[#1D4ED8]"
+              : isLoss
+                ? "bg-slate-800 dark:bg-slate-900"
+                : "bg-amber-600"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-11 w-11 rounded-xl bg-white/15 grid place-items-center shrink-0">
+                {isWin ? (
+                  <Trophy className="h-6 w-6 text-amber-300" />
+                ) : isLoss ? (
+                  <Swords className="h-5 w-5 text-white" />
+                ) : (
+                  <Clock className="h-5 w-5 text-white" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold">
+                  {result.mode === "unit_blitz"
+                    ? "اكتملت جولة لمّ الوحدة"
+                    : isWin
+                      ? result.mode === "solo_trial"
+                        ? "نجحت في التحدي!"
+                        : "مبروك، فزت بالمبارزة!"
+                      : isLoss
+                        ? "محاولة جيدة، جرّب مرة أخرى"
+                        : isDeferredWaiting
+                          ? "تم إرسال التحدي المؤجل"
+                          : isWaiting
+                            ? "بانتظار إنهاء خصمك..."
+                            : "تعادل"}
+                </h2>
+                <p className="text-xs text-white/85 mt-0.5">
+                  {result.unitBlitzEvaluation
+                    ? result.unitBlitzEvaluation.tierLabel
+                    : isDeferredWaiting
+                      ? "ستصلك النتيجة بإشعار فور انتهاء المنافس"
+                      : `حصلت على ${result.me.score} نقطة`}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-xl bg-white text-[#1D4ED8] px-3 py-1.5 text-sm font-extrabold shrink-0">
+              +{result.me.score} نقطة
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 items-center text-center pt-1">
+            <div>
+              <p className="text-xs text-white/80">أنت</p>
+              <p className="text-3xl font-extrabold tabular-nums mt-0.5">{result.me.correctCount}</p>
+              <p className="text-xs text-white/80 mt-0.5">{formatClockMMSS(result.me.totalTimeMs)}</p>
+            </div>
+            <div className="text-xl font-bold text-white/40">—</div>
+            <div>
+              <p className="text-xs text-white/80 truncate">
+                {result.opponent?.name.split(" ")[0] ?? (result.mode === "unit_blitz" ? "من أصل" : "المنافس")}
+              </p>
+              <p className="text-3xl font-extrabold tabular-nums mt-0.5">
+                {result.opponent
+                  ? result.opponent.finished
+                    ? result.opponent.correctCount
+                    : "…"
+                  : result.totalQuestions}
+              </p>
+              <p className="text-xs text-white/80 mt-0.5">
+                {result.opponent
+                  ? result.opponent.finished
+                    ? formatClockMMSS(result.opponent.totalTimeMs)
+                    : "جارٍ اللعب"
+                  : "سؤال"}
+              </p>
+            </div>
+          </div>
+
+          {result.unlockedNextLesson && (
+            <div className="rounded-xl bg-emerald-500/25 border border-emerald-300/40 px-3 py-2 text-center text-xs font-bold flex items-center justify-center gap-1.5">
+              <Unlock className="h-4 w-4 text-emerald-200" />
+              تم فتح المستوى التالي في المنهج
+            </div>
+          )}
+        </div>
+
+        {/* 3 Clean Metrics */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
+            <p className="text-lg font-extrabold text-foreground tabular-nums">{result.accuracyPercent}%</p>
+            <p className="text-xs text-muted-foreground mt-0.5">دقة الإجابات</p>
+          </div>
+          <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
+            <p className="text-lg font-extrabold text-[#2563EB] tabular-nums">
+              {formatFastestSec(result.fastestAnswerMs)}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">أسرع إجابة</p>
+          </div>
+          <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
+            <p className="text-lg font-extrabold text-foreground tabular-nums">{result.totalQuestions}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">عدد الأسئلة</p>
+          </div>
+        </div>
+
+        {/* Unit Blitz Lesson Breakdown */}
+        {result.unitBlitzEvaluation && result.unitBlitzEvaluation.lessonBreakdown.length > 0 && (
+          <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
+            <h3 className="text-sm font-bold">تقييمك في دروس الوحدة</h3>
+            <div className="space-y-3">
+              {result.unitBlitzEvaluation.lessonBreakdown.map((lb) => (
+                <div key={lb.lesson} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span className="truncate">{lb.lesson}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {lb.correct}/{lb.total} ({lb.accuracy}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        lb.accuracy >= 80
+                          ? "bg-emerald-500"
+                          : lb.accuracy >= 50
+                            ? "bg-amber-500"
+                            : "bg-rose-500"
+                      }`}
+                      style={{ width: `${Math.max(4, lb.accuracy)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Mistake Review */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold">مراجعة الأخطاء</h3>
+            <span className="text-xs font-semibold text-muted-foreground">
+              {mistakesOnly.length > 0 ? `${mistakesOnly.length} أخطاء` : "إجاباتك كلها صحيحة"}
+            </span>
+          </div>
+
+          {loadingResult ? (
+            <div className="py-6 grid place-items-center">
+              <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {(mistakesOnly.length > 0 ? mistakesOnly : result.review).map((item) => (
+                <div
+                  key={item.displayIndex}
+                  className="rounded-2xl border border-border/70 bg-card p-4 space-y-3"
+                >
+                  <p className="text-sm font-bold leading-relaxed">
+                    <BidiStatement text={item.prompt} />
+                  </p>
+
+                  {!item.isCorrect && (
+                    <div className="flex items-start gap-2 text-xs">
+                      <span className="shrink-0 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 px-2 py-0.5 font-bold">
+                        إجابتك
+                      </span>
+                      <span className="font-semibold text-rose-600 dark:text-rose-300 leading-relaxed">
+                        <BidiStatement text={item.yourAnswerText} />
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-2 text-xs">
+                    <span className="shrink-0 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-bold">
+                      الصح
+                    </span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                      <BidiStatement text={item.correctAnswerText} />
+                    </span>
+                  </div>
+
+                  {item.explanation && (
+                    <div className="border-t border-border/60 pt-2.5 text-xs text-muted-foreground leading-relaxed">
+                      <BidiStatement text={item.explanation} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Single Clear Primary Action + Calm Back Link */}
+        <div className="space-y-2 pt-2">
+          <Button
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-2"
+            onClick={() => {
+              if (selectedLesson) {
+                setView("lobby");
+                void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
+              } else {
+                setView("map");
+                void loadOverview(activeSubject || undefined);
+              }
+            }}
+          >
+            <RotateCcw className="h-4 w-4" />
+            نافس مرة أخرى
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              setView("map");
+              void loadOverview(activeSubject || undefined);
+            }}
+            className="w-full py-2.5 text-center text-sm font-semibold text-muted-foreground hover:text-foreground"
+          >
+            العودة إلى المستويات
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 2: CALM, FOCUSED LOBBY (اختيار المنافس)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "lobby" && selectedLesson) {
+    const hasOpponents = (lobby?.opponents.length ?? 0) > 0;
+    const showFallbackBox = queueTimedOut || !hasOpponents || showAlternatives;
+
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        {incomingBanner}
+
+        {/* Clean Header */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setView("map");
+                void loadOverview(activeSubject || undefined);
+              }}
+              aria-label="رجوع"
+              className="h-9 w-9 shrink-0 rounded-xl bg-card border border-border/70 grid place-items-center text-foreground hover:bg-muted"
+            >
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-extrabold leading-tight">اختر منافسك</h1>
+              <p className="text-xs text-muted-foreground truncate mt-0.5">
+                {selectedLesson.lesson}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson)}
+            aria-label="تحديث"
+            className="h-9 w-9 shrink-0 rounded-xl bg-card border border-border/70 grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <RefreshCw className={`h-4 w-4 ${loadingLobby ? "animate-spin text-[#2563EB]" : ""}`} />
+          </button>
+        </div>
+
+        {/* Waiting Queue Status (only visible when student joins queue) */}
+        {lobby?.inQueue ? (
+          <div className="rounded-2xl border-2 border-dashed border-[#2563EB]/50 bg-[#EFF6FF]/60 dark:bg-[#2563EB]/10 p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Loader2 className="h-5 w-5 text-[#2563EB] animate-spin shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold">في انتظار منافس...</p>
+                <p className="text-xs text-muted-foreground">
+                  الوقت المتبقي: 0:{String(queueSecondsLeft).padStart(2, "0")}
+                </p>
+              </div>
+            </div>
+            <Button size="sm" variant="outline" className="rounded-xl font-semibold" onClick={() => void handleToggleQueue()}>
+              إلغاء
+            </Button>
+          </div>
+        ) : (
+          <Button
+            onClick={() => void handleToggleQueue()}
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-2"
+          >
+            <Search className="h-4 w-4" />
+            ادخل قائمة الانتظار
+          </Button>
+        )}
+
+        {/* Waiting Opponents List */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold">
+              جاهزون على نفس الدرس ({lobby?.opponents.length ?? 0})
+            </h2>
+            <span className="text-xs text-muted-foreground">الأقرب لمستواك</span>
+          </div>
+
+          {loadingLobby && !lobby ? (
+            <div className="py-10 grid place-items-center">
+              <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
+            </div>
+          ) : !hasOpponents ? (
+            <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center space-y-1.5">
+              <Users className="h-7 w-7 mx-auto text-muted-foreground/60" />
+              <p className="text-sm font-bold">لا يوجد منافسون منتظرون الآن</p>
+              <p className="text-xs text-muted-foreground">
+                يمكنك الدخول في قائمة الانتظار أو اللعب فورًا بالبدائل بالأسفل.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {lobby!.opponents.map((opp) => (
+                <div
+                  key={opp.studentId}
+                  className="rounded-2xl border border-border/70 bg-card p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PlayerBadgeAvatar
+                      name={opp.name}
+                      avatarUrl={opp.avatarUrl}
+                      id={opp.studentId}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{opp.name}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        المستوى {opp.level} · {opp.wins} فوز
+                      </p>
+                    </div>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    disabled={!opp.canChallenge || challengingId === opp.studentId}
+                    onClick={() => void handleChallengeOpponent(opp.studentId)}
+                    className="shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 hover:bg-[#2563EB] hover:text-white font-bold px-4 border-0 shadow-none"
+                  >
+                    {challengingId === opp.studentId ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : opp.canChallenge ? (
+                      "تحدّ"
+                    ) : (
+                      "حدّك اليوم"
+                    )}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Open Deferred Challenges */}
+        {lobby?.deferredChallenges && lobby.deferredChallenges.length > 0 && (
+          <div className="space-y-2.5">
+            <h2 className="text-sm font-bold">تحديات مؤجلة جاهزة للرد</h2>
+            <div className="space-y-2">
+              {lobby.deferredChallenges.map((dc) => (
+                <div
+                  key={dc.duelId}
+                  className="rounded-2xl border border-border/70 bg-card p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PlayerBadgeAvatar
+                      name={dc.challengerName}
+                      avatarUrl={dc.challengerAvatar}
+                      id={dc.challengerId}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{dc.challengerName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        تحدي مؤجل · {dc.totalQuestions} أسئلة
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!dc.canAccept}
+                    onClick={() => void handleJoinDeferred(dc.duelId)}
+                    className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold px-4"
+                  >
+                    {dc.canAccept ? "اقبل" : "حدّك اليوم"}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Progressive Disclosure for Solo / Deferred Alternatives */}
+        {!showFallbackBox ? (
+          <button
+            type="button"
+            onClick={() => setShowAlternatives(true)}
+            className="w-full py-2 text-center text-xs font-semibold text-muted-foreground hover:text-[#2563EB] flex items-center justify-center gap-1"
+          >
+            أو العب فورًا بدون انتظار (تحدي مؤجل / ضد الساعة)
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
+            <p className="text-xs font-bold text-muted-foreground">
+              {queueTimedOut ? "مرّت 60 ثانية بدون منافس — اختر طريقة اللعب:" : "بدائل اللعب الفوري:"}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Button
+                variant="outline"
+                disabled={startingFallback !== null}
+                onClick={() => void handleStartDeferred()}
+                className="h-11 rounded-xl font-bold text-xs gap-2"
+              >
+                {startingFallback === "deferred" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Swords className="h-4 w-4 text-[#2563EB]" />
+                )}
+                تحدي مؤجل (24 ساعة)
+              </Button>
+              <Button
+                variant="outline"
+                disabled={startingFallback !== null}
+                onClick={() => void handleStartSoloTrial()}
+                className="h-11 rounded-xl font-bold text-xs gap-2"
+              >
+                {startingFallback === "solo" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Clock className="h-4 w-4 text-amber-600" />
+                )}
+                محاولة فردية ضد الساعة
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 5: CLEAN LEADERBOARD (لوحة الصدارة)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "leaderboard") {
+    const podium1 = leaderboard?.top10[0] ?? null;
+    const podium2 = leaderboard?.top10[1] ?? null;
+    const podium3 = leaderboard?.top10[2] ?? null;
+    const restRows = leaderboard?.top10.slice(3) ?? [];
+
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold">لوحة الصدارة</h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="rounded-xl font-bold gap-1.5"
+            onClick={() => setView("map")}
+          >
+            <ArrowRight className="h-4 w-4" />
+            المستويات
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setLeaderboardPeriod("weekly");
+              if (activeSubject) void loadLeaderboard(activeSubject, "weekly");
+            }}
+            className={`rounded-xl py-2.5 text-xs font-bold transition-all ${
+              leaderboardPeriod === "weekly"
+                ? "bg-card text-[#2563EB] shadow-xs"
+                : "text-muted-foreground"
+            }`}
+          >
+            هذا الأسبوع
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLeaderboardPeriod("all_time");
+              if (activeSubject) void loadLeaderboard(activeSubject, "all_time");
+            }}
+            className={`rounded-xl py-2.5 text-xs font-bold transition-all ${
+              leaderboardPeriod === "all_time"
+                ? "bg-card text-[#2563EB] shadow-xs"
+                : "text-muted-foreground"
+            }`}
+          >
+            كل الأوقات
+          </button>
+        </div>
+
+        {loadingLeaderboard ? (
+          <div className="py-16 grid place-items-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
+          </div>
+        ) : !leaderboard || leaderboard.top10.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
+            <p className="text-sm font-semibold text-muted-foreground">
+              لا توجد نتائج مسجلة بعد.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Top 3 Podium */}
+            <div className="grid grid-cols-3 items-end gap-2.5 pt-3">
+              {podium2 ? (
+                <div className="relative rounded-2xl border border-border/70 bg-card p-3 pt-5 text-center space-y-2">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold grid place-items-center">
+                    2
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar name={podium2.name} avatarUrl={podium2.avatarUrl} id={podium2.studentId} size="md" />
+                  </div>
+                  <p className="text-xs font-bold truncate">{podium2.name}</p>
+                  <p className="text-sm font-extrabold text-[#2563EB] tabular-nums">
+                    {podium2.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+
+              {podium1 ? (
+                <div className="relative rounded-2xl bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] text-white p-3.5 pt-6 text-center space-y-2 -mt-3">
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 h-7 w-7 rounded-full bg-amber-400 text-amber-950 grid place-items-center">
+                    <Crown className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar name={podium1.name} avatarUrl={podium1.avatarUrl} id={podium1.studentId + 3} size="lg" />
+                  </div>
+                  <p className="text-xs font-bold truncate">{podium1.name}</p>
+                  <p className="text-base font-extrabold tabular-nums">
+                    {podium1.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+
+              {podium3 ? (
+                <div className="relative rounded-2xl border border-border/70 bg-card p-3 pt-5 text-center space-y-2">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-bold grid place-items-center">
+                    3
+                  </span>
+                  <div className="flex justify-center">
+                    <PlayerBadgeAvatar name={podium3.name} avatarUrl={podium3.avatarUrl} id={podium3.studentId + 1} size="md" />
+                  </div>
+                  <p className="text-xs font-bold truncate">{podium3.name}</p>
+                  <p className="text-sm font-extrabold text-[#2563EB] tabular-nums">
+                    {podium3.points.toLocaleString("en-US")}
+                  </p>
+                </div>
+              ) : <div />}
+            </div>
+
+            {/* Ranks #4 - #10 */}
+            <div className="space-y-2">
+              {restRows.map((entry) => {
+                const isMe = entry.studentId === leaderboard.myRank?.studentId;
+                return (
+                  <div
+                    key={entry.studentId}
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+                      isMe
+                        ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
+                        : "border-border/70 bg-card"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-6 text-center text-xs font-bold text-muted-foreground tabular-nums">
+                        {entry.rank}
+                      </span>
+                      <PlayerBadgeAvatar name={entry.name} avatarUrl={entry.avatarUrl} id={entry.studentId} size="sm" />
+                      <span className="text-sm font-bold truncate">
+                        {entry.name} {isMe ? "(أنت)" : ""}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
+                      {entry.points.toLocaleString("en-US")} نقطة
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* My Rank Summary Card */}
+            {leaderboard.myRank && (
+              <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 shrink-0 rounded-xl bg-[#2563EB] text-white font-extrabold text-sm grid place-items-center">
+                    {leaderboard.myRank.rank}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold truncate">ترتيبك الحالي</p>
+                    <p className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-300">
+                      {leaderboard.myRank.rank === 1
+                        ? "أنت في المركز الأول حاليًا"
+                        : leaderboard.nextRankNumber
+                          ? `متبقي ${leaderboard.pointsToNextRank} نقطة لتصل للمركز ${leaderboard.nextRankNumber}`
+                          : `من إجمالي ${leaderboard.totalParticipants} طالب`}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-sm font-extrabold text-[#2563EB] tabular-nums shrink-0">
+                  {leaderboard.myRank.points.toLocaleString("en-US")} نقطة
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 1: CALM, SCANNABLE LEVELS MAP (المستويات)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const lp = overview?.levelProgress;
+  const prof = overview?.profile;
+
+  return (
+    <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+      {incomingBanner}
+
+      {/* Recovery Banner if student has an unfinished duel or pending invite */}
+      {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
+        <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-300">
+              {overview.activeDuels[0].status === "active"
+                ? "لديك مبارزة نشطة لم تكتمل"
+                : "لديك تحدي بانتظار الرد"}
+            </p>
+            <p className="text-sm font-bold text-foreground truncate mt-0.5">
+              {overview.activeDuels[0].lesson}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {overview.activeDuels[0].status === "active" ? (
+              <Button
+                size="sm"
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+                onClick={() => void loadDuel(overview.activeDuels[0].id)}
+              >
+                استكمل
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+                  onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
+                >
+                  قبول
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-xl font-semibold text-xs"
+                  onClick={() => void handleDeclineChallenge(overview.activeDuels[0].id)}
+                >
+                  إلغاء
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Clean Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-extrabold">التنافس والمستويات</h1>
+          <p className="text-xs text-muted-foreground truncate mt-0.5">
+            {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleOpenLeaderboard}
+          className="rounded-xl font-bold gap-1.5 shrink-0"
+        >
+          <Trophy className="h-4 w-4 text-amber-500" />
+          الصدارة
+        </Button>
+      </div>
+
+      {/* Calm, Scannable Student Progress Card */}
+      {lp && prof && (
+        <div className="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <PlayerBadgeAvatar name={studentName} avatarUrl={studentAvatar} id={1} size="md" />
+              <div className="min-w-0">
+                <h2 className="text-base font-bold truncate">{studentName}</h2>
+                <p className="text-xs text-muted-foreground">
+                  المستوى {lp.currentLevel} من {Math.max(1, lp.totalLevels)}
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 px-3 py-1.5 text-xs font-extrabold tabular-nums">
+              {prof.totalPoints.toLocaleString("en-US")} نقطة
+            </span>
+          </div>
+
+          {/* Single Clear Level Progress Bar */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="text-muted-foreground">
+                التقدم في المادة ({lp.completedLevels} من {lp.totalLevels} دروس)
+              </span>
+              <span className="font-bold text-[#2563EB] tabular-nums">{lp.progressPercent}%</span>
+            </div>
+            <div
+              className="h-2.5 w-full rounded-full bg-muted overflow-hidden"
+              role="progressbar"
+              aria-valuenow={lp.progressPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="عداد تقدم المستويات"
+            >
+              <div
+                className="h-full rounded-full bg-[#2563EB] transition-all duration-500"
+                style={{ width: `${Math.max(4, lp.progressPercent)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* 3 Quiet Stats */}
+          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border/60 pt-1 text-center">
+            <div className="px-2">
+              <p className="text-sm font-bold flex items-center justify-center gap-1">
+                <Flame className="h-3.5 w-3.5 text-orange-500" /> {prof.currentStreak} أيام
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">سلسلة يومية</p>
+            </div>
+            <div className="px-2">
+              <p className="text-sm font-bold flex items-center justify-center gap-1 tabular-nums">
+                <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />{" "}
+                {myWeeklyRank ? `#${myWeeklyRank}` : "—"}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">ترتيبك الأسبوعي</p>
+            </div>
+            <div className="px-2">
+              <p className="text-sm font-bold tabular-nums">{prof.wins}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">انتصارات</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Subject Switcher if multiple subjects exist */}
+      {overview && overview.subjects.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {overview.subjects.map((subj) => (
+            <button
+              key={subj}
+              type="button"
+              onClick={() => {
+                setSelectedSubject(subj);
+                void loadOverview(subj);
+              }}
+              className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold border transition-all ${
+                activeSubject === subj
+                  ? "bg-[#2563EB] text-white border-[#2563EB]"
+                  : "bg-card text-muted-foreground border-border"
+              }`}
+            >
+              {subj}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Collapsible Units — Only Active Unit Expanded by Default (Zero Wall of Text!) */}
+      {!overview || overview.units.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+          <Sparkles className="h-7 w-7 mx-auto text-muted-foreground/60" />
+          <p className="text-sm font-bold">لا توجد دروس متاحة للتنافس حاليًا</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {overview.units.map((unitGroup, uIdx) => {
+            const isExpanded = expandedUnit === unitGroup.unit;
+            return (
+              <div
+                key={unitGroup.unit}
+                className="rounded-2xl border border-border/70 bg-card overflow-hidden"
+              >
+                {/* Unit Header (Tap to Expand/Collapse) */}
+                <button
+                  type="button"
+                  onClick={() => setExpandedUnit(isExpanded ? null : unitGroup.unit)}
+                  className="w-full text-right p-4 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-[#2563EB]">الوحدة {uIdx + 1}</span>
+                      <span className="text-xs text-muted-foreground">
+                        · {unitGroup.completedCount} من {unitGroup.totalCount} دروس
+                      </span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-bold leading-snug truncate">
+                      {unitGroup.unit}
+                    </h3>
+                  </div>
+                  <ChevronDown
+                    className={`h-5 w-5 text-muted-foreground shrink-0 transition-transform ${
+                      isExpanded ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {/* Subtle Unit Progress Line */}
+                <div className="px-4 pb-3">
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
+                      style={{ width: `${unitGroup.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Expanded Lessons List */}
+                {isExpanded && (
+                  <div className="px-4 pb-4 space-y-2 border-t border-border/50 pt-3">
+                    {unitGroup.lessons.map((lessonCard, lIdx) => {
+                      const isCurrent = lessonCard.unlocked && !lessonCard.completed;
+                      return (
+                        <button
+                          key={`${lessonCard.unit}-${lessonCard.lesson}`}
+                          type="button"
+                          onClick={() => handleOpenLessonLobby(lessonCard)}
+                          className={`w-full text-right rounded-xl p-3 flex items-center justify-between gap-3 transition-all ${
+                            isCurrent
+                              ? "bg-[#EFF6FF] dark:bg-[#2563EB]/15 border border-[#2563EB]/30"
+                              : lessonCard.unlocked
+                                ? "hover:bg-muted/50 border border-transparent"
+                                : "opacity-55 border border-transparent"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`h-9 w-9 shrink-0 rounded-xl grid place-items-center font-bold text-sm ${
+                                lessonCard.completed
+                                  ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                  : lessonCard.unlocked
+                                    ? "bg-[#2563EB] text-white"
+                                    : "bg-muted text-muted-foreground"
+                              }`}
+                            >
+                              {lessonCard.completed ? (
+                                <Check className="h-4 w-4 stroke-[3]" />
+                              ) : lessonCard.unlocked ? (
+                                lIdx + 1
+                              ) : (
+                                <Lock className="h-4 w-4" />
+                              )}
+                            </div>
+
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold leading-snug truncate">
+                                {lessonCard.lesson}
+                              </p>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {lessonCard.completed
+                                  ? `مكتمل · ${lessonCard.bestScore} نقطة`
+                                  : lessonCard.unlocked
+                                    ? lessonCard.waitingCount > 0
+                                      ? `${lessonCard.waitingCount} منافسين جاهزين`
+                                      : "متاح الآن"
+                                    : "مقفول"}
+                              </p>
+                            </div>
+                          </div>
+
+                          {lessonCard.unlocked && !lessonCard.completed && (
+                            <span className="shrink-0 text-xs font-bold text-[#2563EB] flex items-center gap-0.5">
+                              ابدأ
+                              <ChevronLeft className="h-4 w-4" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    {/* Compact Secondary Unit Blitz Action */}
+                    <div className="pt-2 flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={startingBlitzUnit === unitGroup.unit}
+                        onClick={() => void handleStartUnitBlitz(unitGroup.unit)}
+                        className="rounded-xl text-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#2563EB]/15 font-bold text-xs gap-1.5"
+                      >
+                        {startingBlitzUnit === unitGroup.unit ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Zap className="h-3.5 w-3.5" />
+                        )}
+                        لمّ الوحدة (مراجعة سريعة)
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Single Primary CTA at Bottom */}
+      {nextActiveLesson && (
+        <div className="space-y-1.5 pt-1">
+          <Button
+            onClick={() => handleOpenLessonLobby(nextActiveLesson)}
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-1.5"
+          >
+            ابدأ المستوى {nextActiveLesson.globalOrder}
+            <ChevronLeft className="h-5 w-5" />
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            اكسب مبارزة في الدرس الحالي لفتح المستوى التالي
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

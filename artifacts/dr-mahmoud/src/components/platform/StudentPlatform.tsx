@@ -47,6 +47,7 @@ import {
   FolderDown,
   Flag,
   CalendarDays,
+  Swords,
 } from "lucide-react";
 import {
   formatExamDayAndTime,
@@ -112,6 +113,9 @@ const QuestionSearchTab = lazy(() =>
 );
 const MistakeHubTab = lazy(() =>
   import("@/components/kholasa/MistakeHubTab").then((m) => ({ default: m.MistakeHubTab })),
+);
+const DuelsTab = lazy(() =>
+  import("@/components/duels/DuelsTab").then((m) => ({ default: m.DuelsTab })),
 );
 const OfflineVaultTab = lazy(() =>
   import("./tabs/OfflineVaultTab").then((m) => ({ default: m.OfflineVaultTab })),
@@ -403,6 +407,7 @@ export type PlatformTab =
   | "kholasa"
   | "question-search"
   | "solved-questions"
+  | "duels"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -432,6 +437,10 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
     case "solved-questions":
     case "solved":
       return "solved-questions";
+    case "duels":
+    case "compete":
+    case "arena":
+      return "duels";
     case "mistakes":
       return "mistakes";
     case "essay-exams":
@@ -491,6 +500,7 @@ export function StudentPlatform() {
       kholasa: "الخلاصة والخرائط الذهنية",
       "question-search": "ابحث عن سؤال وإجابته",
       "solved-questions": "سجل ما تم حله",
+      duels: "ساحة التنافس الفردي (1 ضد 1)",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -532,6 +542,27 @@ export function StudentPlatform() {
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
   const [unresolvedMistakesCount, setUnresolvedMistakesCount] = useState(0);
+  const [duelsEnabledForStudent, setDuelsEnabledForStudent] = useState(false);
+
+  useEffect(() => {
+    if (!student?.id) {
+      setDuelsEnabledForStudent(false);
+      return;
+    }
+    const isTestCode = Boolean(
+      student.accessCode &&
+        (student.accessCode.toUpperCase().startsWith("DUEL-TEST-") ||
+          student.accessCode.toUpperCase().startsWith("DUEL-DEMO-")),
+    );
+    setDuelsEnabledForStudent(isTestCode);
+    api<{ enabledForStudent?: boolean }>("/api/learning/duels/config")
+      .then((cfg) => {
+        if (typeof cfg?.enabledForStudent === "boolean") {
+          setDuelsEnabledForStudent(cfg.enabledForStudent);
+        }
+      })
+      .catch(() => {});
+  }, [student?.id, student?.accessCode]);
   const [copiedCode, setCopiedCode] = useState(false);
   const latestNotificationIdRef = useRef(0);
   const handleNotificationClickRef = useRef<(n: StudentNotification) => void>(() => {});
@@ -1957,6 +1988,8 @@ export function StudentPlatform() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
+  const canAccessDuelsBeta = duelsEnabledForStudent;
+
   const nav = [
     ["dashboard", "الصفحة الرئيسية", Home],
     ["lessons", "فيديوهات الشرح", BookOpen],
@@ -1964,6 +1997,7 @@ export function StudentPlatform() {
     ["kholasa", "الخلاصة والخرائط", Sparkles],
     ["question-search", "ابحث عن سؤال", Search],
     ["solved-questions", "ما تم حله", ClipboardCheck],
+    ...(canAccessDuelsBeta ? ([["duels", "التنافس (1 ضد 1)", Swords]] as const) : []),
     ["mistakes", "ركن غلطاتي", Target],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
@@ -2009,6 +2043,9 @@ export function StudentPlatform() {
       title: "مستواك الدراسي",
       items: [
         { id: "solved-questions" as const, label: "ما تم حله", icon: ClipboardCheck },
+        ...(canAccessDuelsBeta
+          ? [{ id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords }]
+          : []),
         { id: "mistakes" as const, label: "ركن غلطاتي", icon: Target },
       ],
     },
@@ -2030,6 +2067,7 @@ export function StudentPlatform() {
     kholasa: "الخلاصة والخرائط",
     "question-search": "ابحث عن سؤال وإجابته",
     "solved-questions": "سجل ما تم حله",
+    duels: "التنافس (1 ضد 1)",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2620,6 +2658,31 @@ export function StudentPlatform() {
                 />
               </Suspense>
             </PaidGate>
+          ) : tab === "duels" ? (
+            !canAccessDuelsBeta ? (
+              <div className="max-w-md mx-auto my-12 rounded-2xl border border-border bg-card p-6 text-center space-y-3" dir="rtl">
+                <Swords className="h-10 w-10 mx-auto text-[#2563EB]" />
+                <h2 className="text-base font-black">ساحة التنافس قريبًا!</h2>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  يتم حاليًا اختبار نظام التنافس الفردي (1 ضد 1) وسيتم إتاحته لجميع الطلاب قريبًا.
+                </p>
+                <Button size="sm" onClick={() => setTab("dashboard")}>
+                  العودة للرئيسية
+                </Button>
+              </div>
+            ) : (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="ساحة التنافس الفردي (1 ضد 1)"
+              description="تم قفل التنافس الفردي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <DuelsTab studentName={student.name} studentAvatar={student.avatarUrl} />
+              </Suspense>
+            </PaidGate>
+            )
           ) : tab === "mistakes" ? (
             <PaidGate
               isUnpaid={isUnpaid}

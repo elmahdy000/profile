@@ -1,0 +1,243 @@
+export type DuelQuestionType = "mcq" | "true_false" | "matching";
+
+export interface DuelProfileSummary {
+  totalPoints: number;
+  weeklyPoints: number;
+  weekKey: string;
+  currentStreak: number;
+  bestStreak: number;
+  streakProtectedToday?: boolean;
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+export interface DuelLevelProgressSummary {
+  currentLevel: number;
+  totalLevels: number;
+  unlockedLevels: number;
+  completedLevels: number;
+  progressPercent: number;
+  xpLevel: number;
+  xpInCurrentLevel: number;
+  xpForNextLevel: number;
+  xpProgressPercent: number;
+}
+
+export interface DuelLessonCard {
+  unit: string;
+  lesson: string;
+  globalOrder: number;
+  level: number;
+  unlocked: boolean;
+  completed: boolean;
+  winsCount: number;
+  duelsPlayed: number;
+  bestScore: number;
+  bestTimeMs: number | null;
+  questionCount: number;
+  mcqCount: number;
+  trueFalseCount: number;
+  matchingCount: number;
+  waitingCount: number;
+}
+
+export interface DuelUnitGroup {
+  unit: string;
+  unitOrder: number;
+  unlockedCount: number;
+  completedCount: number;
+  totalCount: number;
+  progressPercent: number;
+  lessons: DuelLessonCard[];
+}
+
+export interface DuelOverviewResponse {
+  track: "ar" | "en";
+  subjects: string[];
+  activeSubject: string;
+  profile: DuelProfileSummary;
+  levelProgress: DuelLevelProgressSummary;
+  units: DuelUnitGroup[];
+  activeDuels: Array<{
+    id: number;
+    status: string;
+    unit: string;
+    lesson: string;
+    challengerId: number;
+    opponentId: number | null;
+    createdAt: string;
+  }>;
+}
+
+export interface LobbyOpponent {
+  queueId: number;
+  studentId: number;
+  name: string;
+  avatarUrl: string | null;
+  level: number;
+  levelDiff: number;
+  totalPoints: number;
+  wins: number;
+  todayMatchesCount: number;
+  canChallenge: boolean;
+  isDemoOpponent: boolean;
+  joinedAt: string;
+}
+
+export interface DeferredChallengeCard {
+  duelId: number;
+  challengerId: number;
+  challengerName: string;
+  challengerAvatar: string | null;
+  totalQuestions: number;
+  canAccept: boolean;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface DuelLobbyResponse {
+  subject: string;
+  track: "ar" | "en";
+  unit: string;
+  lesson: string;
+  myLevel: number;
+  inQueue: boolean;
+  myQueueExpiresAt: string | null;
+  opponents: LobbyOpponent[];
+  deferredChallenges?: DeferredChallengeCard[];
+}
+
+export interface SanitizedDuelQuestion {
+  displayIndex: number;
+  questionType: DuelQuestionType;
+  prompt: string;
+  imageUrl?: string | null;
+  translation?: string | null;
+  options?: string[];
+  leftItems?: string[];
+  rightItems?: string[];
+}
+
+export interface DuelPlayerProgress {
+  studentId: number;
+  name: string;
+  avatarUrl: string | null;
+  currentIndex: number;
+  correctCount: number;
+  score: number;
+  totalTimeMs: number;
+  finished: boolean;
+}
+
+export interface ActiveDuelResponse {
+  id: number;
+  mode: string;
+  status: string;
+  subject: string;
+  track: "ar" | "en";
+  unit: string;
+  lesson: string;
+  totalQuestions: number;
+  soloTimeLimitMs?: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  winnerId: number | null;
+  me: DuelPlayerProgress;
+  opponent: DuelPlayerProgress | null;
+  questions: SanitizedDuelQuestion[];
+}
+
+export interface DuelAnswerFeedback {
+  isCorrect: boolean;
+  isFirstTimeCorrect: boolean;
+  basePoints: number;
+  speedBonus: number;
+  pointsAwarded: number;
+  timeMs: number;
+  currentIndex: number;
+  totalQuestions: number;
+  score: number;
+  correctCount: number;
+  finished: boolean;
+  duelCompleted: boolean;
+}
+
+export interface DuelReviewItem {
+  displayIndex: number;
+  questionType: DuelQuestionType;
+  prompt: string;
+  yourAnswerText: string;
+  correctAnswerText: string;
+  explanation: string | null;
+  isCorrect: boolean;
+  isFirstTimeCorrect: boolean;
+  pointsAwarded: number;
+  speedBonus: number;
+  timeMs: number;
+}
+
+export interface DuelResultResponse {
+  id: number;
+  mode?: string;
+  status: string;
+  subject: string;
+  track: "ar" | "en";
+  unit: string;
+  lesson: string;
+  totalQuestions: number;
+  outcome: "win" | "loss" | "draw" | "waiting_opponent" | "deferred_waiting";
+  unlockedNextLesson: boolean;
+  accuracyPercent: number;
+  fastestAnswerMs: number;
+  unitBlitzEvaluation?: {
+    tierLabel: string;
+    tierGrade: "excellent" | "very_good" | "good" | "needs_review";
+    lessonBreakdown: Array<{ lesson: string; correct: number; total: number; accuracy: number }>;
+  } | null;
+  me: {
+    studentId: number;
+    name: string;
+    avatarUrl: string | null;
+    correctCount: number;
+    score: number;
+    totalTimeMs: number;
+  };
+  opponent: {
+    studentId: number;
+    name: string;
+    avatarUrl: string | null;
+    correctCount: number;
+    score: number;
+    totalTimeMs: number;
+    finished: boolean;
+  } | null;
+  review: DuelReviewItem[];
+  mistakesCount: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  studentId: number;
+  name: string;
+  avatarUrl: string | null;
+  points: number;
+  totalPoints: number;
+  weeklyPoints: number;
+  wins: number;
+  losses: number;
+  currentStreak: number;
+  xpLevel: number;
+}
+
+export interface DuelLeaderboardResponse {
+  subject: string;
+  track: "ar" | "en";
+  period: "weekly" | "all_time";
+  weekKey: string;
+  totalParticipants: number;
+  top10: LeaderboardEntry[];
+  myRank: LeaderboardEntry | null;
+  nextRankNumber: number | null;
+  pointsToNextRank: number;
+}
