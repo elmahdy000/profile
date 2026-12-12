@@ -57,6 +57,14 @@ import type {
 type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
+const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+function isEnglishText(text?: string | null): boolean {
+  if (!text) return false;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
+  return latin > 0 && latin >= arabic;
+}
 
 const AVATAR_COLORS = [
   "bg-[#2563EB] text-white",
@@ -1066,173 +1074,211 @@ export function DuelsTab({
           </div>
         )}
 
-        {/* Question Card + Generous Spacing */}
+        {/* Question Card + Generous Spacing (Auto RTL/LTR for Arabic & Languages) */}
         {loadingDuel || !currentQuestion ? (
           <div className="rounded-2xl border border-border/70 bg-card p-12 grid place-items-center">
             <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
           </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-border/70 bg-card p-5 sm:p-6 space-y-4">
-              <div className="text-base sm:text-[18px] font-bold leading-[1.8] text-foreground">
-                <BidiStatement text={currentQuestion.prompt} />
-              </div>
-              {currentQuestion.imageUrl && (
-                <img
-                  src={currentQuestion.imageUrl}
-                  alt="صورة السؤال"
-                  className="w-full max-h-56 object-contain rounded-xl border border-border/70 bg-muted/30"
-                />
-              )}
-            </div>
+        ) : (() => {
+          const isQuestionEn = duel.track === "en" || isEnglishText(currentQuestion.prompt);
+          const qDir = isQuestionEn ? "ltr" : "rtl";
+          const qAlign = isQuestionEn ? "text-left" : "text-right";
+          const optionLetters = isQuestionEn ? ENGLISH_OPTION_LETTERS : ARABIC_OPTION_LETTERS;
 
-            {/* MCQ Options — Calm, Roomy, Easy to Tap */}
-            {currentQuestion.questionType === "mcq" && (
-              <div className="space-y-3">
-                {(currentQuestion.options ?? []).map((opt, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={submittingAnswer}
-                    onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
-                    className="w-full min-h-[56px] text-right rounded-2xl border border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 disabled:opacity-50"
-                  >
-                    <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-bold">
-                      {ARABIC_OPTION_LETTERS[idx] ?? idx + 1}
-                    </span>
-                    <span className="flex-1 leading-relaxed break-words">
-                      <BidiStatement text={opt} />
-                    </span>
-                  </button>
-                ))}
+          return (
+            <div className="space-y-4">
+              <div
+                dir={qDir}
+                className={`rounded-2xl border border-border/70 bg-card p-5 sm:p-6 space-y-3.5 shadow-sm ${qAlign}`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-muted-foreground border-b border-border/50 pb-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[#2563EB]">
+                    {isQuestionEn
+                      ? `Question ${Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} of ${duel.totalQuestions}`
+                      : `السؤال ${Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} من ${duel.totalQuestions}`}
+                  </span>
+                  <span className="rounded-full bg-muted px-2.5 py-0.5">
+                    {currentQuestion.questionType === "mcq"
+                      ? isQuestionEn
+                        ? "Multiple Choice"
+                        : "اختيار من متعدد"
+                      : currentQuestion.questionType === "true_false"
+                        ? isQuestionEn
+                          ? "True / False"
+                          : "صح أو خطأ"
+                        : isQuestionEn
+                          ? "Matching"
+                          : "توصيل"}
+                  </span>
+                </div>
+                <div className={`text-base sm:text-[18px] font-bold leading-[1.75] text-foreground ${qAlign}`}>
+                  <BidiStatement text={currentQuestion.prompt} />
+                </div>
+                {currentQuestion.imageUrl && (
+                  <img
+                    src={currentQuestion.imageUrl}
+                    alt={isQuestionEn ? "Question illustration" : "صورة السؤال"}
+                    className="w-full max-h-56 object-contain rounded-xl border border-border/70 bg-muted/30"
+                  />
+                )}
               </div>
-            )}
 
-            {/* True / False Options — Strictly Colored by Text */}
-            {currentQuestion.questionType === "true_false" && (
-              <div className="grid grid-cols-2 gap-3.5">
-                {(currentQuestion.options ?? []).map((opt, idx) => {
-                  const norm = String(opt || "").trim().toLowerCase();
-                  const isTrueOpt =
-                    norm === "صح" ||
-                    norm === "صواب" ||
-                    norm === "true" ||
-                    norm.startsWith("صح") ||
-                    norm.startsWith("صواب") ||
-                    norm.startsWith("true");
-                  const isFalseOpt =
-                    norm === "خطأ" ||
-                    norm === "غلط" ||
-                    norm === "false" ||
-                    norm.startsWith("خطأ") ||
-                    norm.startsWith("غلط") ||
-                    norm.startsWith("false");
-                  return (
+              {/* MCQ Options — Properly Aligned (LTR A/B/C/D for English, RTL أ/ب/ج/د for Arabic) */}
+              {currentQuestion.questionType === "mcq" && (
+                <div className="space-y-3" dir={qDir}>
+                  {(currentQuestion.options ?? []).map((opt, idx) => (
                     <button
                       key={idx}
                       type="button"
                       disabled={submittingAnswer}
                       onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
-                      className={`min-h-[60px] rounded-2xl border-2 px-4 py-4 font-bold text-base transition-all active:scale-[0.98] disabled:opacity-50 ${
-                        isTrueOpt
-                          ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
-                          : isFalseOpt
-                            ? "border-rose-200 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
-                            : "border-border bg-card text-foreground hover:border-[#2563EB]"
-                      }`}
+                      className={`w-full min-h-[56px] ${qAlign} rounded-2xl border border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 disabled:opacity-50`}
                     >
-                      <BidiStatement text={opt} />
+                      <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-extrabold">
+                        {optionLetters[idx] ?? idx + 1}
+                      </span>
+                      <span className="flex-1 leading-relaxed break-words">
+                        <BidiStatement text={opt} />
+                      </span>
                     </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Matching Interactive UI */}
-            {currentQuestion.questionType === "matching" && (
-              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
-                <p className="text-xs text-muted-foreground font-semibold">
-                  اضغط على عنصر من القائمة (أ) ثم اختر ما يناسبه في القائمة (ب):
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-bold text-[#2563EB] px-1">القائمة (أ)</div>
-                    {(currentQuestion.leftItems ?? []).map((leftText, lIdx) => {
-                      const pairedRight = matchingMap[lIdx];
-                      const isSelected = activeLeftIdx === lIdx;
-                      const colorCls =
-                        pairedRight !== undefined
-                          ? MATCH_PAIR_COLORS[lIdx % MATCH_PAIR_COLORS.length]
-                          : isSelected
-                            ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
-                            : "border-border bg-background";
-                      return (
-                        <button
-                          key={lIdx}
-                          type="button"
-                          onClick={() => setActiveLeftIdx(isSelected ? null : lIdx)}
-                          className={`w-full text-right rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
-                        >
-                          <span className="leading-snug whitespace-normal break-words">{leftText}</span>
-                          <span className="shrink-0 h-5 w-5 rounded-full bg-black/15 grid place-items-center text-[11px] font-bold">
-                            {lIdx + 1}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-bold text-muted-foreground px-1">القائمة (ب)</div>
-                    {(currentQuestion.rightItems ?? []).map((rightText, rIdx) => {
-                      const matchedLeftEntry = Object.entries(matchingMap).find(
-                        ([, v]) => v === rIdx,
-                      );
-                      const matchedLeftIdx = matchedLeftEntry ? Number(matchedLeftEntry[0]) : null;
-                      const colorCls =
-                        matchedLeftIdx !== null
-                          ? MATCH_PAIR_COLORS[matchedLeftIdx % MATCH_PAIR_COLORS.length]
-                          : activeLeftIdx !== null
-                            ? "border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/40 dark:bg-[#2563EB]/10"
-                            : "border-border bg-background";
-                      return (
-                        <button
-                          key={rIdx}
-                          type="button"
-                          onClick={() => handlePairRightItem(rIdx)}
-                          className={`w-full text-right rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
-                        >
-                          <span className="leading-snug whitespace-normal break-words">{rightText}</span>
-                          {matchedLeftIdx !== null && (
-                            <span className="shrink-0 h-5 w-5 rounded-full bg-black/20 grid place-items-center text-[11px] font-bold">
-                              {matchedLeftIdx + 1}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  ))}
                 </div>
+              )}
 
-                <Button
-                  className="w-full h-12 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold gap-2"
-                  disabled={!allMatched || submittingAnswer}
-                  onClick={() => {
-                    const arr = Array.from({ length: totalLeft }, (_, i) => matchingMap[i]);
-                    void submitAnswer({ matchingSelection: arr });
-                  }}
-                >
-                  {submittingAnswer ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Link2 className="h-4 w-4" />
-                  )}
-                  تأكيد التوصيل ({Object.keys(matchingMap).length} / {totalLeft})
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+              {/* True / False Options — Strictly Colored by Text */}
+              {currentQuestion.questionType === "true_false" && (
+                <div className="grid grid-cols-2 gap-3.5" dir={qDir}>
+                  {(currentQuestion.options ?? []).map((opt, idx) => {
+                    const norm = String(opt || "").trim().toLowerCase();
+                    const isTrueOpt =
+                      norm === "صح" ||
+                      norm === "صواب" ||
+                      norm === "true" ||
+                      norm.startsWith("صح") ||
+                      norm.startsWith("صواب") ||
+                      norm.startsWith("true");
+                    const isFalseOpt =
+                      norm === "خطأ" ||
+                      norm === "غلط" ||
+                      norm === "false" ||
+                      norm.startsWith("خطأ") ||
+                      norm.startsWith("غلط") ||
+                      norm.startsWith("false");
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={submittingAnswer}
+                        onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                        className={`min-h-[60px] rounded-2xl border-2 px-4 py-4 font-bold text-base transition-all active:scale-[0.98] disabled:opacity-50 ${
+                          isTrueOpt
+                            ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
+                            : isFalseOpt
+                              ? "border-rose-200 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:border-rose-500"
+                              : "border-border bg-card text-foreground hover:border-[#2563EB]"
+                        }`}
+                      >
+                        <BidiStatement text={opt} />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Matching Interactive UI — Auto RTL/LTR */}
+              {currentQuestion.questionType === "matching" && (
+                <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4" dir={qDir}>
+                  <p className={`text-xs text-muted-foreground font-semibold ${qAlign}`}>
+                    {isQuestionEn
+                      ? "Tap an item from Column A, then match it with Column B:"
+                      : "اضغط على عنصر من القائمة (أ) ثم اختر ما يناسبه في القائمة (ب):"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2.5">
+                      <div className={`text-xs font-bold text-[#2563EB] px-1 ${qAlign}`}>
+                        {isQuestionEn ? "Column A" : "القائمة (أ)"}
+                      </div>
+                      {(currentQuestion.leftItems ?? []).map((leftText, lIdx) => {
+                        const pairedRight = matchingMap[lIdx];
+                        const isSelected = activeLeftIdx === lIdx;
+                        const colorCls =
+                          pairedRight !== undefined
+                            ? MATCH_PAIR_COLORS[lIdx % MATCH_PAIR_COLORS.length]
+                            : isSelected
+                              ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
+                              : "border-border bg-background";
+                        return (
+                          <button
+                            key={lIdx}
+                            type="button"
+                            onClick={() => setActiveLeftIdx(isSelected ? null : lIdx)}
+                            className={`w-full ${qAlign} rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
+                          >
+                            <span className="leading-snug whitespace-normal break-words">{leftText}</span>
+                            <span className="shrink-0 h-5 w-5 rounded-full bg-black/15 grid place-items-center text-[11px] font-bold">
+                              {lIdx + 1}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className={`text-xs font-bold text-muted-foreground px-1 ${qAlign}`}>
+                        {isQuestionEn ? "Column B" : "القائمة (ب)"}
+                      </div>
+                      {(currentQuestion.rightItems ?? []).map((rightText, rIdx) => {
+                        const matchedLeftEntry = Object.entries(matchingMap).find(
+                          ([, v]) => v === rIdx,
+                        );
+                        const matchedLeftIdx = matchedLeftEntry ? Number(matchedLeftEntry[0]) : null;
+                        const colorCls =
+                          matchedLeftIdx !== null
+                            ? MATCH_PAIR_COLORS[matchedLeftIdx % MATCH_PAIR_COLORS.length]
+                            : activeLeftIdx !== null
+                              ? "border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/40 dark:bg-[#2563EB]/10"
+                              : "border-border bg-background";
+                        return (
+                          <button
+                            key={rIdx}
+                            type="button"
+                            onClick={() => handlePairRightItem(rIdx)}
+                            className={`w-full ${qAlign} rounded-xl border-2 p-3 text-xs sm:text-sm font-semibold transition-all min-h-[54px] flex items-center justify-between gap-2 ${colorCls}`}
+                          >
+                            <span className="leading-snug whitespace-normal break-words">{rightText}</span>
+                            {matchedLeftIdx !== null && (
+                              <span className="shrink-0 h-5 w-5 rounded-full bg-black/20 grid place-items-center text-[11px] font-bold">
+                                {matchedLeftIdx + 1}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <Button
+                    className="w-full h-12 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold gap-2"
+                    disabled={!allMatched || submittingAnswer}
+                    onClick={() => {
+                      const arr = Array.from({ length: totalLeft }, (_, i) => matchingMap[i]);
+                      void submitAnswer({ matchingSelection: arr });
+                    }}
+                  >
+                    {submittingAnswer ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Link2 className="h-4 w-4" />
+                    )}
+                    {isQuestionEn
+                      ? `Confirm Matches (${Object.keys(matchingMap).length} / ${totalLeft})`
+                      : `تأكيد التوصيل (${Object.keys(matchingMap).length} / ${totalLeft})`}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -1460,42 +1506,75 @@ export function DuelsTab({
             </div>
           ) : (
             <div className="space-y-3">
-              {(mistakesOnly.length > 0 ? mistakesOnly : result.review).map((item) => (
-                <div
-                  key={item.displayIndex}
-                  className="rounded-2xl border border-border/70 bg-card p-4 space-y-3"
-                >
-                  <p className="text-sm font-bold leading-relaxed">
-                    <BidiStatement text={item.prompt} />
-                  </p>
+              {(mistakesOnly.length > 0 ? mistakesOnly : result.review).map((item, idx) => {
+                const isItemEn = result.track === "en" || isEnglishText(item.prompt);
+                const itemDir = isItemEn ? "ltr" : "rtl";
+                const itemAlign = isItemEn ? "text-left" : "text-right";
+                const isExpEn = isEnglishText(item.explanation);
 
-                  {!item.isCorrect && (
-                    <div className="flex items-start gap-2 text-xs">
-                      <span className="shrink-0 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 px-2 py-0.5 font-bold">
-                        إجابتك
+                return (
+                  <div
+                    key={item.displayIndex}
+                    className="rounded-2xl border border-border/70 bg-card p-4 space-y-3 shadow-sm"
+                  >
+                    <div
+                      dir={itemDir}
+                      className={`flex items-start gap-2.5 ${itemAlign}`}
+                    >
+                      <span
+                        className={`shrink-0 h-6 w-6 rounded-lg grid place-items-center text-xs font-extrabold ${
+                          item.isCorrect
+                            ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300"
+                        }`}
+                      >
+                        {idx + 1}
                       </span>
-                      <span className="font-semibold text-rose-600 dark:text-rose-300 leading-relaxed">
-                        <BidiStatement text={item.yourAnswerText} />
-                      </span>
+                      <p className="text-sm font-bold leading-relaxed flex-1">
+                        <BidiStatement text={item.prompt} />
+                      </p>
                     </div>
-                  )}
 
-                  <div className="flex items-start gap-2 text-xs">
-                    <span className="shrink-0 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-bold">
-                      الصح
-                    </span>
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                      <BidiStatement text={item.correctAnswerText} />
-                    </span>
+                    <div dir={itemDir} className={`space-y-2 ${itemAlign}`}>
+                      {!item.isCorrect && (
+                        <div className="flex items-start gap-2 rounded-xl bg-rose-50/80 dark:bg-rose-500/10 border border-rose-200/60 dark:border-rose-500/20 p-2.5 text-xs">
+                          <span className="shrink-0 rounded-md bg-rose-600 text-white px-2 py-0.5 font-bold">
+                            {isItemEn ? "Your Answer" : "إجابتك"}
+                          </span>
+                          <span className="font-semibold text-rose-700 dark:text-rose-300 leading-relaxed flex-1">
+                            <BidiStatement text={item.yourAnswerText} />
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex items-start gap-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/60 dark:border-emerald-500/20 p-2.5 text-xs">
+                        <span className="shrink-0 rounded-md bg-emerald-600 text-white px-2 py-0.5 font-bold">
+                          {isItemEn ? "Correct" : "الإجابة الصحيحة"}
+                        </span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed flex-1">
+                          <BidiStatement text={item.correctAnswerText} />
+                        </span>
+                      </div>
+                    </div>
+
+                    {item.explanation && (
+                      <div
+                        dir={isExpEn ? "ltr" : "rtl"}
+                        className={`rounded-xl bg-[#EFF6FF]/80 dark:bg-[#2563EB]/10 border border-[#2563EB]/20 p-3 space-y-1 ${
+                          isExpEn ? "text-left" : "text-right"
+                        }`}
+                      >
+                        <p className="text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300">
+                          {isExpEn ? "💡 Explanation" : "💡 الشرح والتوضيح"}
+                        </p>
+                        <p className="text-xs text-foreground/90 leading-relaxed">
+                          <BidiStatement text={item.explanation} />
+                        </p>
+                      </div>
+                    )}
                   </div>
-
-                  {item.explanation && (
-                    <div className="border-t border-border/60 pt-2.5 text-xs text-muted-foreground leading-relaxed">
-                      <BidiStatement text={item.explanation} />
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
