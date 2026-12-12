@@ -706,16 +706,26 @@ export function DuelsTab({
     void loadLobby(activeSubject, lessonCard.unit, lessonCard.lesson);
   };
 
-  const handleCreatePrivateRoom = async () => {
-    if (!selectedLesson || !activeSubject || creatingRoom) return;
+  const handleCreatePrivateRoom = async (lessonOverride?: DuelLessonCard) => {
+    const target = lessonOverride ?? selectedLesson;
+    if (!target || !activeSubject || creatingRoom) return;
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     setCreatingRoom(true);
     try {
+      if (lessonOverride) {
+        setSelectedLesson(lessonOverride);
+        setView("lobby");
+        void loadLobby(activeSubject, lessonOverride.unit, lessonOverride.lesson);
+      }
       const res = await studentApi<{ duelId: number; roomCode: string }>("/api/learning/duels/room/create", {
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: target.unit,
+          lesson: target.lesson,
         }),
       });
       setActiveRoom({ duelId: res.duelId, roomCode: res.roomCode });
@@ -727,6 +737,17 @@ export function DuelsTab({
       });
     } finally {
       setCreatingRoom(false);
+    }
+  };
+
+  const handleCancelPrivateRoom = async () => {
+    if (!activeRoom) return;
+    const idToCancel = activeRoom.duelId;
+    setActiveRoom(null);
+    try {
+      await studentApi(`/api/learning/duels/${idToCancel}/decline`, { method: "POST" });
+    } catch {
+      // non-fatal
     }
   };
 
@@ -2358,6 +2379,57 @@ export function DuelsTab({
           </div>
         </div>
 
+        {/* Active Private Room Waiting Card — Shown Immediately at Top */}
+        {activeRoom && (
+          <div className="rounded-2xl border-2 border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/80 dark:bg-[#2563EB]/15 p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-muted-foreground">كود الغرفة الخاصة (4 أرقام):</p>
+                <p className="text-3xl font-black tracking-[0.22em] text-[#2563EB] tabular-nums mt-0.5">
+                  {activeRoom.roomCode}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                في انتظار صاحبك...
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={handleSharePrivateRoomWhatsApp}
+                className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 h-9"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                ابعت الرابط على واتساب
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(activeRoom.roomCode).catch(() => {});
+                  toast({ title: `تم نسخ الكود: ${activeRoom.roomCode}` });
+                }}
+                className="rounded-xl font-bold text-xs gap-1.5 h-9"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                نسخ الكود
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void handleCancelPrivateRoom()}
+                className="rounded-xl font-bold text-xs h-9 text-muted-foreground"
+              >
+                إلغاء
+              </Button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              أول ما صاحبك يكتب الكود أو يفتح الرابط هتبدأ المبارزة اللايف بينكم فورًا.
+            </p>
+          </div>
+        )}
+
         {/* 6 Instant, Fun, Zero-Wait Game Mode Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Mode 1: 3 Hearts Survival */}
@@ -2583,56 +2655,6 @@ export function DuelsTab({
               </Button>
             )}
           </div>
-
-          {activeRoom && (
-            <div className="rounded-xl border-2 border-dashed border-[#2563EB]/50 bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold text-muted-foreground">كود الغرفة الخاصة (4 أرقام):</p>
-                  <p className="text-3xl font-black tracking-[0.22em] text-[#2563EB] tabular-nums mt-0.5">
-                    {activeRoom.roomCode}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  في انتظار صاحبك...
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  onClick={handleSharePrivateRoomWhatsApp}
-                  className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 h-9"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  ابعت الرابط على واتساب
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(activeRoom.roomCode).catch(() => {});
-                    toast({ title: `تم نسخ الكود: ${activeRoom.roomCode}` });
-                  }}
-                  className="rounded-xl font-bold text-xs gap-1.5 h-9"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  نسخ الكود
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setActiveRoom(null)}
-                  className="rounded-xl font-bold text-xs h-9 text-muted-foreground"
-                >
-                  إلغاء
-                </Button>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                أول ما صاحبك يكتب الكود أو يفتح الرابط هتبدأ المبارزة اللايف بينكم فورًا.
-              </p>
-            </div>
-          )}
 
           {/* Quick Friend Search by Name */}
           <div className="space-y-2.5 pt-1 border-t border-border/50">
@@ -3232,18 +3254,33 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Quick Join Friend's Private Room by 4-Digit Code */}
-      <div className="rounded-2xl border border-border/70 bg-card p-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 grid place-items-center shrink-0">
-            <KeyRound className="h-4 w-4" />
+      {/* Quick Private Live Room Card (Create OR Join by 4-Digit Code right from Home!) */}
+      <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 grid place-items-center shrink-0">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-foreground">غرفة خاصة لايف مع صاحبك</p>
+              <p className="text-[11px] text-muted-foreground">اعمل غرفة بكود 4 أرقام أو ادخل كود صاحبك</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-extrabold text-foreground">معاك كود غرفة من صاحبك؟</p>
-            <p className="text-[11px] text-muted-foreground">اكتب الـ 4 أرقام وادخل تلاعبه لايف فورًا</p>
-          </div>
+          {nextActiveLesson && (
+            <Button
+              size="sm"
+              disabled={creatingRoom}
+              onClick={() => void handleCreatePrivateRoom(nextActiveLesson)}
+              className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3 gap-1.5"
+            >
+              {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+              اعمل غرفة
+            </Button>
+          )}
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+
+        <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+          <span className="text-xs font-bold text-muted-foreground shrink-0">معاك كود؟</span>
           <input
             type="text"
             inputMode="numeric"

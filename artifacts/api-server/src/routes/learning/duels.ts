@@ -1206,7 +1206,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
     const levelProgressPercent =
       totalLevels > 0 ? Math.round((totalCompleted / totalLevels) * 100) : 0;
 
-    // Pending incoming challenges or active duel for this student
+    // Pending incoming challenges or active duel for this student (exclude unjoined private rooms where opponentId is null)
     const activeDuels = await db
       .select({
         id: duelsTable.id,
@@ -1220,7 +1220,10 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       .from(duelsTable)
       .where(
         and(
-          inArray(duelsTable.status, ["pending", "active"]),
+          or(
+            eq(duelsTable.status, "active"),
+            and(eq(duelsTable.status, "pending"), sql`${duelsTable.opponentId} IS NOT NULL`),
+          ),
           or(eq(duelsTable.challengerId, student.id), eq(duelsTable.opponentId, student.id)),
         ),
       )
