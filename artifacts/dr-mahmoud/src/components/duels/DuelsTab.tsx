@@ -11,9 +11,11 @@ import {
   ChevronDown,
   ChevronLeft,
   Clock,
+  Copy,
   Crown,
   Flame,
   Heart,
+  KeyRound,
   Lightbulb,
   Link2,
   Loader2,
@@ -32,6 +34,7 @@ import {
   Timer,
   Trophy,
   Unlock,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -229,6 +232,15 @@ export function DuelsTab({
   const [usingLifeline, setUsingLifeline] = useState<boolean>(false);
   const [postponeState, setPostponeState] = useState<MistakePostponeState | null>(() => readMistakePostpone());
   const [mistakeGateOpen, setMistakeGateOpen] = useState<boolean>(false);
+  const [roomCodeInput, setRoomCodeInput] = useState<string>("");
+  const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
+  const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
+  const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  const [friendQuery, setFriendQuery] = useState<string>("");
+  const [friendResults, setFriendResults] = useState<
+    Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>
+  >([]);
+  const [searchingFriends, setSearchingFriends] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
     duelId: number;
     challengerName: string;
@@ -436,6 +448,7 @@ export function DuelsTab({
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
         setIncomingChallenge(null);
+        setActiveRoom(null);
         void loadDuel(dId);
       } else if (evt.type === "duel:progress" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
@@ -476,10 +489,36 @@ export function DuelsTab({
     void loadOverview();
   }, [loadOverview]);
 
-  // Auto-join WhatsApp challenge invite link (/platform/duels?joinDuel=123)
+  // Auto-join WhatsApp challenge invite link (/platform/duels?joinDuel=123 or ?room=4821&rid=12)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get("room");
+    const ridParam = Number(params.get("rid"));
+    if ((roomParam && roomParam.replace(/\D/g, "").length === 4) || (Number.isInteger(ridParam) && ridParam > 0)) {
+      params.delete("room");
+      params.delete("rid");
+      const nextUrl =
+        window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+      window.history.replaceState({}, "", nextUrl);
+      void studentApi<{ duelId: number }>("/api/learning/duels/room/join", {
+        method: "POST",
+        body: JSON.stringify({
+          roomCode: roomParam || undefined,
+          roomId: Number.isInteger(ridParam) && ridParam > 0 ? ridParam : undefined,
+        }),
+      })
+        .then((res) => loadDuel(res.duelId))
+        .catch((err) => {
+          toast({
+            title: "تعذر دخول الغرفة الخاصة",
+            description: err instanceof Error ? err.message : "ربما انتهت مدة الغرفة أو بدأت بالفعل.",
+            variant: "destructive",
+          });
+        });
+      return;
+    }
+
     const joinId = Number(params.get("joinDuel"));
     if (Number.isInteger(joinId) && joinId > 0) {
       params.delete("joinDuel");
@@ -496,6 +535,48 @@ export function DuelsTab({
         });
     }
   }, [loadDuel, toast]);
+
+  // Backup 3s poll while waiting in a Private Live Room (in case mobile browser sleeps WebSocket)
+  useEffect(() => {
+    if (!activeRoom || view !== "lobby") return;
+    const t = window.setInterval(() => {
+      void studentApi<ActiveDuelResponse>(`/api/learning/duels/${activeRoom.duelId}`)
+        .then((d) => {
+          if (d.status === "active") {
+            setActiveRoom(null);
+            setDuel(d);
+            setActiveDuelId(d.id);
+            setView("arena");
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [activeRoom, view]);
+
+  // Debounced Friend Search by Name
+  useEffect(() => {
+    const trimmed = friendQuery.trim();
+    if (trimmed.length < 2 || !selectedLesson) {
+      setFriendResults([]);
+      setSearchingFriends(false);
+      return;
+    }
+    setSearchingFriends(true);
+    const t = window.setTimeout(() => {
+      const qs = new URLSearchParams({
+        q: trimmed,
+        subject: selectedSubject || overview?.activeSubject || "",
+      }).toString();
+      void studentApi<{
+        friends: Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>;
+      }>(`/api/learning/duels/friends?${qs}`)
+        .then((res) => setFriendResults(res.friends || []))
+        .catch(() => setFriendResults([]))
+        .finally(() => setSearchingFriends(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [friendQuery, selectedLesson, selectedSubject, overview?.activeSubject]);
 
   useEffect(() => {
     if (queueSecondsLeft <= 0) return;
@@ -618,8 +699,74 @@ export function DuelsTab({
     }
     setSelectedLesson(lessonCard);
     setQueueTimedOut(false);
+    setActiveRoom(null);
+    setFriendQuery("");
+    setFriendResults([]);
     setView("lobby");
     void loadLobby(activeSubject, lessonCard.unit, lessonCard.lesson);
+  };
+
+  const handleCreatePrivateRoom = async () => {
+    if (!selectedLesson || !activeSubject || creatingRoom) return;
+    setCreatingRoom(true);
+    try {
+      const res = await studentApi<{ duelId: number; roomCode: string }>("/api/learning/duels/room/create", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      setActiveRoom({ duelId: res.duelId, roomCode: res.roomCode });
+    } catch (err) {
+      toast({
+        title: "تعذر إنشاء الغرفة الخاصة",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingRoom(false);
+    }
+  };
+
+  const handleJoinPrivateRoomByCode = async () => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    const clean = roomCodeInput.replace(/\D/g, "").trim();
+    if (clean.length !== 4 || joiningRoom) {
+      toast({ title: "اكتب كود الغرفة المكون من 4 أرقام" });
+      return;
+    }
+    setJoiningRoom(true);
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/room/join", {
+        method: "POST",
+        body: JSON.stringify({ roomCode: clean }),
+      });
+      setRoomCodeInput("");
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر دخول الغرفة",
+        description: err instanceof Error ? err.message : "تأكد من الكود وحاول تاني",
+        variant: "destructive",
+      });
+    } finally {
+      setJoiningRoom(false);
+    }
+  };
+
+  const handleSharePrivateRoomWhatsApp = () => {
+    if (!activeRoom || !selectedLesson) return;
+    const url = `${window.location.origin}/platform/duels?room=${activeRoom.roomCode}&rid=${activeRoom.duelId}`;
+    const msg = `يلا نلعب مبارزة لايف في درس "${selectedLesson.lesson}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(msg).catch(() => {});
+    }
   };
 
   const handleToggleQueue = async () => {
@@ -2417,6 +2564,139 @@ export function DuelsTab({
           </div>
         )}
 
+        {/* Private Live Room (4-digit code + WhatsApp link) & Quick Friend Search */}
+        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold flex items-center gap-1.5">
+              <KeyRound className="h-4 w-4 text-[#2563EB]" />
+              العب مع صاحبك لايف في ثانية
+            </h2>
+            {!activeRoom && (
+              <Button
+                size="sm"
+                disabled={creatingRoom}
+                onClick={() => void handleCreatePrivateRoom()}
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 gap-1.5"
+              >
+                {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                اعمل غرفة بكود
+              </Button>
+            )}
+          </div>
+
+          {activeRoom && (
+            <div className="rounded-xl border-2 border-dashed border-[#2563EB]/50 bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-muted-foreground">كود الغرفة الخاصة (4 أرقام):</p>
+                  <p className="text-3xl font-black tracking-[0.22em] text-[#2563EB] tabular-nums mt-0.5">
+                    {activeRoom.roomCode}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  في انتظار صاحبك...
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={handleSharePrivateRoomWhatsApp}
+                  className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 h-9"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  ابعت الرابط على واتساب
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(activeRoom.roomCode).catch(() => {});
+                    toast({ title: `تم نسخ الكود: ${activeRoom.roomCode}` });
+                  }}
+                  className="rounded-xl font-bold text-xs gap-1.5 h-9"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  نسخ الكود
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setActiveRoom(null)}
+                  className="rounded-xl font-bold text-xs h-9 text-muted-foreground"
+                >
+                  إلغاء
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                أول ما صاحبك يكتب الكود أو يفتح الرابط هتبدأ المبارزة اللايف بينكم فورًا.
+              </p>
+            </div>
+          )}
+
+          {/* Quick Friend Search by Name */}
+          <div className="space-y-2.5 pt-1 border-t border-border/50">
+            <label className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
+              <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
+              أو ابحث عن زميلك بالاسم وابعتله تحدي مباشر:
+            </label>
+            <div className="relative">
+              <Search className="h-4 w-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={friendQuery}
+                onChange={(e) => setFriendQuery(e.target.value)}
+                placeholder="اكتب اسم زميلك (حرفين على الأقل)..."
+                className="w-full h-10 rounded-xl border border-border bg-background pr-9 pl-3 text-xs font-semibold focus:outline-none focus:border-[#2563EB]"
+              />
+            </div>
+            {searchingFriends && (
+              <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                جاري البحث...
+              </p>
+            )}
+            {!searchingFriends && friendQuery.trim().length >= 2 && friendResults.length === 0 && (
+              <p className="text-xs text-muted-foreground">مفيش طالب بالاسم ده في نفس المسار.</p>
+            )}
+            {friendResults.length > 0 && (
+              <div className="space-y-2">
+                {friendResults.map((fr) => (
+                  <div
+                    key={fr.studentId}
+                    className="rounded-xl border border-border/60 bg-background p-2.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <PlayerBadgeAvatar
+                        name={fr.name}
+                        avatarUrl={fr.avatarUrl}
+                        id={fr.studentId}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{fr.name}</p>
+                        <p className="text-[11px] text-muted-foreground">{fr.wins} فوز</p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={challengingId === fr.studentId}
+                      onClick={() => void handleChallengeOpponent(fr.studentId)}
+                      className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs px-3 h-8"
+                    >
+                      {challengingId === fr.studentId ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        "ابعت تحدي"
+                      )}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Live 1v1 Opponents Section (Compact & Optional — Never Blocks Instant Play) */}
         <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -2951,6 +3231,38 @@ export function DuelsTab({
           </Button>
         </div>
       )}
+
+      {/* Quick Join Friend's Private Room by 4-Digit Code */}
+      <div className="rounded-2xl border border-border/70 bg-card p-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 grid place-items-center shrink-0">
+            <KeyRound className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-foreground">معاك كود غرفة من صاحبك؟</p>
+            <p className="text-[11px] text-muted-foreground">اكتب الـ 4 أرقام وادخل تلاعبه لايف فورًا</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={4}
+            value={roomCodeInput}
+            onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            placeholder="4 أرقام"
+            className="w-24 h-9 rounded-xl border border-border bg-background px-2.5 text-center text-sm font-extrabold tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB]"
+          />
+          <Button
+            size="sm"
+            disabled={joiningRoom || roomCodeInput.length !== 4}
+            onClick={() => void handleJoinPrivateRoomByCode()}
+            className="flex-1 sm:flex-none rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5"
+          >
+            {joiningRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ادخل الغرفة"}
+          </Button>
+        </div>
+      </div>
 
       {/* Subject Switcher if multiple subjects exist */}
       {overview && overview.subjects.length > 1 && (

@@ -42,6 +42,27 @@ const router: IRouter = Router();
 const DUEL_QUESTION_COUNT = 10;
 const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
 const QUEUE_TTL_MS = 60 * 1000;
+const PRIVATE_ROOM_TTL_MS = 15 * 60 * 1000;
+
+// In-memory 4-digit room code index (fast lookup; WhatsApp links also carry ?rid=<duelId> as restart-safe fallback)
+const privateLiveRooms = new Map<string, { duelId: number; expiresAt: number }>();
+
+function allocateRoomCode(duelId: number, expiresAtMs: number): string {
+  const now = Date.now();
+  for (const [k, v] of privateLiveRooms.entries()) {
+    if (v.expiresAt <= now) privateLiveRooms.delete(k);
+  }
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const code = String(1000 + Math.floor(Math.random() * 9000));
+    if (!privateLiveRooms.has(code)) {
+      privateLiveRooms.set(code, { duelId, expiresAt: expiresAtMs });
+      return code;
+    }
+  }
+  const fallback = String(1000 + (duelId % 9000));
+  privateLiveRooms.set(fallback, { duelId, expiresAt: expiresAtMs });
+  return fallback;
+}
 const SOLO_TRIAL_PASS_RATIO = 0.7; // 70% correct required in solo time-trial to unlock next level
 const SOLO_TRIAL_MS_PER_QUESTION = 20_000; // 20s per question (e.g. 200s for 10 questions)
 const UNIT_BLITZ_MAX_QUESTIONS = 15;
@@ -1533,6 +1554,234 @@ router.post("/learning/duels/queue/leave", requireStudent, requireDuelsAccess, a
       .where(and(eq(duelQueueTable.studentId, student.id), eq(duelQueueTable.status, "waiting")));
 
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 4a. Private Live Room (4-digit code + direct WhatsApp link) ──────────────
+router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية لهذا الدرس حاليًا." });
+      return;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + PRIVATE_ROOM_TTL_MS);
+
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "live_1v1",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "pending",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: null,
+        expiresAt,
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: null,
+    });
+
+    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+
+    res.status(201).json({
+      duelId: duel.id,
+      roomCode,
+      expiresAt: expiresAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const rawCode = String(req.body?.roomCode || "").replace(/\D/g, "").trim();
+    const rawRoomId = Number(req.body?.roomId);
+
+    let duelId: number | null = null;
+    if (rawCode.length === 4) {
+      const entry = privateLiveRooms.get(rawCode);
+      if (entry && entry.expiresAt > Date.now()) {
+        duelId = entry.duelId;
+      }
+    }
+    if (!duelId && Number.isInteger(rawRoomId) && rawRoomId > 0) {
+      duelId = rawRoomId;
+    }
+
+    if (!duelId) {
+      res.status(404).json({ error: "كود الغرفة غير صحيح أو انتهت مدته — اطلب من صاحبك يعمل غرفة جديدة." });
+      return;
+    }
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.status !== "pending" || duel.opponentId !== null) {
+      res.status(409).json({ error: "الغرفة دي بدأت بالفعل أو اتقفلت." });
+      return;
+    }
+    if (duel.expiresAt && duel.expiresAt.getTime() < Date.now()) {
+      res.status(410).json({ error: "انتهت مدة الغرفة — اطلب من صاحبك يعمل غرفة جديدة." });
+      return;
+    }
+    if (duel.challengerId === student.id) {
+      res.status(400).json({ error: "دي غرفتك أنت! ابعت الكود أو الرابط لصاحبك عشان يدخل." });
+      return;
+    }
+    if (duel.track !== track) {
+      res.status(403).json({ error: "لازم تكونوا في نفس المسار (عربي أو لغات) عشان تلعبوا مع بعض." });
+      return;
+    }
+
+    const now = new Date();
+    const [updated] = await db
+      .update(duelsTable)
+      .set({
+        opponentId: student.id,
+        status: "active",
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
+        updatedAt: now,
+      })
+      .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "pending"), sql`${duelsTable.opponentId} IS NULL`))
+      .returning();
+
+    if (!updated) {
+      res.status(409).json({ error: "حد تاني دخل الغرفة قبلك بلحظة." });
+      return;
+    }
+
+    // Consume room code
+    if (rawCode.length === 4) privateLiveRooms.delete(rawCode);
+
+    // Insert joining student & start challenger's question clock
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(duel.questionSnapshot),
+      questionStartedAt: now,
+    });
+
+    await db
+      .update(duelParticipantsTable)
+      .set({ questionStartedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(duelParticipantsTable.duelId, duel.id),
+          eq(duelParticipantsTable.studentId, duel.challengerId),
+        ),
+      );
+
+    emitDuelEventToStudents([duel.challengerId, student.id], {
+      type: "duel:started",
+      payload: { duelId: duel.id },
+    });
+
+    void sendDuelNotification(
+      duel.challengerId,
+      "صاحبك دخل الغرفة!",
+      `${student.name} دخل الغرفة الخاصة وبدأت المبارزة في ${duel.lesson}`,
+      "duel_started",
+    );
+
+    res.json({
+      duelId: duel.id,
+      started: true,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 4b. Search Classmates by Name (Same Track) for Instant 1v1 Invite ────────
+router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.query.subject || ""), track);
+    const q = String(req.query.q || "").trim().toLowerCase();
+
+    if (q.length < 2) {
+      res.json({ friends: [] });
+      return;
+    }
+
+    const candidates = await db
+      .select({
+        id: studentsTable.id,
+        name: studentsTable.name,
+        avatarUrl: studentsTable.avatarUrl,
+        grade: studentsTable.grade,
+        academicTrack: studentsTable.academicTrack,
+        languageTrack: studentsTable.languageTrack,
+        schoolType: studentsTable.schoolType,
+        status: studentsTable.status,
+      })
+      .from(studentsTable)
+      .where(
+        and(
+          eq(studentsTable.status, "approved"),
+          ne(studentsTable.id, student.id),
+          sql`lower(${studentsTable.name}) LIKE ${`%${q}%`}`,
+        ),
+      )
+      .limit(25);
+
+    const sameTrack = candidates
+      .filter((c) => getStudentTrack(c) === track)
+      .slice(0, 8);
+
+    const ids = sameTrack.map((c) => c.id);
+    const winsMap = new Map<number, number>();
+    if (ids.length > 0) {
+      const profs = await db
+        .select({ studentId: duelProfilesTable.studentId, wins: duelProfilesTable.wins })
+        .from(duelProfilesTable)
+        .where(
+          and(
+            inArray(duelProfilesTable.studentId, ids),
+            eq(duelProfilesTable.subject, subject),
+            eq(duelProfilesTable.track, track),
+          ),
+        );
+      for (const p of profs) winsMap.set(p.studentId, p.wins);
+    }
+
+    res.json({
+      friends: sameTrack.map((c) => ({
+        studentId: c.id,
+        name: c.name,
+        avatarUrl: c.avatarUrl,
+        wins: winsMap.get(c.id) ?? 0,
+      })),
+    });
   } catch (err) {
     next(err);
   }
