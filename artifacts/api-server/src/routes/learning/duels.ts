@@ -570,24 +570,8 @@ async function isLessonUnlockedForStudent(
     (item) => item.unit === unit && item.lesson === lesson,
   );
   if (idx === -1) return { unlocked: false, lessonOrder: 0 };
-  if (idx === 0) return { unlocked: true, lessonOrder: 1 };
-
-  const track = catalog.track;
-  const prevLesson = catalog.orderedLessons[idx - 1];
-  const progRows = await db
-    .select()
-    .from(duelLessonProgressTable)
-    .where(
-      and(
-        eq(duelLessonProgressTable.studentId, student.id),
-        eq(duelLessonProgressTable.subject, subject),
-        eq(duelLessonProgressTable.track, track),
-      ),
-    );
-  const curr = progRows.find((p) => p.unit === unit && p.lesson === lesson);
-  const prev = progRows.find((p) => p.unit === prevLesson.unit && p.lesson === prevLesson.lesson);
-  const unlocked = Boolean(curr?.unlocked) || (prev?.winsCount ?? 0) > 0;
-  return { unlocked, lessonOrder: idx + 1 };
+  // All curriculum lessons are immediately playable so students can jump straight into what they're studying!
+  return { unlocked: true, lessonOrder: idx + 1 };
 }
 
 async function finalizeDuelIfReady(duelId: number) {
@@ -631,6 +615,9 @@ async function finalizeDuelIfReady(duelId: number) {
     const p0 = participants[0];
     const minCorrect = Math.ceil(duel.totalQuestions * 0.6);
     winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
+  } else if ((duel.mode === "survival" || duel.mode === "sprint60") && participants.length === 1) {
+    const p0 = participants[0];
+    winnerId = p0.correctCount >= 5 ? p0.studentId : null;
   } else if (participants.length >= 2) {
     const [p1, p2] = participants;
     if (p1.correctCount > p2.correctCount) {
@@ -1002,7 +989,87 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
 
     const waitingMap = new Map(waitingRows.map((w) => [`${w.unit}|||${w.lesson}`, w.count]));
 
-    // Group lessons into units and compute level progress counters
+    // Best accuracy stars per lesson for this student (single query, zero N+1)
+    const completedRuns = await db
+      .select({
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        mode: duelsTable.mode,
+        totalQuestions: duelsTable.totalQuestions,
+        correctCount: duelParticipantsTable.correctCount,
+        currentIndex: duelParticipantsTable.currentIndex,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(
+        and(
+          eq(duelParticipantsTable.studentId, student.id),
+          eq(duelsTable.subject, catalog.activeSubject),
+          eq(duelsTable.track, catalog.track),
+          eq(duelsTable.status, "completed"),
+        ),
+      );
+
+    const starsMap = new Map<string, number>();
+    for (const run of completedRuns) {
+      if (run.mode === "unit_blitz") continue;
+      const key = `${run.unit}|||${run.lesson}`;
+      let earned = 0;
+      if (run.mode === "survival" || run.mode === "sprint60") {
+        if (run.correctCount >= 12) earned = 3;
+        else if (run.correctCount >= 8) earned = 2;
+        else if (run.correctCount >= 5) earned = 1;
+      } else {
+        const denom = Math.max(1, run.totalQuestions);
+        const pct = Math.round((run.correctCount / denom) * 100);
+        if (pct >= 95) earned = 3;
+        else if (pct >= 80) earned = 2;
+        else if (pct >= 60) earned = 1;
+      }
+      if (earned > (starsMap.get(key) ?? 0)) {
+        starsMap.set(key, earned);
+      }
+    }
+
+    // Lesson champions (highest bestScore per lesson across the same subject & track)
+    const championRows = await db
+      .select({
+        unit: duelLessonProgressTable.unit,
+        lesson: duelLessonProgressTable.lesson,
+        studentId: duelLessonProgressTable.studentId,
+        bestScore: duelLessonProgressTable.bestScore,
+        bestTimeMs: duelLessonProgressTable.bestTimeMs,
+        name: studentsTable.name,
+        avatarUrl: studentsTable.avatarUrl,
+      })
+      .from(duelLessonProgressTable)
+      .innerJoin(studentsTable, eq(duelLessonProgressTable.studentId, studentsTable.id))
+      .where(
+        and(
+          eq(duelLessonProgressTable.subject, catalog.activeSubject),
+          eq(duelLessonProgressTable.track, catalog.track),
+          gt(duelLessonProgressTable.bestScore, 0),
+        ),
+      )
+      .orderBy(desc(duelLessonProgressTable.bestScore), asc(duelLessonProgressTable.bestTimeMs));
+
+    const championMap = new Map<
+      string,
+      { studentId: number; name: string; avatarUrl: string | null; bestScore: number }
+    >();
+    for (const row of championRows) {
+      const key = `${row.unit}|||${row.lesson}`;
+      if (!championMap.has(key)) {
+        championMap.set(key, {
+          studentId: row.studentId,
+          name: row.name,
+          avatarUrl: row.avatarUrl,
+          bestScore: row.bestScore,
+        });
+      }
+    }
+
+    // Group lessons into units and compute progress counters
     const unitsMap = new Map<
       string,
       {
@@ -1012,6 +1079,8 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         completedCount: number;
         totalCount: number;
         progressPercent: number;
+        starsEarned: number;
+        maxStars: number;
         lessons: Array<{
           unit: string;
           lesson: string;
@@ -1019,6 +1088,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
           level: number;
           unlocked: boolean;
           completed: boolean;
+          stars: number;
           winsCount: number;
           duelsPlayed: number;
           bestScore: number;
@@ -1028,25 +1098,26 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
           trueFalseCount: number;
           matchingCount: number;
           waitingCount: number;
+          champion: { studentId: number; name: string; avatarUrl: string | null; bestScore: number } | null;
         }>;
       }
     >();
 
     let totalUnlocked = 0;
     let totalCompleted = 0;
+    let totalStarsEarned = 0;
 
-    catalog.orderedLessons.forEach((item, idx) => {
+    catalog.orderedLessons.forEach((item) => {
       const key = `${item.unit}|||${item.lesson}`;
       const prog = progressMap.get(key);
-      // Lesson #1 is always unlocked; in Phase 1 any lesson with wins or explicitly unlocked is open.
-      // Also unlock lesson idx if previous lesson has >= 1 win.
-      const prevLesson = idx > 0 ? catalog.orderedLessons[idx - 1] : null;
-      const prevProg = prevLesson ? progressMap.get(`${prevLesson.unit}|||${prevLesson.lesson}`) : null;
-      const unlocked = idx === 0 || Boolean(prog?.unlocked) || (prevProg?.winsCount ?? 0) > 0;
-      const completed = (prog?.winsCount ?? 0) > 0;
+      // Every lesson is unlocked immediately so students can play whatever they're studying now!
+      const unlocked = true;
+      const computedStars = Math.max(starsMap.get(key) ?? 0, (prog?.winsCount ?? 0) > 0 ? 1 : 0);
+      const completed = computedStars >= 1;
 
       if (unlocked) totalUnlocked += 1;
       if (completed) totalCompleted += 1;
+      totalStarsEarned += computedStars;
 
       let unitBucket = unitsMap.get(item.unit);
       if (!unitBucket) {
@@ -1057,12 +1128,16 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
           completedCount: 0,
           totalCount: 0,
           progressPercent: 0,
+          starsEarned: 0,
+          maxStars: 0,
           lessons: [],
         };
         unitsMap.set(item.unit, unitBucket);
       }
 
       unitBucket.totalCount += 1;
+      unitBucket.maxStars += 3;
+      unitBucket.starsEarned += computedStars;
       if (unlocked) unitBucket.unlockedCount += 1;
       if (completed) unitBucket.completedCount += 1;
 
@@ -1073,6 +1148,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         level: prog?.level ?? 1,
         unlocked,
         completed,
+        stars: computedStars,
         winsCount: prog?.winsCount ?? 0,
         duelsPlayed: prog?.duelsPlayed ?? 0,
         bestScore: prog?.bestScore ?? 0,
@@ -1082,6 +1158,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         trueFalseCount: item.trueFalseCount,
         matchingCount: item.matchingCount,
         waitingCount: waitingMap.get(key) ?? 0,
+        champion: championMap.get(key) ?? null,
       });
     });
 
@@ -1139,6 +1216,8 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         unlockedLevels: totalUnlocked,
         completedLevels: totalCompleted,
         progressPercent: levelProgressPercent,
+        totalStarsEarned,
+        maxStars: totalLevels * 3,
         ...computeXpProgress(profile.totalPoints),
       },
       units,
@@ -1789,6 +1868,160 @@ router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, as
   }
 });
 
+// ── 5a-2. 3-Hearts Survival Mode ("تحدّي الـ 3 قلوب") ────────────────────────
+router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, 25);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      return;
+    }
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "survival",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "survival",
+      maxHearts: 3,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-3. 60-Second Speed Sprint ("سباق الـ 60 ثانية") ───────────────────────
+router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, 30);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      return;
+    }
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "sprint60",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 3 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "sprint60",
+      sprintLimitMs: 60_000,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-4. Finish Solo Game Early (e.g. when 60s Sprint timer hits 0) ─────────
+router.post("/learning/duels/:id/finish-early", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const duelId = Number(req.params.id);
+    if (!Number.isInteger(duelId) || duelId <= 0) {
+      res.status(400).json({ error: "معرف الجولة غير صالح." });
+      return;
+    }
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.challengerId !== student.id) {
+      res.status(404).json({ error: "الجولة غير موجودة." });
+      return;
+    }
+    if (!["sprint60", "survival", "solo_trial", "unit_blitz"].includes(duel.mode)) {
+      res.status(400).json({ error: "لا يمكن إنهاء هذا النوع من الجولات مبكرًا." });
+      return;
+    }
+
+    const now = new Date();
+    await db
+      .update(duelParticipantsTable)
+      .set({ finishedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(duelParticipantsTable.duelId, duel.id),
+          eq(duelParticipantsTable.studentId, student.id),
+          sql`${duelParticipantsTable.finishedAt} IS NULL`,
+        ),
+      );
+
+    const finalized = await finalizeDuelIfReady(duel.id);
+    res.json({
+      finished: true,
+      duelCompleted: finalized?.status === "completed",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
@@ -2159,6 +2392,11 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       soloTimeLimitMs: duel.mode === "solo_trial" ? duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION : null,
+      sprintLimitMs: duel.mode === "sprint60" ? 60_000 : null,
+      heartsLeft:
+        duel.mode === "survival"
+          ? Math.max(0, 3 - Math.max(0, meRow.participant.currentIndex - meRow.participant.correctCount))
+          : null,
       startedAt: duel.startedAt,
       finishedAt: duel.finishedAt,
       winnerId: duel.winnerId,
@@ -2355,8 +2593,10 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     }
 
     const nextIndex = displayIndex + 1;
-    const finished = nextIndex >= duel.totalQuestions;
     const nextCorrect = participant.correctCount + (isCorrect ? 1 : 0);
+    const wrongCount = Math.max(0, nextIndex - nextCorrect);
+    const heartsLeft = duel.mode === "survival" ? Math.max(0, 3 - wrongCount) : null;
+    const finished = nextIndex >= duel.totalQuestions || (duel.mode === "survival" && heartsLeft === 0);
     const nextScore = participant.score + pointsAwarded;
     const nextTotalTime = participant.totalTimeMs + timeMs;
 
@@ -2404,6 +2644,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       totalQuestions: duel.totalQuestions,
       score: nextScore,
       correctCount: nextCorrect,
+      heartsLeft,
       finished,
       duelCompleted,
     });

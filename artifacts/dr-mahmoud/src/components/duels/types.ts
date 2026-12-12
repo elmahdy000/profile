@@ -18,6 +18,8 @@ export interface DuelLevelProgressSummary {
   unlockedLevels: number;
   completedLevels: number;
   progressPercent: number;
+  totalStarsEarned?: number;
+  maxStars?: number;
   xpLevel: number;
   xpInCurrentLevel: number;
   xpForNextLevel: number;
@@ -31,6 +33,7 @@ export interface DuelLessonCard {
   level: number;
   unlocked: boolean;
   completed: boolean;
+  stars?: number;
   winsCount: number;
   duelsPlayed: number;
   bestScore: number;
@@ -40,6 +43,12 @@ export interface DuelLessonCard {
   trueFalseCount: number;
   matchingCount: number;
   waitingCount: number;
+  champion?: {
+    studentId: number;
+    name: string;
+    avatarUrl: string | null;
+    bestScore: number;
+  } | null;
 }
 
 export interface DuelUnitGroup {
@@ -49,6 +58,8 @@ export interface DuelUnitGroup {
   completedCount: number;
   totalCount: number;
   progressPercent: number;
+  starsEarned?: number;
+  maxStars?: number;
   lessons: DuelLessonCard[];
 }
 
@@ -140,6 +151,8 @@ export interface ActiveDuelResponse {
   lesson: string;
   totalQuestions: number;
   soloTimeLimitMs?: number | null;
+  sprintLimitMs?: number | null;
+  heartsLeft?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
   winnerId: number | null;
@@ -159,6 +172,7 @@ export interface DuelAnswerFeedback {
   totalQuestions: number;
   score: number;
   correctCount: number;
+  heartsLeft?: number | null;
   finished: boolean;
   duelCompleted: boolean;
 }
