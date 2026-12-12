@@ -40,6 +40,14 @@ import { sendPushToStudent } from "../../services/push-notifications";
 const router: IRouter = Router();
 
 const DUEL_QUESTION_COUNT = 10;
+const MAX_DUEL_QUESTION_COUNT = 30;
+const MIN_DUEL_QUESTION_COUNT = 5;
+
+function parseRequestedQuestionCount(raw: unknown, fallback = DUEL_QUESTION_COUNT): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.max(MIN_DUEL_QUESTION_COUNT, Math.min(MAX_DUEL_QUESTION_COUNT, Math.round(n)));
+}
 const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
 const QUEUE_TTL_MS = 60 * 1000;
 const PRIVATE_ROOM_TTL_MS = 15 * 60 * 1000;
@@ -1570,13 +1578,14 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
 
     if (!unit || !lesson) {
       res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية لهذا الدرس حاليًا." });
       return;
@@ -1843,7 +1852,8 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
     if (questions.length < 3) {
       res.status(400).json({
         error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس لبدء مبارزة حاليًا.",
@@ -2125,7 +2135,8 @@ router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, as
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
@@ -2675,11 +2686,12 @@ router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, a
       return;
     }
 
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const primaryPool = dedup([...lessonDefs, ...unitDefs]);
     const sourcePool = primaryPool.length >= 4 ? primaryPool : uniqueAll;
     const shuffledTargets = shuffleIndices(sourcePool.length)
       .map((i) => sourcePool[i])
-      .slice(0, 10);
+      .slice(0, questionCount);
 
     const questions: DuelQuestionSnapshotItem[] = shuffledTargets.map((target, idx) => {
       const distractorPool = uniqueAll.filter((d) => d.term.toLowerCase() !== target.term.toLowerCase());
@@ -2766,7 +2778,8 @@ router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, asyn
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, DUEL_QUESTION_COUNT);
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;

@@ -236,6 +236,7 @@ export function DuelsTab({
   const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
   const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  const [selectedQuestionCount, setSelectedQuestionCount] = useState<number>(10);
   const [friendQuery, setFriendQuery] = useState<string>("");
   const [friendResults, setFriendResults] = useState<
     Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>
@@ -726,6 +727,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: target.unit,
           lesson: target.lesson,
+          questionCount: selectedQuestionCount,
         }),
       });
       setActiveRoom({ duelId: res.duelId, roomCode: res.roomCode });
@@ -832,6 +834,7 @@ export function DuelsTab({
             unit: selectedLesson.unit,
             lesson: selectedLesson.lesson,
             opponentId,
+            questionCount: selectedQuestionCount,
           }),
         },
       );
@@ -957,6 +960,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
+          questionCount: selectedQuestionCount,
         }),
       });
       await loadDuel(res.duelId);
@@ -1111,6 +1115,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
+          questionCount: selectedQuestionCount,
         }),
       });
       setQueueTimedOut(false);
@@ -1136,6 +1141,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
+          questionCount: selectedQuestionCount,
         }),
       });
       setQueueTimedOut(false);
@@ -2430,6 +2436,27 @@ export function DuelsTab({
           </div>
         )}
 
+        {/* Question Count Selector (5 / 10 / 15 / 20 / 25) */}
+        <div className="rounded-2xl border border-border/70 bg-card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+          <span className="text-xs font-extrabold text-foreground">عدد الأسئلة في الجولة:</span>
+          <div className="flex items-center gap-1.5">
+            {[5, 10, 15, 20, 25].map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                onClick={() => setSelectedQuestionCount(cnt)}
+                className={`h-8 min-w-[40px] px-2.5 rounded-xl text-xs font-extrabold tabular-nums transition-all ${
+                  selectedQuestionCount === cnt
+                    ? "bg-[#2563EB] text-white shadow-xs"
+                    : "bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cnt}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* 6 Instant, Fun, Zero-Wait Game Mode Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Mode 1: 3 Hearts Survival */}
@@ -2589,7 +2616,7 @@ export function DuelsTab({
             <div>
               <h2 className="text-base font-extrabold text-foreground">تحدّي الـ 3 نجوم</h2>
               <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                10 أسئلة شاملة على الدرس عشان تقفّله وتاخد الـ 3 نجوم الذهبية!
+                {selectedQuestionCount} أسئلة شاملة على الدرس عشان تقفّله وتاخد الـ 3 نجوم الذهبية!
               </p>
             </div>
           </button>
@@ -3279,25 +3306,44 @@ export function DuelsTab({
           )}
         </div>
 
-        <div className="flex items-center gap-2 pt-2 border-t border-border/50">
-          <span className="text-xs font-bold text-muted-foreground shrink-0">معاك كود؟</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={4}
-            value={roomCodeInput}
-            onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            placeholder="4 أرقام"
-            className="w-24 h-9 rounded-xl border border-border bg-background px-2.5 text-center text-sm font-extrabold tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB]"
-          />
-          <Button
-            size="sm"
-            disabled={joiningRoom || roomCodeInput.length !== 4}
-            onClick={() => void handleJoinPrivateRoomByCode()}
-            className="flex-1 sm:flex-none rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5"
-          >
-            {joiningRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ادخل الغرفة"}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-bold text-muted-foreground">عدد الأسئلة:</span>
+            {[5, 10, 15, 20].map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                onClick={() => setSelectedQuestionCount(cnt)}
+                className={`h-7 min-w-[30px] px-2 rounded-lg text-[11px] font-extrabold tabular-nums transition-all ${
+                  selectedQuestionCount === cnt
+                    ? "bg-[#2563EB] text-white"
+                    : "bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {cnt}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <span className="text-xs font-bold text-muted-foreground shrink-0">معاك كود؟</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={roomCodeInput}
+              onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="4 أرقام"
+              className="w-24 h-9 rounded-xl border border-border bg-background px-2.5 text-center text-sm font-extrabold tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB]"
+            />
+            <Button
+              size="sm"
+              disabled={joiningRoom || roomCodeInput.length !== 4}
+              onClick={() => void handleJoinPrivateRoomByCode()}
+              className="flex-1 sm:flex-none rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5"
+            >
+              {joiningRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ادخل الغرفة"}
+            </Button>
+          </div>
         </div>
       </div>
 
