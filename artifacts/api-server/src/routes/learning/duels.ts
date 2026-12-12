@@ -34,7 +34,11 @@ import {
   parseLessonSortOrder,
   parseUnitSortOrder,
 } from "./shared";
-import { emitDuelEventToStudents } from "../../services/duels-ws";
+import {
+  emitDuelEventToStudents,
+  getOnlineDuelStudentIds,
+  isStudentOnlineInDuels,
+} from "../../services/duels-ws";
 import { sendPushToStudent } from "../../services/push-notifications";
 
 const router: IRouter = Router();
@@ -1850,43 +1854,72 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
   }
 });
 
-// ── 4b. Search Classmates by Name (Same Track) for Instant 1v1 Invite ────────
+// ── 4b. Online Classmates Now + Search by Name (with Real-Time Online Flag) ──
 router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.query.subject || ""), track);
     const q = String(req.query.q || "").trim().toLowerCase();
+    const onlineIds = getOnlineDuelStudentIds();
+    onlineIds.delete(student.id);
+
+    let candidates: Array<{
+      id: number;
+      name: string;
+      avatarUrl: string | null;
+      grade: string | null;
+      academicTrack: string | null;
+      languageTrack: string | null;
+      schoolType: string | null;
+      status: string;
+    }> = [];
 
     if (q.length < 2) {
-      res.json({ friends: [] });
-      return;
+      // No search text -> return classmates who are ONLINE RIGHT NOW in the same track!
+      const onlineArr = Array.from(onlineIds).slice(0, 30);
+      if (onlineArr.length > 0) {
+        candidates = await db
+          .select({
+            id: studentsTable.id,
+            name: studentsTable.name,
+            avatarUrl: studentsTable.avatarUrl,
+            grade: studentsTable.grade,
+            academicTrack: studentsTable.academicTrack,
+            languageTrack: studentsTable.languageTrack,
+            schoolType: studentsTable.schoolType,
+            status: studentsTable.status,
+          })
+          .from(studentsTable)
+          .where(and(eq(studentsTable.status, "approved"), inArray(studentsTable.id, onlineArr)));
+      }
+    } else {
+      candidates = await db
+        .select({
+          id: studentsTable.id,
+          name: studentsTable.name,
+          avatarUrl: studentsTable.avatarUrl,
+          grade: studentsTable.grade,
+          academicTrack: studentsTable.academicTrack,
+          languageTrack: studentsTable.languageTrack,
+          schoolType: studentsTable.schoolType,
+          status: studentsTable.status,
+        })
+        .from(studentsTable)
+        .where(
+          and(
+            eq(studentsTable.status, "approved"),
+            ne(studentsTable.id, student.id),
+            sql`lower(${studentsTable.name}) LIKE ${`%${q}%`}`,
+          ),
+        )
+        .limit(25);
     }
-
-    const candidates = await db
-      .select({
-        id: studentsTable.id,
-        name: studentsTable.name,
-        avatarUrl: studentsTable.avatarUrl,
-        grade: studentsTable.grade,
-        academicTrack: studentsTable.academicTrack,
-        languageTrack: studentsTable.languageTrack,
-        schoolType: studentsTable.schoolType,
-        status: studentsTable.status,
-      })
-      .from(studentsTable)
-      .where(
-        and(
-          eq(studentsTable.status, "approved"),
-          ne(studentsTable.id, student.id),
-          sql`lower(${studentsTable.name}) LIKE ${`%${q}%`}`,
-        ),
-      )
-      .limit(25);
 
     const sameTrack = candidates
       .filter((c) => getStudentTrack(c) === track)
-      .slice(0, 8);
+      .sort((a, b) => Number(onlineIds.has(b.id)) - Number(onlineIds.has(a.id)))
+      .slice(0, 10);
 
     const ids = sameTrack.map((c) => c.id);
     const winsMap = new Map<number, number>();
@@ -1905,12 +1938,98 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
     }
 
     res.json({
+      onlineCount: sameTrack.filter((c) => onlineIds.has(c.id)).length,
       friends: sameTrack.map((c) => ({
         studentId: c.id,
         name: c.name,
         avatarUrl: c.avatarUrl,
         wins: winsMap.get(c.id) ?? 0,
+        isOnline: onlineIds.has(c.id),
       })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 4c. Schedule a Live 1v1 Match at an Agreed Time (6h Room + Notification) ─
+router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+    const scheduledTimeLabel = String(req.body?.scheduledTimeLabel || "").trim() || "بعد شوية";
+    const friendStudentId = Number(req.body?.friendStudentId) || 0;
+    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
+      return;
+    }
+
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
+    if (questions.length < 3) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية لهذا الدرس حاليًا." });
+      return;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 6 * 60 * 60 * 1000); // stays valid for 6 hours
+
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "live_1v1",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "pending",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: null,
+        expiresAt,
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: null,
+    });
+
+    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+
+    let notifiedFriendName: string | null = null;
+    if (friendStudentId > 0 && friendStudentId !== student.id) {
+      const [friend] = await db
+        .select()
+        .from(studentsTable)
+        .where(eq(studentsTable.id, friendStudentId))
+        .limit(1);
+      if (friend && friend.status === "approved" && getStudentTrack(friend) === track) {
+        notifiedFriendName = friend.name;
+        await sendDuelNotification(
+          friend.id,
+          `دعوة ميعاد مبارزة من ${student.name}`,
+          `${student.name} بيدعوك لمبارزة لايف على "${lesson}" (${scheduledTimeLabel}) — كود الغرفة: ${roomCode}. ادخل ساحة الألعاب واكتب الكود في الميعاد!`,
+          "duel_schedule",
+        );
+      }
+    }
+
+    res.status(201).json({
+      duelId: duel.id,
+      roomCode,
+      scheduledTimeLabel,
+      notifiedFriendName,
+      expiresAt: expiresAt.toISOString(),
     });
   } catch (err) {
     next(err);
@@ -1962,6 +2081,15 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
+    const isDemoOpponent = String(opponent.accessCode || "").startsWith("DUEL-DEMO-");
+    if (!isDemoOpponent && !isStudentOnlineInDuels(opponent.id)) {
+      res.status(409).json({
+        error: "صاحبك مش أونلاين في ساحة الألعاب دلوقتي — حدّد معاه ميعاد أو ابعتله كود غرفة على واتساب!",
+        code: "OPPONENT_OFFLINE",
+      });
+      return;
+    }
+
     const todayMatches = await getDailyMatchesCountBetween(student.id, opponentId);
     if (todayMatches >= MAX_MATCHES_SAME_OPPONENT_PER_DAY) {
       res.status(429).json({
@@ -1981,7 +2109,6 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
     }
 
     const now = new Date();
-    const isDemoOpponent = String(opponent.accessCode || "").startsWith("DUEL-DEMO-");
     const initialStatus = isDemoOpponent ? "active" : "pending";
 
     const [duel] = await db

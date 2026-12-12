@@ -35,6 +35,28 @@ export interface DuelWsEvent {
 const studentSockets = new Map<number, Set<WebSocket>>();
 let wssInstance: WebSocketServer | null = null;
 
+export function getOnlineDuelStudentIds(): Set<number> {
+  const online = new Set<number>();
+  for (const [studentId, set] of studentSockets.entries()) {
+    for (const ws of set) {
+      if (ws.readyState === WebSocket.OPEN) {
+        online.add(studentId);
+        break;
+      }
+    }
+  }
+  return online;
+}
+
+export function isStudentOnlineInDuels(studentId: number): boolean {
+  const set = studentSockets.get(studentId);
+  if (!set) return false;
+  for (const ws of set) {
+    if (ws.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
+}
+
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const result: Record<string, string> = {};
   if (!cookieHeader) return result;

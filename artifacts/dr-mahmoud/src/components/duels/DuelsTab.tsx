@@ -237,15 +237,21 @@ export function DuelsTab({
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [roomCodeInput, setRoomCodeInput] = useState<string>("");
   const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
-  const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
+  const [activeRoom, setActiveRoom] = useState<{
+    duelId: number;
+    roomCode: string;
+    scheduledTimeLabel?: string;
+  } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  const [selectedScheduleTime, setSelectedScheduleTime] = useState<string>("بعد 15 دقيقة");
+  const [schedulingRoom, setSchedulingRoom] = useState<boolean>(false);
   const [selectedQuestionCount, setSelectedQuestionCount] = useState<number>(10);
   const [selectedQuestionFilter, setSelectedQuestionFilter] = useState<"all" | "mcq" | "true_false">("all");
   const [lobbyModeTab, setLobbyModeTab] = useState<"solo" | "friends">("solo");
   const [tappedFeedback, setTappedFeedback] = useState<{ index: number; isCorrect: boolean } | null>(null);
   const [friendQuery, setFriendQuery] = useState<string>("");
   const [friendResults, setFriendResults] = useState<
-    Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>
+    Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number; isOnline: boolean }>
   >([]);
   const [searchingFriends, setSearchingFriends] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
@@ -561,11 +567,13 @@ export function DuelsTab({
     return () => clearInterval(t);
   }, [activeRoom, view]);
 
-  // Debounced Friend Search by Name
+  // Online Classmates Now + Debounced Friend Search by Name
   useEffect(() => {
+    if (!selectedLesson || view !== "lobby" || lobbyModeTab !== "friends") {
+      return;
+    }
     const trimmed = friendQuery.trim();
-    if (trimmed.length < 2 || !selectedLesson) {
-      setFriendResults([]);
+    if (trimmed.length === 1) {
       setSearchingFriends(false);
       return;
     }
@@ -576,14 +584,14 @@ export function DuelsTab({
         subject: selectedSubject || overview?.activeSubject || "",
       }).toString();
       void studentApi<{
-        friends: Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>;
+        friends: Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number; isOnline: boolean }>;
       }>(`/api/learning/duels/friends?${qs}`)
         .then((res) => setFriendResults(res.friends || []))
         .catch(() => setFriendResults([]))
         .finally(() => setSearchingFriends(false));
-    }, 300);
+    }, trimmed.length === 0 ? 0 : 280);
     return () => clearTimeout(t);
-  }, [friendQuery, selectedLesson, selectedSubject, overview?.activeSubject]);
+  }, [friendQuery, selectedLesson, view, lobbyModeTab, selectedSubject, overview?.activeSubject]);
 
   useEffect(() => {
     if (queueSecondsLeft <= 0) return;
@@ -791,10 +799,59 @@ export function DuelsTab({
     }
   };
 
+  const handleScheduleMatch = async (friendStudentId?: number) => {
+    if (!selectedLesson || !activeSubject || schedulingRoom) return;
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    setSchedulingRoom(true);
+    try {
+      const res = await studentApi<{
+        duelId: number;
+        roomCode: string;
+        scheduledTimeLabel: string;
+        notifiedFriendName?: string | null;
+      }>("/api/learning/duels/room/schedule", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+          questionCount: selectedQuestionCount,
+          questionFilter: selectedQuestionFilter,
+          scheduledTimeLabel: selectedScheduleTime,
+          friendStudentId: friendStudentId || undefined,
+        }),
+      });
+      setActiveRoom({
+        duelId: res.duelId,
+        roomCode: res.roomCode,
+        scheduledTimeLabel: res.scheduledTimeLabel,
+      });
+      toast({
+        title: res.notifiedFriendName
+          ? `بعتنا دعوة الميعاد لـ ${res.notifiedFriendName}`
+          : "تم تجهيز غرفة الميعاد!",
+        description: `كود الغرفة: ${res.roomCode} (${res.scheduledTimeLabel}) — ابعتله الرابط على واتساب كمان!`,
+      });
+    } catch (err) {
+      toast({
+        title: "تعذر تحديد الميعاد",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setSchedulingRoom(false);
+    }
+  };
+
   const handleSharePrivateRoomWhatsApp = () => {
     if (!activeRoom || !selectedLesson) return;
     const url = `${window.location.origin}/platform/duels?room=${activeRoom.roomCode}&rid=${activeRoom.duelId}`;
-    const msg = `يلا نلعب مبارزة لايف في درس "${selectedLesson.lesson}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
+    const msg = activeRoom.scheduledTimeLabel
+      ? `يلا نتفق على مبارزة لايف في درس "${selectedLesson.lesson}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط:\n${url}`
+      : `يلا نلعب مبارزة لايف دلوقتي في درس "${selectedLesson.lesson}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {});
@@ -2539,7 +2596,11 @@ export function DuelsTab({
           <div className="rounded-2xl border-2 border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/80 dark:bg-[#2563EB]/15 p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-bold text-muted-foreground">كود الغرفة الخاصة (4 أرقام):</p>
+                <p className="text-xs font-bold text-muted-foreground">
+                  {activeRoom.scheduledTimeLabel
+                    ? `غرفة ميعاد (${activeRoom.scheduledTimeLabel}) — كود الغرفة:`
+                    : "كود الغرفة الخاصة (4 أرقام):"}
+                </p>
                 <p className="text-3xl font-black tracking-[0.22em] text-[#2563EB] tabular-nums mt-0.5">
                   {activeRoom.roomCode}
                 </p>
@@ -2847,7 +2908,7 @@ export function DuelsTab({
         </motion.div>
         )}
 
-        {/* TAB 2: PLAY WITH FRIENDS (Private Room + WhatsApp Challenge + Name Search + Live) */}
+        {/* TAB 2: PLAY WITH FRIENDS (100% Logical: Online Live Now OR Agreed Schedule!) */}
         {lobbyModeTab === "friends" && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
@@ -2855,82 +2916,16 @@ export function DuelsTab({
           transition={{ duration: 0.22 }}
           className="space-y-4"
         >
-          {/* Async WhatsApp 1v1 Challenge Card */}
-          <button
-            type="button"
-            disabled={startingFallback !== null}
-            onClick={() => void handleStartDeferred()}
-            className="w-full text-right rounded-2xl border-2 border-emerald-200 dark:border-emerald-500/30 bg-gradient-to-bl from-emerald-50 to-white dark:from-emerald-500/15 dark:to-card p-4 flex items-center justify-between gap-3 hover:border-emerald-500 hover:shadow-sm transition-all active:scale-[0.99] disabled:opacity-60"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white grid place-items-center shrink-0">
-                {startingFallback === "deferred" ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Swords className="h-5 w-5" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-extrabold text-foreground">العب دلوقتي وابعت لصاحبك على واتساب</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  حتى لو صاحبك مش فاتح دلوقتي — العب {selectedQuestionCount} أسئلة وابعتله الرابط!
-                </p>
-              </div>
-            </div>
-            <ChevronLeft className="h-4 w-4 text-emerald-600 shrink-0" />
-          </button>
-
-        {/* Open Deferred Challenges from Friends */}
-        {lobby?.deferredChallenges && lobby.deferredChallenges.length > 0 && (
-          <div className="space-y-2.5">
-            <h2 className="text-sm font-bold flex items-center gap-1.5">
-              <Swords className="h-4 w-4 text-emerald-600" />
-              تحديات جاهزة من زمايلك ({lobby.deferredChallenges.length})
-            </h2>
-            <div className="space-y-2">
-              {lobby.deferredChallenges.map((dc) => (
-                <div
-                  key={dc.duelId}
-                  className="rounded-2xl border border-border/70 bg-card p-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <PlayerBadgeAvatar
-                      name={dc.challengerName}
-                      avatarUrl={dc.challengerAvatar}
-                      id={dc.challengerId}
-                      size="md"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold truncate">{dc.challengerName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        يتحداك في {dc.totalQuestions} أسئلة
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={!dc.canAccept}
-                    onClick={() => void handleJoinDeferred(dc.duelId)}
-                    className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4"
-                  >
-                    {dc.canAccept ? "اقبل التحدي" : "لعبت معاه النهارده"}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Private Live Room (4-digit code + WhatsApp link) & Quick Friend Search */}
+        {/* 1. Private Live Room Now OR Schedule an Agreed Time */}
         <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
               <h2 className="text-sm font-extrabold flex items-center gap-1.5 text-foreground">
                 <KeyRound className="h-4 w-4 text-[#2563EB] shrink-0" />
-                العب مع صاحبك لايف في ثانية
+                العب مع صاحبك لايف (دلوقتي أو بميعاد)
               </h2>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                اعمل غرفة بكود 4 أرقام أو ابحث عن زميلك بالاسم
+                المبارزة بتبدأ لما الاتنين يدخلوا سوا — يا إما دلوقتي فورًا أو في ميعاد تتفقوا عليه
               </p>
             </div>
             {activeRoom ? (
@@ -2945,16 +2940,54 @@ export function DuelsTab({
                 className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-xs"
               >
                 {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-                اعمل غرفة بكود
+                اعمل غرفة لايف دلوقتي
               </Button>
             )}
           </div>
 
-          {/* Quick Friend Search by Name — Clean Single-Border Input */}
-          <div className="space-y-2 pt-3 border-t border-border/60">
-            <label className="text-xs font-bold text-foreground/80 flex items-center gap-1.5">
+          {/* Schedule a Match at an Agreed Time */}
+          {!activeRoom && (
+            <div className="rounded-xl bg-muted/40 border border-border/60 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
+                  <CalendarClock className="h-3.5 w-3.5 text-[#2563EB]" />
+                  اتفقوا على ميعاد مبارزة:
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={schedulingRoom}
+                  onClick={() => void handleScheduleMatch()}
+                  className="rounded-xl font-bold text-xs h-8 gap-1.5 border-[#2563EB]/40 text-[#2563EB] hover:bg-[#EFF6FF]"
+                >
+                  {schedulingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Calendar className="h-3.5 w-3.5" />}
+                  جهّز غرفة بالميعاد
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {["بعد 15 دقيقة", "بعد 30 دقيقة", "بعد ساعة", "الساعة 8 مساءً", "الساعة 10 مساءً"].map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setSelectedScheduleTime(slot)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-all ${
+                      selectedScheduleTime === slot
+                        ? "bg-[#2563EB] text-white"
+                        : "bg-card border border-border/70 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Online Classmates Now + Name Search (Strict Online-Only Live Challenge!) */}
+          <div className="space-y-2.5 pt-3 border-t border-border/60">
+            <label className="text-xs font-bold text-foreground/85 flex items-center gap-1.5">
               <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
-              ابحث عن زميلك بالاسم وابعتله تحدي مباشر
+              زمايلك الأونلاين دلوقتي (أو ابحث عن زميلك بالاسم):
             </label>
             <div className="relative">
               <Search className="h-4 w-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -2969,11 +3002,15 @@ export function DuelsTab({
             {searchingFriends && (
               <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                جاري البحث...
+                جاري التحقق من الأونلاين...
               </p>
             )}
-            {!searchingFriends && friendQuery.trim().length >= 2 && friendResults.length === 0 && (
-              <p className="text-xs text-muted-foreground">مفيش طالب بالاسم ده في نفس المسار.</p>
+            {!searchingFriends && friendResults.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                {friendQuery.trim().length >= 2
+                  ? "مفيش طالب بالاسم ده في نفس المسار."
+                  : "مفيش زمايل أونلاين في ساحة الألعاب في اللحظة دي — اعمل غرفة بكود أو حدّد ميعاد وابعته على واتساب!"}
+              </p>
             )}
             {friendResults.length > 0 && (
               <div className="space-y-2">
@@ -2991,21 +3028,44 @@ export function DuelsTab({
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-bold truncate">{fr.name}</p>
-                        <p className="text-[11px] text-muted-foreground">{fr.wins} فوز</p>
+                        <p className="text-[11px] font-semibold flex items-center gap-1.5 mt-0.5">
+                          {fr.isOnline ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                              <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />
+                              أونلاين دلوقتي
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">مش أونلاين دلوقتي</span>
+                          )}
+                          <span className="text-muted-foreground">· {fr.wins} فوز</span>
+                        </p>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      disabled={challengingId === fr.studentId}
-                      onClick={() => void handleChallengeOpponent(fr.studentId)}
-                      className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs px-3 h-8"
-                    >
-                      {challengingId === fr.studentId ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        "ابعت تحدي"
-                      )}
-                    </Button>
+                    {fr.isOnline ? (
+                      <Button
+                        size="sm"
+                        disabled={challengingId === fr.studentId}
+                        onClick={() => void handleChallengeOpponent(fr.studentId)}
+                        className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 h-8"
+                      >
+                        {challengingId === fr.studentId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          "تحدّ لايف الآن"
+                        )}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={schedulingRoom}
+                        onClick={() => void handleScheduleMatch(fr.studentId)}
+                        className="shrink-0 rounded-xl font-bold text-xs px-3 h-8 gap-1 border-[#2563EB]/40 text-[#2563EB]"
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" />
+                        حدّد ميعاد
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
