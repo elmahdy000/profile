@@ -4200,6 +4200,36 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
 
     const uniqueLiveStudentsCount = new Set(filteredLive.map((r) => r.studentId)).size;
 
+    // 6. Top 10 Leaderboard for BOTH Arabic and Languages (for Admin 360° visibility)
+    const completedCountByStudent = new Map<number, number>();
+    for (const d of allDuels) {
+      if (d.status !== "completed") continue;
+      completedCountByStudent.set(d.challengerId, (completedCountByStudent.get(d.challengerId) ?? 0) + 1);
+      if (d.opponentId) {
+        completedCountByStudent.set(d.opponentId, (completedCountByStudent.get(d.opponentId) ?? 0) + 1);
+      }
+    }
+
+    const buildTrackLeaders = (targetTrack: "ar" | "en") =>
+      profiles
+        .filter((p) => p.track === targetTrack && (!subjectFilter || p.subject === subjectFilter) && p.totalPoints > 0)
+        .sort((a, b) => b.totalPoints - a.totalPoints || b.weeklyPoints - a.weeklyPoints || b.wins - a.wins)
+        .slice(0, 10)
+        .map((p, idx) => ({
+          rank: idx + 1,
+          studentId: p.studentId,
+          name: p.studentName,
+          phone: p.studentPhone,
+          weeklyPoints: p.weeklyPoints,
+          totalPoints: p.totalPoints,
+          wins: p.wins,
+          currentStreak: p.currentStreak,
+          completedGames: completedCountByStudent.get(p.studentId) ?? 0,
+        }));
+
+    const topArabic = buildTrackLeaders("ar");
+    const topLanguages = buildTrackLeaders("en");
+
     res.json({
       subjects,
       duelsPublicEnabled,
@@ -4212,6 +4242,8 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
         stuckCount: stuckStudents.length,
         livePlayingCount: uniqueLiveStudentsCount,
       },
+      topArabic,
+      topLanguages,
       liveSessions: filteredLive.map((r) => ({
         duelId: r.duelId,
         studentId: r.studentId,

@@ -53,6 +53,28 @@ interface DuelsAnalyticsResponse {
     todayPlaysCount: number;
     uniqueStudentsCount: number;
   }>;
+  topArabic?: Array<{
+    rank: number;
+    studentId: number;
+    name: string;
+    phone: string | null;
+    weeklyPoints: number;
+    totalPoints: number;
+    wins: number;
+    currentStreak: number;
+    completedGames: number;
+  }>;
+  topLanguages?: Array<{
+    rank: number;
+    studentId: number;
+    name: string;
+    phone: string | null;
+    weeklyPoints: number;
+    totalPoints: number;
+    wins: number;
+    currentStreak: number;
+    completedGames: number;
+  }>;
   lessonUnlocks: Array<{
     subject: string;
     track: string;
@@ -389,6 +411,78 @@ export const DuelsAnalyticsTab: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* SIDE-BY-SIDE TOP LEADERS: ARABIC vs LANGUAGES */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {[
+              { title: "أوائل الصدارة — مسار العربي", rows: data.topArabic ?? [], badgeCls: "bg-blue-50 text-[#2563EB] dark:bg-blue-500/15 dark:text-blue-300" },
+              { title: "أوائل الصدارة — مسار اللغات", rows: data.topLanguages ?? [], badgeCls: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
+            ].map((panel) => (
+              <div
+                key={panel.title}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4 space-y-3 shadow-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-black flex items-center gap-2 text-foreground">
+                    <Trophy className="h-4 w-4 text-amber-500" />
+                    {panel.title}
+                  </h2>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${panel.badgeCls}`}>
+                    أعلى {panel.rows.length} طلاب
+                  </span>
+                </div>
+
+                {panel.rows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-5 text-center text-xs text-slate-500 font-semibold">
+                    لسه مفيش نقط مسجلة في المسار ده.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {panel.rows.map((row) => (
+                      <div
+                        key={row.studentId}
+                        className={`rounded-xl border p-2.5 flex items-center justify-between gap-3 ${
+                          row.rank === 1
+                            ? "border-amber-300/80 bg-amber-50/50 dark:bg-amber-500/10"
+                            : "border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`h-7 w-7 shrink-0 rounded-lg grid place-items-center text-xs font-black tabular-nums ${
+                              row.rank === 1
+                                ? "bg-amber-400 text-amber-950"
+                                : row.rank === 2
+                                  ? "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-white"
+                                  : row.rank === 3
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300"
+                                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            {row.rank}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-foreground truncate">{row.name}</p>
+                            <p className="text-[11px] text-slate-500 font-semibold">
+                              {row.completedGames} جولة · {row.wins} فوز 1v1{row.phone ? ` · ${row.phone}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-left">
+                          <p className="text-xs font-black text-[#2563EB] tabular-nums">
+                            {row.totalPoints.toLocaleString("en-US")} نقطة
+                          </p>
+                          <p className="text-[10px] text-slate-500 font-semibold tabular-nums">
+                            الأسبوع: {row.weeklyPoints.toLocaleString("en-US")}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
