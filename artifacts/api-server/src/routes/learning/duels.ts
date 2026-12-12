@@ -220,7 +220,10 @@ function shuffleIndices(length: number): number[] {
 
 function resolveQuestionType(q: QuizQuestion): DuelQuestionType | null {
   const rawType = String(q.questionType || "").trim().toLowerCase();
-  if (rawType === "essay" || rawType === "short_answer" || rawType === "matching") return null;
+  if (rawType === "essay" || rawType === "short_answer") return null;
+  if (rawType === "matching" && Array.isArray(q.matchingPairs) && q.matchingPairs.length >= 2) {
+    return "matching";
+  }
   if (rawType === "true_false") {
     return Array.isArray(q.options) && q.options.length >= 2 ? "true_false" : null;
   }
@@ -510,12 +513,21 @@ async function getDailyMatchesCountBetween(studentA: number, studentB: number): 
   return rows[0]?.count ?? 0;
 }
 
+type DuelQuestionFilter = "all" | "mcq" | "true_false";
+
+function parseQuestionFilter(raw: unknown): DuelQuestionFilter {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "mcq" || s === "true_false") return s;
+  return "all";
+}
+
 async function selectDuelQuestions(
   student: ApprovedStudent,
   subject: string,
   unit: string,
   lesson: string,
   limit = DUEL_QUESTION_COUNT,
+  questionFilter: DuelQuestionFilter = "all",
 ): Promise<DuelQuestionSnapshotItem[]> {
   const track = getStudentTrack(student);
   const rows = await db
@@ -526,7 +538,10 @@ async function selectDuelQuestions(
   const eligible = rows.filter((row) => {
     if (!isRowForStudentTrack(row, student)) return false;
     if (normalizeSubjectForTrack(row.subject, track) !== subject) return false;
-    return resolveQuestionType(row.question) !== null;
+    const qType = resolveQuestionType(row.question);
+    if (!qType) return false;
+    if (questionFilter !== "all" && qType !== questionFilter) return false;
+    return true;
   });
 
   if (eligible.length === 0) return [];
@@ -1681,13 +1696,14 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
 
     if (!unit || !lesson) {
       res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية لهذا الدرس حاليًا." });
       return;
@@ -1955,7 +1971,8 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
     }
 
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({
         error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس لبدء مبارزة حاليًا.",
@@ -2238,7 +2255,8 @@ router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, as
     }
 
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
@@ -2301,7 +2319,8 @@ router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, asyn
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, 25);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, 25, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
@@ -2357,7 +2376,8 @@ router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, asyn
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, 30);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, 30, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
@@ -2881,7 +2901,8 @@ router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, asyn
     }
 
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount);
+    const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;

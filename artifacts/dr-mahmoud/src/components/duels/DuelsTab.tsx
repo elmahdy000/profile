@@ -239,6 +239,7 @@ export function DuelsTab({
   const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [selectedQuestionCount, setSelectedQuestionCount] = useState<number>(10);
+  const [selectedQuestionFilter, setSelectedQuestionFilter] = useState<"all" | "mcq" | "true_false">("all");
   const [lobbyModeTab, setLobbyModeTab] = useState<"solo" | "friends">("solo");
   const [tappedFeedback, setTappedFeedback] = useState<{ index: number; isCorrect: boolean } | null>(null);
   const [friendQuery, setFriendQuery] = useState<string>("");
@@ -734,6 +735,7 @@ export function DuelsTab({
           unit: target.unit,
           lesson: target.lesson,
           questionCount: selectedQuestionCount,
+          questionFilter: selectedQuestionFilter,
         }),
       });
       setActiveRoom({ duelId: res.duelId, roomCode: res.roomCode });
@@ -841,6 +843,7 @@ export function DuelsTab({
             lesson: selectedLesson.lesson,
             opponentId,
             questionCount: selectedQuestionCount,
+            questionFilter: selectedQuestionFilter,
           }),
         },
       );
@@ -873,6 +876,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
+          questionFilter: selectedQuestionFilter,
         }),
       });
       await loadDuel(res.duelId);
@@ -897,6 +901,7 @@ export function DuelsTab({
           subject: activeSubject,
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
+          questionFilter: selectedQuestionFilter,
         }),
       });
       await loadDuel(res.duelId);
@@ -1122,6 +1127,7 @@ export function DuelsTab({
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
           questionCount: selectedQuestionCount,
+          questionFilter: selectedQuestionFilter,
         }),
       });
       setQueueTimedOut(false);
@@ -1148,6 +1154,7 @@ export function DuelsTab({
           unit: selectedLesson.unit,
           lesson: selectedLesson.lesson,
           questionCount: selectedQuestionCount,
+          questionFilter: selectedQuestionFilter,
         }),
       });
       setQueueTimedOut(false);
@@ -2637,24 +2644,51 @@ export function DuelsTab({
           </button>
         </div>
 
-        {/* Question Count Selector (5 / 10 / 15 / 20 / 25) */}
-        <div className="rounded-2xl border border-border/70 bg-card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-          <span className="text-xs font-extrabold text-foreground">عدد الأسئلة في الجولة:</span>
-          <div className="flex items-center gap-1.5">
-            {[5, 10, 15, 20, 25].map((cnt) => (
-              <button
-                key={cnt}
-                type="button"
-                onClick={() => setSelectedQuestionCount(cnt)}
-                className={`h-8 min-w-[40px] px-2.5 rounded-xl text-xs font-extrabold tabular-nums transition-all ${
-                  selectedQuestionCount === cnt
-                    ? "bg-[#2563EB] text-white shadow-xs"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {cnt}
-              </button>
-            ))}
+        {/* Question Count + Question Type Filter (All / MCQ Only / True-False Only) */}
+        <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-foreground">عدد الأسئلة في الجولة:</span>
+            <div className="flex items-center gap-1.5">
+              {[5, 10, 15, 20, 25].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setSelectedQuestionCount(cnt)}
+                  className={`h-8 min-w-[40px] px-2.5 rounded-xl text-xs font-extrabold tabular-nums transition-all ${
+                    selectedQuestionCount === cnt
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {cnt}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+            <span className="text-xs font-extrabold text-foreground">نوع الأسئلة:</span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ["all", "الكل (شامل)"],
+                  ["mcq", "اختياري بس"],
+                  ["true_false", "صح وغلط بس"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setSelectedQuestionFilter(val)}
+                  className={`h-8 px-3 rounded-xl text-xs font-bold transition-all ${
+                    selectedQuestionFilter === val
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
