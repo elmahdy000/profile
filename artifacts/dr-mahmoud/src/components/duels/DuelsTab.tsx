@@ -15,6 +15,7 @@ import {
   Crown,
   Flame,
   Heart,
+  HelpCircle,
   KeyRound,
   Lightbulb,
   Link2,
@@ -232,6 +233,7 @@ export function DuelsTab({
   const [usingLifeline, setUsingLifeline] = useState<boolean>(false);
   const [postponeState, setPostponeState] = useState<MistakePostponeState | null>(() => readMistakePostpone());
   const [mistakeGateOpen, setMistakeGateOpen] = useState<boolean>(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [roomCodeInput, setRoomCodeInput] = useState<string>("");
   const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
   const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
@@ -1326,6 +1328,90 @@ export function DuelsTab({
       void loadLeaderboard(activeSubject, leaderboardPeriod);
     }
   };
+
+  const rulesModal = rulesModalOpen ? (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs grid place-items-center p-4"
+      dir="rtl"
+      onClick={() => setRulesModalOpen(false)}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4 max-h-[85vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-foreground flex items-center gap-2">
+            <HelpCircle className="h-5 w-5 text-[#2563EB]" />
+            إزاي بتتحسب النقط والنجوم؟
+          </h2>
+          <button
+            type="button"
+            onClick={() => setRulesModalOpen(false)}
+            aria-label="إغلاق"
+            className="h-8 w-8 rounded-lg border border-border grid place-items-center text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3 text-xs leading-relaxed">
+          {/* 1. Base Points */}
+          <div className="rounded-xl bg-muted/50 p-3 space-y-1.5">
+            <p className="font-extrabold text-foreground">1. نقط كل إجابة صح</p>
+            <ul className="space-y-1 text-muted-foreground">
+              <li>• <strong className="text-foreground">15 نقطة:</strong> أول مرة تحل السؤال ده صح على المنصة.</li>
+              <li>• <strong className="text-foreground">10 نقط:</strong> لو بتراجع سؤال حليته صح قبل كده.</li>
+              <li>• <strong className="text-foreground">مفيش خصم نقط</strong> لو غلطت — بس السؤال بيتحفظ في «ركن غلطاتي» عشان تعرف الصح وليه.</li>
+            </ul>
+          </div>
+
+          {/* 2. Speed Bonus */}
+          <div className="rounded-xl bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 p-3 space-y-1.5">
+            <p className="font-extrabold text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
+              <Zap className="h-3.5 w-3.5" />
+              2. بونص السرعة (لحد +5 نقط على كل سؤال)
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-foreground/90 pt-0.5">
+              <span className="rounded-lg bg-card px-2 py-1 border border-border/60">6 ثواني أو أقل: <strong>+5 نقط</strong></span>
+              <span className="rounded-lg bg-card px-2 py-1 border border-border/60">7 إلى 12 ثانية: <strong>+4 نقط</strong></span>
+              <span className="rounded-lg bg-card px-2 py-1 border border-border/60">13 إلى 18 ثانية: <strong>+3 نقط</strong></span>
+              <span className="rounded-lg bg-card px-2 py-1 border border-border/60">19 إلى 25 ثانية: <strong>+2 نقطتين</strong></span>
+              <span className="rounded-lg bg-card px-2 py-1 border border-border/60 col-span-2">26 إلى 35 ثانية: <strong>+1 نقطة</strong> (أكتر من كده: النقط الأساسية بس)</span>
+            </div>
+          </div>
+
+          {/* 3. Stars */}
+          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-500/10 p-3 space-y-1">
+            <p className="font-extrabold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+              <Star className="h-3.5 w-3.5 fill-current" />
+              3. نجوم الدرس (3 نجوم)
+            </p>
+            <p className="text-muted-foreground">
+              نجمة واحدة عند <strong className="text-foreground">60%+</strong> · نجمتين عند <strong className="text-foreground">80%+</strong> · 3 نجوم لما تقفّل <strong className="text-foreground">95%+</strong> (أو تحل 12+ سؤال صح في 3 قلوب / 60 ثانية).
+            </p>
+          </div>
+
+          {/* 4. Champion & 1v1 */}
+          <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 p-3 space-y-1">
+            <p className="font-extrabold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <Crown className="h-3.5 w-3.5" />
+              4. بطل الدرس والفوز في 1 ضد 1
+            </p>
+            <p className="text-muted-foreground">
+              <strong className="text-foreground">بطل الدرس</strong> هو صاحب أعلى مجموع نقط في جولة واحدة على الدرس ده. وفي <strong className="text-foreground">1 ضد 1</strong> بيكسب اللي جاب إجابات صح أكتر (ولو اتعادلتم → الأسرع في الوقت).
+            </p>
+          </div>
+        </div>
+
+        <Button
+          onClick={() => setRulesModalOpen(false)}
+          className="w-full h-10 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+        >
+          تمام، فهمت!
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
   const mistakeGateModal = mistakeGateOpen ? (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs grid place-items-center p-4" dir="rtl">
@@ -2946,6 +3032,7 @@ export function DuelsTab({
 
     return (
       <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        {rulesModal}
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold">لوحة الصدارة</h1>
@@ -2953,15 +3040,26 @@ export function DuelsTab({
               {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
             </p>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="rounded-xl font-bold gap-1.5"
-            onClick={() => setView("map")}
-          >
-            <ArrowRight className="h-4 w-4" />
-            المستويات
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl font-bold gap-1 text-xs"
+              onClick={() => setRulesModalOpen(true)}
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[#2563EB]" />
+              حساب النقط
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl font-bold gap-1.5"
+              onClick={() => setView("map")}
+            >
+              <ArrowRight className="h-4 w-4" />
+              المستويات
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
@@ -3167,6 +3265,7 @@ export function DuelsTab({
 
   return (
     <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+      {rulesModal}
       {mistakeGateModal}
       {incomingBanner}
 
@@ -3265,6 +3364,16 @@ export function DuelsTab({
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRulesModalOpen(true)}
+            aria-label="قواعد النقط والنجوم"
+            title="إزاي بتتحسب النقط؟"
+            className="h-9 px-2.5 rounded-xl bg-card border border-border/70 flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground"
+          >
+            <HelpCircle className="h-4 w-4 text-[#2563EB]" />
+            <span className="hidden sm:inline">النقط</span>
+          </button>
           <button
             type="button"
             onClick={handleToggleSound}
