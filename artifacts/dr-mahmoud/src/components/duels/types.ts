@@ -174,6 +174,7 @@ export interface ActiveDuelResponse {
   sprintLimitMs?: number | null;
   heartsLeft?: number | null;
   startedAt: string | null;
+  serverNow?: string;
   finishedAt: string | null;
   winnerId: number | null;
   me: DuelPlayerProgress;

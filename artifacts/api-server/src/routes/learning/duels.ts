@@ -56,8 +56,10 @@ const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
 const QUEUE_TTL_MS = 60 * 1000;
 const PRIVATE_ROOM_TTL_MS = 15 * 60 * 1000;
 
-// In-memory 4-digit room code index (fast lookup; WhatsApp links also carry ?rid=<duelId> as restart-safe fallback)
+// In-memory 4-digit room code index & host presence heartbeat (tracks active host waiting in room)
 const privateLiveRooms = new Map<string, { duelId: number; expiresAt: number }>();
+const roomHostLastSeen = new Map<number, number>();
+const LIVE_MATCH_COUNTDOWN_MS = 4000; // 4-second synchronized 3..2..1 countdown for both players
 
 function allocateRoomCode(duelId: number, expiresAtMs: number): string {
   const now = Date.now();
@@ -1742,6 +1744,7 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
     });
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+    roomHostLastSeen.set(duel.id, Date.now());
 
     res.status(201).json({
       duelId: duel.id,
@@ -1794,14 +1797,27 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
       return;
     }
 
+    // Strict Both-Players-Present check: host must be actively online (WS or polling room within last 30s)
+    const hostLastSeen = roomHostLastSeen.get(duel.id) ?? 0;
+    const hostIsPresent =
+      isStudentOnlineInDuels(duel.challengerId) || Date.now() - hostLastSeen <= 30_000;
+    if (!hostIsPresent) {
+      res.status(409).json({
+        error: "صاحبك لسه مش فاتح الغرفة دلوقتي — أول ما يكون موجود على الشاشة ادخل تاني وهتبدأ فورًا!",
+        code: "HOST_NOT_PRESENT",
+      });
+      return;
+    }
+
     const now = new Date();
+    const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
     const [updated] = await db
       .update(duelsTable)
       .set({
         opponentId: student.id,
         status: "active",
-        startedAt: now,
-        expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
+        startedAt: matchStartsAt,
+        expiresAt: new Date(matchStartsAt.getTime() + 10 * 60 * 1000),
         updatedAt: now,
       })
       .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "pending"), sql`${duelsTable.opponentId} IS NULL`))
@@ -1814,18 +1830,19 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
 
     // Consume room code
     if (rawCode.length === 4) privateLiveRooms.delete(rawCode);
+    roomHostLastSeen.delete(duel.id);
 
-    // Insert joining student & start challenger's question clock
+    // Insert joining student & start both players' question clock at exact synchronized matchStartsAt
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
       orderMap: buildOrderMap(duel.questionSnapshot),
-      questionStartedAt: now,
+      questionStartedAt: matchStartsAt,
     });
 
     await db
       .update(duelParticipantsTable)
-      .set({ questionStartedAt: now, updatedAt: now })
+      .set({ questionStartedAt: matchStartsAt, updatedAt: now })
       .where(
         and(
           eq(duelParticipantsTable.duelId, duel.id),
@@ -1835,7 +1852,7 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
 
     emitDuelEventToStudents([duel.challengerId, student.id], {
       type: "duel:started",
-      payload: { duelId: duel.id },
+      payload: { duelId: duel.id, startsAt: matchStartsAt.toISOString() },
     });
 
     void sendDuelNotification(
@@ -2005,6 +2022,7 @@ router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess,
     });
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+    roomHostLastSeen.set(duel.id, Date.now());
 
     let notifiedFriendName: string | null = null;
     if (friendStudentId > 0 && friendStudentId !== student.id) {
@@ -2216,22 +2234,23 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
     }
 
     const now = new Date();
+    const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
     await db
       .update(duelsTable)
-      .set({ status: "active", startedAt: now, updatedAt: now })
+      .set({ status: "active", startedAt: matchStartsAt, updatedAt: now })
       .where(eq(duelsTable.id, duel.id));
 
     await db
       .update(duelParticipantsTable)
-      .set({ questionStartedAt: now, updatedAt: now })
+      .set({ questionStartedAt: matchStartsAt, updatedAt: now })
       .where(eq(duelParticipantsTable.duelId, duel.id));
 
     emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
       type: "duel:started",
-      payload: { duelId: duel.id },
+      payload: { duelId: duel.id, startsAt: matchStartsAt.toISOString() },
     });
 
-    res.json({ duelId: duel.id, status: "active" });
+    res.json({ duelId: duel.id, status: "active", startsAt: matchStartsAt.toISOString() });
   } catch (err) {
     next(err);
   }
@@ -3416,6 +3435,11 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       return;
     }
 
+    // Record host heartbeat when polling their pending private room
+    if (duel.status === "pending" && duel.challengerId === student.id) {
+      roomHostLastSeen.set(duel.id, Date.now());
+    }
+
     // Auto-finalize expired active duels so a disconnected opponent never traps a player forever!
     if (
       duel.status === "active" &&
@@ -3482,6 +3506,7 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
           ? Math.max(0, 3 - Math.max(0, meRow.participant.currentIndex - meRow.participant.correctCount))
           : null,
       startedAt: duel.startedAt,
+      serverNow: new Date().toISOString(),
       finishedAt: duel.finishedAt,
       winnerId: duel.winnerId,
       me: {
@@ -3531,6 +3556,10 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
     if (!duel || duel.status !== "active") {
       res.status(400).json({ error: "هذه المبارزة غير نشطة حاليًا." });
+      return;
+    }
+    if (duel.mode === "live_1v1" && duel.startedAt && Date.now() < duel.startedAt.getTime() - 400) {
+      res.status(425).json({ error: "استعد — المبارزة بتبدأ خلال لحظة!" });
       return;
     }
 
@@ -3798,6 +3827,11 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
     if (!duel || (duel.challengerId !== student.id && duel.opponentId !== student.id)) {
       res.status(404).json({ error: "المبارزة غير موجودة." });
       return;
+    }
+
+    // Record host heartbeat when polling their pending private room
+    if (duel.status === "pending" && duel.challengerId === student.id) {
+      roomHostLastSeen.set(duel.id, Date.now());
     }
 
     // Auto-finalize expired active duels so a disconnected opponent never traps a player forever!

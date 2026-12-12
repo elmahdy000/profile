@@ -249,6 +249,7 @@ export function DuelsTab({
   const [selectedQuestionFilter, setSelectedQuestionFilter] = useState<"all" | "mcq" | "true_false">("all");
   const [lobbyModeTab, setLobbyModeTab] = useState<"solo" | "friends">("solo");
   const [tappedFeedback, setTappedFeedback] = useState<{ index: number; isCorrect: boolean } | null>(null);
+  const [countdownSec, setCountdownSec] = useState<number>(0);
   const [friendQuery, setFriendQuery] = useState<string>("");
   const [friendResults, setFriendResults] = useState<
     Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number; isOnline: boolean }>
@@ -379,6 +380,15 @@ export function DuelsTab({
         }
         if (data.mode === "sprint60") {
           setSprintSecondsLeft(Math.max(1, Math.round((data.sprintLimitMs ?? 60_000) / 1000)));
+        }
+        // Synchronized 3..2..1 countdown when a live 1v1 match starts with both players present!
+        if (data.mode === "live_1v1" && data.startedAt && !data.me.finished) {
+          const serverNowMs = data.serverNow ? new Date(data.serverNow).getTime() : Date.now();
+          const startMs = new Date(data.startedAt).getTime();
+          const diffSec = Math.ceil((startMs - serverNowMs) / 1000);
+          setCountdownSec(diffSec > 0 ? Math.min(5, diffSec) : 0);
+        } else {
+          setCountdownSec(0);
         }
         if (data.me.finished) {
           setView("result");
@@ -559,6 +569,11 @@ export function DuelsTab({
             setActiveRoom(null);
             setDuel(d);
             setActiveDuelId(d.id);
+            if (d.mode === "live_1v1" && d.startedAt) {
+              const serverNowMs = d.serverNow ? new Date(d.serverNow).getTime() : Date.now();
+              const diffSec = Math.ceil((new Date(d.startedAt).getTime() - serverNowMs) / 1000);
+              setCountdownSec(diffSec > 0 ? Math.min(5, diffSec) : 0);
+            }
             setView("arena");
           }
         })
@@ -606,6 +621,22 @@ export function DuelsTab({
     }, 1000);
     return () => clearInterval(t);
   }, [queueSecondsLeft]);
+
+  // Synchronized 3..2..1 Live Match Countdown Effect
+  useEffect(() => {
+    if (view !== "arena" || countdownSec <= 0) return;
+    playTickSound();
+    const t = window.setTimeout(() => {
+      setCountdownSec((prev) => {
+        if (prev <= 1) {
+          playCorrectSound(4);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [view, countdownSec]);
 
   // 60-Second Sprint Countdown Timer (supports 8-second Freeze power-up & auto-finishes cleanly at 0)
   useEffect(() => {
@@ -1586,7 +1617,50 @@ export function DuelsTab({
     const progressPct = Math.round((duel.me.currentIndex / Math.max(1, duel.totalQuestions)) * 100);
 
     return (
-      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+      <div className="max-w-xl mx-auto space-y-5 pb-10 relative" dir="rtl">
+        {/* Synchronized 3..2..1 Live Match Start Countdown Overlay */}
+        {countdownSec > 0 && duel.opponent && (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm grid place-items-center p-4" dir="rtl">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-full max-w-sm rounded-3xl bg-card border border-border p-6 text-center space-y-5 shadow-2xl"
+            >
+              <p className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                الاتنين موجودين دلوقتي — استعد!
+              </p>
+
+              <div className="flex items-center justify-center gap-5">
+                <div className="flex flex-col items-center gap-1.5 min-w-0 flex-1">
+                  <PlayerBadgeAvatar name={duel.me.name} avatarUrl={duel.me.avatarUrl} id={duel.me.studentId} size="lg" />
+                  <span className="text-xs font-extrabold truncate max-w-[110px]">{duel.me.name.split(" ")[0]}</span>
+                </div>
+                <span className="text-sm font-black text-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/20 px-3 py-1 rounded-full">
+                  VS
+                </span>
+                <div className="flex flex-col items-center gap-1.5 min-w-0 flex-1">
+                  <PlayerBadgeAvatar name={duel.opponent.name} avatarUrl={duel.opponent.avatarUrl} id={duel.opponent.studentId + 2} size="lg" />
+                  <span className="text-xs font-extrabold truncate max-w-[110px]">{duel.opponent.name.split(" ")[0]}</span>
+                </div>
+              </div>
+
+              <motion.div
+                key={countdownSec}
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 360, damping: 18 }}
+                className="mx-auto h-24 w-24 rounded-full bg-gradient-to-br from-[#2563EB] to-indigo-600 text-white grid place-items-center text-5xl font-black tabular-nums shadow-lg"
+              >
+                {countdownSec}
+              </motion.div>
+
+              <p className="text-xs font-semibold text-muted-foreground">
+                المبارزة بتبدأ عندكم الاتنين في نفس الثانية...
+              </p>
+            </motion.div>
+          </div>
+        )}
+
         {/* Clean Minimal Top Bar */}
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-bold text-muted-foreground truncate">{duel.lesson}</p>
