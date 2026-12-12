@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   HelpCircle,
   Loader2,
   Lock,
+  Radio,
   RefreshCw,
   Swords,
   Target,
@@ -25,7 +28,31 @@ interface DuelsAnalyticsResponse {
     totalAnswers: number;
     avgAccuracyPercent: number;
     stuckCount: number;
+    livePlayingCount?: number;
   };
+  liveSessions?: Array<{
+    duelId: number;
+    studentId: number;
+    studentName: string;
+    track: string;
+    mode: string;
+    status: string;
+    unit: string;
+    lesson: string;
+    currentIndex: number;
+    totalQuestions: number;
+    correctCount: number;
+    score: number;
+    updatedAt: string;
+  }>;
+  liveUnitActivity?: Array<{
+    track: string;
+    unit: string;
+    lesson: string;
+    activeNowCount: number;
+    todayPlaysCount: number;
+    uniqueStudentsCount: number;
+  }>;
   lessonUnlocks: Array<{
     subject: string;
     track: string;
@@ -98,7 +125,34 @@ export const DuelsAnalyticsTab: React.FC = () => {
 
   useEffect(() => {
     void loadAnalytics();
+    const t = window.setInterval(() => {
+      void loadAnalytics();
+    }, 15_000);
+    return () => window.clearInterval(t);
   }, [loadAnalytics]);
+
+  const modeLabelAr = (mode: string) => {
+    switch (mode) {
+      case "survival":
+        return "تحدّي الـ 3 قلوب";
+      case "sprint60":
+        return "سباق 60 ثانية";
+      case "millionaire":
+        return "سُلّم المليون";
+      case "definitions":
+        return "لعبة التعريفات";
+      case "daily_challenge":
+        return "تحدّي النهارده";
+      case "unit_blitz":
+        return "لمّ الوحدة";
+      case "live_1v1":
+        return "مبارزة 1 ضد 1 لايف";
+      case "deferred":
+        return "تحدّي واتساب (1 ضد 1)";
+      default:
+        return "تحدّي الـ 3 نجوم";
+    }
+  };
 
   const handleTogglePublic = async () => {
     if (!data || togglingPublic) return;
@@ -233,6 +287,109 @@ export const DuelsAnalyticsTab: React.FC = () => {
         </div>
       ) : data ? (
         <>
+          {/* LIVE ACTIVITY MONITOR: Who is playing right now + Which Unit & Lesson */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Live Players Now */}
+            <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-white dark:bg-[#131b2b] p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black flex items-center gap-2 text-foreground">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                  </span>
+                  مين بيلعب دلوقتي؟ (مباشر)
+                </h2>
+                <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-1 text-xs font-extrabold flex items-center gap-1">
+                  <Radio className="h-3.5 w-3.5" />
+                  {data.summary.livePlayingCount ?? 0} طالب أونلاين
+                </span>
+              </div>
+
+              {!data.liveSessions || data.liveSessions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-6 text-center text-xs text-slate-500 font-semibold">
+                  مفيش طلاب جوه جولة في اللحظة دي — الشاشة بتتحدث تلقائيًا كل 15 ثانية.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {data.liveSessions.map((ls) => (
+                    <div
+                      key={`${ls.duelId}-${ls.studentId}`}
+                      className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-foreground truncate">{ls.studentName}</span>
+                          <span className="rounded-md bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 px-1.5 py-0.5 text-[10px] font-bold">
+                            {ls.track === "en" ? "لغات" : "عربي"}
+                          </span>
+                          <span className="rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 text-[10px] font-bold">
+                            {modeLabelAr(ls.mode)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                          {ls.unit} · {ls.lesson}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-left">
+                        <p className="text-xs font-extrabold text-[#2563EB] tabular-nums">
+                          سؤال {Math.min(ls.currentIndex + 1, ls.totalQuestions)} / {ls.totalQuestions}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-semibold tabular-nums">
+                          {ls.correctCount} صح · {ls.score} نقطة
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Active Units & Lessons Breakdown (Last 24h) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black flex items-center gap-2 text-foreground">
+                  <Activity className="h-4 w-4 text-[#2563EB]" />
+                  الوحدات والدروس النشطة (آخر 24 ساعة)
+                </h2>
+                <span className="text-[11px] font-bold text-slate-500">تحديث تلقائي</span>
+              </div>
+
+              {!data.liveUnitActivity || data.liveUnitActivity.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-6 text-center text-xs text-slate-500 font-semibold">
+                  مفيش جولات مسجّلة في آخر 24 ساعة.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {data.liveUnitActivity.map((ua) => (
+                    <div
+                      key={`${ua.track}-${ua.unit}-${ua.lesson}`}
+                      className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <BookOpen className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+                          <span className="text-xs font-extrabold text-foreground truncate">{ua.lesson}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 font-semibold truncate">
+                          {ua.unit} · {ua.track === "en" ? "لغات" : "عربي"}
+                        </p>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
+                        {ua.activeNowCount > 0 && (
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
+                            {ua.activeNowCount} الآن
+                          </span>
+                        )}
+                        <span className="rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 px-2.5 py-1 text-[11px] font-extrabold tabular-nums">
+                          {ua.uniqueStudentsCount} طالب · {ua.todayPlaysCount} جولة
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4">

@@ -4083,6 +4083,123 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
 
     const duelsPublicEnabled = await getDuelsPublicEnabled();
 
+    // 5. Live Playing Now (active/pending rounds updated in the last 15 minutes) + Last 24h Unit/Lesson Activity
+    const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const liveRows = await db
+      .select({
+        duelId: duelsTable.id,
+        mode: duelsTable.mode,
+        status: duelsTable.status,
+        track: duelsTable.track,
+        subject: duelsTable.subject,
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        totalQuestions: duelsTable.totalQuestions,
+        studentId: duelParticipantsTable.studentId,
+        studentName: studentsTable.name,
+        currentIndex: duelParticipantsTable.currentIndex,
+        correctCount: duelParticipantsTable.correctCount,
+        score: duelParticipantsTable.score,
+        finishedAt: duelParticipantsTable.finishedAt,
+        updatedAt: duelParticipantsTable.updatedAt,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .innerJoin(studentsTable, eq(duelParticipantsTable.studentId, studentsTable.id))
+      .where(
+        and(
+          inArray(duelsTable.status, ["active", "pending"]),
+          gte(duelParticipantsTable.updatedAt, fifteenMinAgo),
+          sql`${duelParticipantsTable.finishedAt} IS NULL`,
+        ),
+      )
+      .orderBy(desc(duelParticipantsTable.updatedAt))
+      .limit(50);
+
+    const filteredLive = liveRows.filter((r) => {
+      if (trackFilter !== "all" && r.track !== trackFilter) return false;
+      if (subjectFilter && r.subject !== subjectFilter) return false;
+      return true;
+    });
+
+    const recent24hRows = await db
+      .select({
+        track: duelsTable.track,
+        subject: duelsTable.subject,
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        studentId: duelParticipantsTable.studentId,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(gte(duelsTable.createdAt, twentyFourHoursAgo));
+
+    const unitLessonActivityMap = new Map<
+      string,
+      {
+        track: string;
+        unit: string;
+        lesson: string;
+        activeNowCount: number;
+        todayPlaysCount: number;
+        studentSet: Set<number>;
+      }
+    >();
+
+    for (const r of recent24hRows) {
+      if (trackFilter !== "all" && r.track !== trackFilter) continue;
+      if (subjectFilter && r.subject !== subjectFilter) continue;
+      const key = `${r.track}|||${r.unit}|||${r.lesson}`;
+      let b = unitLessonActivityMap.get(key);
+      if (!b) {
+        b = {
+          track: r.track,
+          unit: r.unit,
+          lesson: r.lesson,
+          activeNowCount: 0,
+          todayPlaysCount: 0,
+          studentSet: new Set<number>(),
+        };
+        unitLessonActivityMap.set(key, b);
+      }
+      b.todayPlaysCount += 1;
+      b.studentSet.add(r.studentId);
+    }
+
+    for (const lr of filteredLive) {
+      const key = `${lr.track}|||${lr.unit}|||${lr.lesson}`;
+      let b = unitLessonActivityMap.get(key);
+      if (!b) {
+        b = {
+          track: lr.track,
+          unit: lr.unit,
+          lesson: lr.lesson,
+          activeNowCount: 0,
+          todayPlaysCount: 0,
+          studentSet: new Set<number>(),
+        };
+        unitLessonActivityMap.set(key, b);
+      }
+      b.activeNowCount += 1;
+      b.studentSet.add(lr.studentId);
+    }
+
+    const liveUnitActivity = Array.from(unitLessonActivityMap.values())
+      .map((b) => ({
+        track: b.track,
+        unit: b.unit,
+        lesson: b.lesson,
+        activeNowCount: b.activeNowCount,
+        todayPlaysCount: b.todayPlaysCount,
+        uniqueStudentsCount: b.studentSet.size,
+      }))
+      .sort((a, b) => b.activeNowCount - a.activeNowCount || b.todayPlaysCount - a.todayPlaysCount)
+      .slice(0, 20);
+
+    const uniqueLiveStudentsCount = new Set(filteredLive.map((r) => r.studentId)).size;
+
     res.json({
       subjects,
       duelsPublicEnabled,
@@ -4093,7 +4210,24 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
         totalAnswers,
         avgAccuracyPercent,
         stuckCount: stuckStudents.length,
+        livePlayingCount: uniqueLiveStudentsCount,
       },
+      liveSessions: filteredLive.map((r) => ({
+        duelId: r.duelId,
+        studentId: r.studentId,
+        studentName: r.studentName,
+        track: r.track,
+        mode: r.mode,
+        status: r.status,
+        unit: r.unit,
+        lesson: r.lesson,
+        currentIndex: r.currentIndex,
+        totalQuestions: r.totalQuestions,
+        correctCount: r.correctCount,
+        score: r.score,
+        updatedAt: r.updatedAt,
+      })),
+      liveUnitActivity,
       lessonUnlocks,
       stuckStudents,
       mostMissedQuestions,

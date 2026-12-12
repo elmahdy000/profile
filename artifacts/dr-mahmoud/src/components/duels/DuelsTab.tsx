@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowRight,
@@ -1814,7 +1815,13 @@ export function DuelsTab({
           const optionLetters = isQuestionEn ? ENGLISH_OPTION_LETTERS : ARABIC_OPTION_LETTERS;
 
           return (
-            <div className="space-y-4">
+            <motion.div
+              key={`${duel.id}-q-${currentQuestion.displayIndex}`}
+              initial={{ opacity: 0, y: 12, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.24, ease: "easeOut" }}
+              className="space-y-4"
+            >
               <div
                 dir={qDir}
                 className={`rounded-2xl border border-border/70 bg-card p-5 sm:p-6 space-y-3.5 shadow-sm ${qAlign}`}
@@ -2027,7 +2034,7 @@ export function DuelsTab({
                   </Button>
                 </div>
               )}
-            </div>
+            </motion.div>
           );
         })()}
       </div>
@@ -2065,8 +2072,11 @@ export function DuelsTab({
         </div>
 
         {/* Hero Outcome Card — Always Warm & Encouraging (Never Gloomy) */}
-        <div
-          className={`rounded-2xl p-5 text-white space-y-4 ${
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 320, damping: 24 }}
+          className={`rounded-2xl p-5 text-white space-y-4 shadow-md ${
             isWin
               ? "bg-gradient-to-bl from-[#2563EB] to-[#1D4ED8]"
               : isLoss
@@ -2240,7 +2250,7 @@ export function DuelsTab({
               ممتاز! سجّلت إنجاز جديد في هذا الدرس
             </div>
           )}
-        </div>
+        </motion.div>
 
         {/* 3 Clean Metrics */}
         <div className="grid grid-cols-3 gap-3">
@@ -2692,9 +2702,14 @@ export function DuelsTab({
           </div>
         </div>
 
-        {/* TAB 1: SOLO GAMES (Calm, Focused Grid) */}
+        {/* TAB 1: SOLO GAMES (Calm, Focused Grid with Smooth Spring Motion) */}
         {lobbyModeTab === "solo" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
           {/* Mode 1: 3 Hearts Survival */}
           <button
             type="button"
@@ -2829,12 +2844,17 @@ export function DuelsTab({
               </p>
             </div>
           </button>
-        </div>
+        </motion.div>
         )}
 
         {/* TAB 2: PLAY WITH FRIENDS (Private Room + WhatsApp Challenge + Name Search + Live) */}
         {lobbyModeTab === "friends" && (
-        <div className="space-y-4">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22 }}
+          className="space-y-4"
+        >
           {/* Async WhatsApp 1v1 Challenge Card */}
           <button
             type="button"
@@ -2902,18 +2922,27 @@ export function DuelsTab({
         )}
 
         {/* Private Live Room (4-digit code + WhatsApp link) & Quick Friend Search */}
-        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold flex items-center gap-1.5">
-              <KeyRound className="h-4 w-4 text-[#2563EB]" />
-              العب مع صاحبك لايف في ثانية
-            </h2>
-            {!activeRoom && (
+        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold flex items-center gap-1.5 text-foreground">
+                <KeyRound className="h-4 w-4 text-[#2563EB] shrink-0" />
+                العب مع صاحبك لايف في ثانية
+              </h2>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                اعمل غرفة بكود 4 أرقام أو ابحث عن زميلك بالاسم
+              </p>
+            </div>
+            {activeRoom ? (
+              <span className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 text-xs font-extrabold">
+                غرفتك مفتوحة فوق ({activeRoom.roomCode})
+              </span>
+            ) : (
               <Button
                 size="sm"
                 disabled={creatingRoom}
                 onClick={() => void handleCreatePrivateRoom()}
-                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-8 gap-1.5"
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-xs"
               >
                 {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
                 اعمل غرفة بكود
@@ -2921,20 +2950,20 @@ export function DuelsTab({
             )}
           </div>
 
-          {/* Quick Friend Search by Name */}
-          <div className="space-y-2.5 pt-1 border-t border-border/50">
-            <label className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
+          {/* Quick Friend Search by Name — Clean Single-Border Input */}
+          <div className="space-y-2 pt-3 border-t border-border/60">
+            <label className="text-xs font-bold text-foreground/80 flex items-center gap-1.5">
               <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
-              أو ابحث عن زميلك بالاسم وابعتله تحدي مباشر:
+              ابحث عن زميلك بالاسم وابعتله تحدي مباشر
             </label>
             <div className="relative">
-              <Search className="h-4 w-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="h-4 w-4 text-muted-foreground absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={friendQuery}
                 onChange={(e) => setFriendQuery(e.target.value)}
-                placeholder="اكتب اسم زميلك (حرفين على الأقل)..."
-                className="w-full h-10 rounded-xl border border-border bg-background pr-9 pl-3 text-xs font-semibold focus:outline-none focus:border-[#2563EB]"
+                placeholder="اكتب أول حرفين من اسم زميلك..."
+                className="w-full h-11 rounded-xl border border-border/80 bg-muted/35 focus:bg-background pr-10 pl-3.5 text-xs font-semibold outline-none ring-0 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
               />
             </div>
             {searchingFriends && (
@@ -3049,14 +3078,14 @@ export function DuelsTab({
             </div>
           )}
         </div>
-        </div>
+        </motion.div>
         )}
       </div>
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // VIEW 5: CLEAN LEADERBOARD (لوحة الصدارة)
+  // VIEW 5: UPGRADED FRIENDLY LEADERBOARD (لوحة الأبطال)
   // ═══════════════════════════════════════════════════════════════════════════
   if (view === "leaderboard") {
     const podium1 = leaderboard?.top10[0] ?? null;
@@ -3069,7 +3098,10 @@ export function DuelsTab({
         {rulesModal}
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-extrabold">لوحة الصدارة</h1>
+            <h1 className="text-xl font-extrabold flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-500" />
+              لوحة الأبطال
+            </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
             </p>
@@ -3087,11 +3119,11 @@ export function DuelsTab({
             <Button
               size="sm"
               variant="outline"
-              className="rounded-xl font-bold gap-1.5"
+              className="rounded-xl font-bold gap-1.5 text-xs"
               onClick={() => setView("map")}
             >
               <ArrowRight className="h-4 w-4" />
-              المستويات
+              الألعاب
             </Button>
           </div>
         </div>
@@ -3103,13 +3135,13 @@ export function DuelsTab({
               setLeaderboardPeriod("weekly");
               if (activeSubject) void loadLeaderboard(activeSubject, "weekly");
             }}
-            className={`rounded-xl py-2.5 text-xs font-bold transition-all ${
+            className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
               leaderboardPeriod === "weekly"
                 ? "bg-card text-[#2563EB] shadow-xs"
-                : "text-muted-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            هذا الأسبوع
+            أبطال الأسبوع
           </button>
           <button
             type="button"
@@ -3117,13 +3149,13 @@ export function DuelsTab({
               setLeaderboardPeriod("all_time");
               if (activeSubject) void loadLeaderboard(activeSubject, "all_time");
             }}
-            className={`rounded-xl py-2.5 text-xs font-bold transition-all ${
+            className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
               leaderboardPeriod === "all_time"
                 ? "bg-card text-[#2563EB] shadow-xs"
-                : "text-muted-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            كل الأوقات
+            أبطال المنصة
           </button>
         </div>
 
@@ -3132,10 +3164,10 @@ export function DuelsTab({
             <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
           </div>
         ) : !leaderboard || leaderboard.top10.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-            <p className="text-sm font-semibold text-muted-foreground">
-              لا توجد نتائج مسجلة بعد.
-            </p>
+          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+            <Trophy className="h-7 w-7 mx-auto text-muted-foreground/50" />
+            <p className="text-sm font-bold text-foreground">لسه محدش بدأ الأسبوع ده!</p>
+            <p className="text-xs text-muted-foreground">ابدأ أول جولة وخذ المركز الأول دلوقتي.</p>
           </div>
         ) : (
           <>
@@ -3146,7 +3178,12 @@ export function DuelsTab({
                 leaderboard.weeklyAwards.starCollector) && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {leaderboard.weeklyAwards.fastest && (
-                    <div className="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-3 space-y-1">
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.05 }}
+                      className="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-gradient-to-bl from-amber-50 to-white dark:from-amber-500/15 dark:to-card p-3 space-y-1 shadow-xs"
+                    >
                       <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
                         <Zap className="h-3.5 w-3.5" />
                         أسرع واحد الأسبوع ده
@@ -3155,10 +3192,15 @@ export function DuelsTab({
                       <p className="text-[11px] text-muted-foreground font-semibold">
                         {leaderboard.weeklyAwards.fastest.valueLabel}
                       </p>
-                    </div>
+                    </motion.div>
                   )}
                   {leaderboard.weeklyAwards.mistakeCloser && (
-                    <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 space-y-1">
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1 }}
+                      className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-gradient-to-bl from-emerald-50 to-white dark:from-emerald-500/15 dark:to-card p-3 space-y-1 shadow-xs"
+                    >
                       <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
                         <ShieldCheck className="h-3.5 w-3.5" />
                         مظبّط غلطاته
@@ -3167,10 +3209,15 @@ export function DuelsTab({
                       <p className="text-[11px] text-muted-foreground font-semibold">
                         {leaderboard.weeklyAwards.mistakeCloser.valueLabel}
                       </p>
-                    </div>
+                    </motion.div>
                   )}
                   {leaderboard.weeklyAwards.starCollector && (
-                    <div className="rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 p-3 space-y-1">
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.15 }}
+                      className="rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-gradient-to-bl from-blue-50 to-white dark:from-blue-500/15 dark:to-card p-3 space-y-1 shadow-xs"
+                    >
                       <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300">
                         <Star className="h-3.5 w-3.5 fill-current" />
                         مقفّل النجوم
@@ -3179,108 +3226,141 @@ export function DuelsTab({
                       <p className="text-[11px] text-muted-foreground font-semibold">
                         {leaderboard.weeklyAwards.starCollector.valueLabel}
                       </p>
-                    </div>
+                    </motion.div>
                   )}
                 </div>
               )}
 
-            {/* Top 3 Podium */}
-            <div className="grid grid-cols-3 items-end gap-2.5 pt-3">
+            {/* Animated Top 3 Podium */}
+            <div className="grid grid-cols-3 items-end gap-2.5 pt-5">
               {podium2 ? (
-                <div className="relative rounded-2xl border border-border/70 bg-card p-3 pt-5 text-center space-y-2">
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold grid place-items-center">
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 22, delay: 0.12 }}
+                  className="relative rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-card p-3 pt-6 text-center space-y-1.5 shadow-sm"
+                >
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 h-7 w-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white text-xs font-black grid place-items-center shadow-xs">
                     2
                   </span>
                   <div className="flex justify-center">
                     <PlayerBadgeAvatar name={podium2.name} avatarUrl={podium2.avatarUrl} id={podium2.studentId} size="md" />
                   </div>
-                  <p className="text-xs font-bold truncate">{podium2.name}</p>
-                  <p className="text-sm font-extrabold text-[#2563EB] tabular-nums">
-                    {podium2.points.toLocaleString("en-US")}
+                  <p className="text-xs font-extrabold truncate">{podium2.name}</p>
+                  <p className="text-sm font-black text-[#2563EB] tabular-nums">
+                    {podium2.points.toLocaleString("en-US")} نقطة
                   </p>
-                </div>
+                </motion.div>
               ) : <div />}
 
               {podium1 ? (
-                <div className="relative rounded-2xl bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] text-white p-3.5 pt-6 text-center space-y-2 -mt-3">
-                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 h-7 w-7 rounded-full bg-amber-400 text-amber-950 grid place-items-center">
-                    <Crown className="h-3.5 w-3.5" />
+                <motion.div
+                  initial={{ opacity: 0, y: 26, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: "spring", stiffness: 300, damping: 20, delay: 0.04 }}
+                  className="relative rounded-2xl bg-gradient-to-b from-[#2563EB] via-[#1D4ED8] to-indigo-700 text-white p-3.5 pt-7 text-center space-y-1.5 -mt-4 shadow-lg ring-2 ring-amber-400/50"
+                >
+                  <span className="absolute -top-4 left-1/2 -translate-x-1/2 h-8 w-8 rounded-full bg-amber-400 text-amber-950 grid place-items-center shadow-md">
+                    <Crown className="h-4 w-4" />
                   </span>
                   <div className="flex justify-center">
                     <PlayerBadgeAvatar name={podium1.name} avatarUrl={podium1.avatarUrl} id={podium1.studentId + 3} size="lg" />
                   </div>
-                  <p className="text-xs font-bold truncate">{podium1.name}</p>
-                  <p className="text-base font-extrabold tabular-nums">
-                    {podium1.points.toLocaleString("en-US")}
+                  <p className="text-xs font-extrabold truncate">{podium1.name}</p>
+                  <p className="text-base font-black tabular-nums">
+                    {podium1.points.toLocaleString("en-US")} نقطة
                   </p>
-                </div>
+                  <span className="inline-block rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold">
+                    المركز الأول
+                  </span>
+                </motion.div>
               ) : <div />}
 
               {podium3 ? (
-                <div className="relative rounded-2xl border border-border/70 bg-card p-3 pt-5 text-center space-y-2">
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-6 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-bold grid place-items-center">
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 22, delay: 0.18 }}
+                  className="relative rounded-2xl border-2 border-amber-200/80 dark:border-amber-800/60 bg-card p-3 pt-6 text-center space-y-1.5 shadow-sm"
+                >
+                  <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 h-7 w-7 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-xs font-black grid place-items-center shadow-xs">
                     3
                   </span>
                   <div className="flex justify-center">
                     <PlayerBadgeAvatar name={podium3.name} avatarUrl={podium3.avatarUrl} id={podium3.studentId + 1} size="md" />
                   </div>
-                  <p className="text-xs font-bold truncate">{podium3.name}</p>
-                  <p className="text-sm font-extrabold text-[#2563EB] tabular-nums">
-                    {podium3.points.toLocaleString("en-US")}
+                  <p className="text-xs font-extrabold truncate">{podium3.name}</p>
+                  <p className="text-sm font-black text-[#2563EB] tabular-nums">
+                    {podium3.points.toLocaleString("en-US")} نقطة
                   </p>
-                </div>
+                </motion.div>
               ) : <div />}
             </div>
 
-            {/* Ranks #4 - #10 */}
+            {/* Ranks #4 - #10 (Staggered Entrance) */}
             <div className="space-y-2">
-              {restRows.map((entry) => {
+              {restRows.map((entry, idx) => {
                 const isMe = entry.studentId === leaderboard.myRank?.studentId;
                 return (
-                  <div
+                  <motion.div
                     key={entry.studentId}
-                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+                    initial={{ opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.04 * idx, duration: 0.2 }}
+                    className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition-colors ${
                       isMe
-                        ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15"
-                        : "border-border/70 bg-card"
+                        ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 shadow-xs"
+                        : "border-border/70 bg-card hover:border-border"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-6 text-center text-xs font-bold text-muted-foreground tabular-nums">
+                      <span className="h-7 w-7 shrink-0 rounded-lg bg-muted text-foreground/80 grid place-items-center text-xs font-extrabold tabular-nums">
                         {entry.rank}
                       </span>
                       <PlayerBadgeAvatar name={entry.name} avatarUrl={entry.avatarUrl} id={entry.studentId} size="sm" />
-                      <span className="text-sm font-bold truncate">
-                        {entry.name} {isMe ? "(أنت)" : ""}
-                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold truncate flex items-center gap-1.5">
+                          <span className="truncate">{entry.name}</span>
+                          {isMe && (
+                            <span className="shrink-0 rounded-md bg-[#2563EB] text-white px-1.5 py-0.5 text-[10px] font-bold">
+                              أنت
+                            </span>
+                          )}
+                        </p>
+                        {entry.currentStreak > 0 && (
+                          <p className="text-[11px] text-muted-foreground font-semibold">
+                            حماس {entry.currentStreak} أيام متتالية
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
+                    <span className="text-xs font-extrabold text-[#2563EB] tabular-nums shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 px-2.5 py-1">
                       {entry.points.toLocaleString("en-US")} نقطة
                     </span>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
 
-            {/* My Rank Summary Card */}
+            {/* Friendly My Rank Summary Card */}
             {leaderboard.myRank && (
-              <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
+              <div className="rounded-2xl border-2 border-[#2563EB]/35 bg-gradient-to-bl from-[#EFF6FF] to-white dark:from-[#2563EB]/15 dark:to-card p-4 flex items-center justify-between gap-3 shadow-xs">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 shrink-0 rounded-xl bg-[#2563EB] text-white font-extrabold text-sm grid place-items-center">
-                    {leaderboard.myRank.rank}
+                  <div className="h-11 w-11 shrink-0 rounded-xl bg-[#2563EB] text-white font-black text-base grid place-items-center shadow-xs">
+                    #{leaderboard.myRank.rank}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold truncate">ترتيبك الحالي</p>
-                    <p className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-300">
+                    <p className="text-sm font-extrabold truncate">ترتيبك دلوقتي</p>
+                    <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-300 mt-0.5">
                       {leaderboard.myRank.rank === 1
-                        ? "أنت في المركز الأول حاليًا"
+                        ? "أنت في المركز الأول — عاش يا بطل!"
                         : leaderboard.nextRankNumber
-                          ? `متبقي ${leaderboard.pointsToNextRank} نقطة لتصل للمركز ${leaderboard.nextRankNumber}`
-                          : `من إجمالي ${leaderboard.totalParticipants} طالب`}
+                          ? `فاضلك ${leaderboard.pointsToNextRank} نقطة بس وتطلع للمركز ${leaderboard.nextRankNumber}!`
+                          : `من وسط ${leaderboard.totalParticipants} طالب`}
                     </p>
                   </div>
                 </div>
-                <span className="text-sm font-extrabold text-[#2563EB] tabular-nums shrink-0">
+                <span className="text-sm font-black text-[#2563EB] tabular-nums shrink-0">
                   {leaderboard.myRank.points.toLocaleString("en-US")} نقطة
                 </span>
               </div>
