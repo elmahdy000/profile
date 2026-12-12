@@ -67,6 +67,8 @@ export interface DuelOverviewResponse {
   track: "ar" | "en";
   subjects: string[];
   activeSubject: string;
+  todayKey?: string;
+  unresolvedMistakesCount?: number;
   profile: DuelProfileSummary;
   levelProgress: DuelLevelProgressSummary;
   units: DuelUnitGroup[];

@@ -10,6 +10,7 @@ import {
   duelsTable,
   questionBankTable,
   siteSettingsTable,
+  studentMistakesTable,
   studentNotificationsTable,
   studentsTable,
   type DuelParticipantOrderMap,
@@ -1195,10 +1196,23 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       .orderBy(desc(duelsTable.createdAt))
       .limit(5);
 
+    const [unresolvedMistakeRow] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(studentMistakesTable)
+      .where(
+        and(
+          eq(studentMistakesTable.studentId, student.id),
+          eq(studentMistakesTable.mastered, false),
+        ),
+      );
+    const unresolvedMistakesCount = unresolvedMistakeRow?.count ?? 0;
+
     res.json({
       track: catalog.track,
       subjects: catalog.subjects,
       activeSubject: catalog.activeSubject,
+      todayKey: getCairoDayKey(),
+      unresolvedMistakesCount,
       profile: {
         totalPoints: profile.totalPoints,
         weeklyPoints: profile.weeklyPoints,
@@ -2581,15 +2595,19 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         selectedOption: submittedAnswer.selectedCanonicalIndex ?? -1,
         isCorrect: false,
       };
-      void recordSubmissionMistakes({
-        studentId: student.id,
-        stage: student.grade,
-        unit: q.unit ?? duel.unit,
-        lesson: q.lesson ?? duel.lesson,
-        sourceType: "duel",
-        sourceId: duel.id,
-        items: [mistakeItem],
-      }).catch(() => {});
+      try {
+        await recordSubmissionMistakes({
+          studentId: student.id,
+          stage: student.grade,
+          unit: q.unit ?? duel.unit,
+          lesson: q.lesson ?? duel.lesson,
+          sourceType: "duel",
+          sourceId: duel.id,
+          items: [mistakeItem],
+        });
+      } catch {
+        // Non-fatal
+      }
     }
 
     const nextIndex = displayIndex + 1;

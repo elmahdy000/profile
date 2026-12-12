@@ -2679,7 +2679,12 @@ export function StudentPlatform() {
               onOpenPayment={() => setShowPaymentModal(true)}
             >
               <Suspense fallback={<TabSuspenseFallback />}>
-                <DuelsTab studentName={student.name} studentAvatar={student.avatarUrl} />
+                <DuelsTab
+                  studentName={student.name}
+                  studentAvatar={student.avatarUrl}
+                  onOpenMistakes={() => setTab("mistakes")}
+                  onMistakeCountChange={setUnresolvedMistakesCount}
+                />
               </Suspense>
             </PaidGate>
             )

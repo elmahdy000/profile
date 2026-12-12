@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -141,12 +143,48 @@ function PlayerBadgeAvatar({
   );
 }
 
+const MISTAKE_POSTPONE_KEY = "drelmahdy_mistakes_postpone_v1";
+
+interface MistakePostponeState {
+  postponedOnDay: string;
+  postponedCount: number;
+}
+
+function readMistakePostpone(): MistakePostponeState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(MISTAKE_POSTPONE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MistakePostponeState>;
+    if (typeof parsed.postponedOnDay === "string" && typeof parsed.postponedCount === "number") {
+      return { postponedOnDay: parsed.postponedOnDay, postponedCount: parsed.postponedCount };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeMistakePostpone(state: MistakePostponeState | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!state) window.localStorage.removeItem(MISTAKE_POSTPONE_KEY);
+    else window.localStorage.setItem(MISTAKE_POSTPONE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function DuelsTab({
   studentName = "أنت",
   studentAvatar = null,
+  onOpenMistakes,
+  onMistakeCountChange,
 }: {
   studentName?: string;
   studentAvatar?: string | null;
+  onOpenMistakes?: () => void;
+  onMistakeCountChange?: (count: number) => void;
 }) {
   const { toast } = useToast();
   const [view, setView] = useState<DuelsView>("map");
@@ -171,6 +209,8 @@ export function DuelsTab({
   const [sprintBonusFlash, setSprintBonusFlash] = useState<boolean>(false);
   const [finishingEarly, setFinishingEarly] = useState<boolean>(false);
   const [heartsLeft, setHeartsLeft] = useState<number>(3);
+  const [postponeState, setPostponeState] = useState<MistakePostponeState | null>(() => readMistakePostpone());
+  const [mistakeGateOpen, setMistakeGateOpen] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
     duelId: number;
     challengerName: string;
@@ -206,6 +246,12 @@ export function DuelsTab({
         const qs = subj ? `?subject=${encodeURIComponent(subj)}` : "";
         const data = await studentApi<DuelOverviewResponse>(`/api/learning/duels/overview${qs}`);
         setOverview(data);
+        const unresolved = data.unresolvedMistakesCount ?? 0;
+        onMistakeCountChange?.(unresolved);
+        if (unresolved === 0) {
+          writeMistakePostpone(null);
+          setPostponeState(null);
+        }
         const activeSubj = subj || data.activeSubject;
         if (!subj && data.activeSubject) {
           setSelectedSubject(data.activeSubject);
@@ -496,6 +542,35 @@ export function DuelsTab({
   }, [view, result, loadResult]);
 
   const activeSubject = selectedSubject || overview?.activeSubject || "";
+  const unresolvedMistakesCount = overview?.unresolvedMistakesCount ?? 0;
+  const todayKey = overview?.todayKey || new Date().toISOString().slice(0, 10);
+  const isMistakeGateActive =
+    unresolvedMistakesCount > 0 && postponeState?.postponedOnDay !== todayKey;
+  const canPostponeMistakes = (postponeState?.postponedCount ?? 0) < 1;
+
+  const handlePostponeMistakes = () => {
+    if (!canPostponeMistakes) return;
+    const next: MistakePostponeState = {
+      postponedOnDay: todayKey,
+      postponedCount: (postponeState?.postponedCount ?? 0) + 1,
+    };
+    writeMistakePostpone(next);
+    setPostponeState(next);
+    setMistakeGateOpen(false);
+    toast({
+      title: "تم تأجيل مراجعة الغلطات ليوم تاني",
+      description: "هتظهر لك تاني بكرة في ركن غلطاتي ولازم تقفلها وقتها.",
+    });
+  };
+
+  const handleGoToMistakeHub = () => {
+    setMistakeGateOpen(false);
+    if (onOpenMistakes) {
+      onOpenMistakes();
+    } else {
+      window.dispatchEvent(new CustomEvent("platform:navigate", { detail: { tab: "mistakes" } }));
+    }
+  };
 
   const nextActiveLesson = useMemo(() => {
     if (!overview) return null;
@@ -508,6 +583,10 @@ export function DuelsTab({
   }, [overview]);
 
   const handleOpenLessonLobby = (lessonCard: DuelLessonCard) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     setSelectedLesson(lessonCard);
     setQueueTimedOut(false);
     setView("lobby");
@@ -708,6 +787,10 @@ export function DuelsTab({
   };
 
   const handleStartUnitBlitz = async (unitName: string) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     if (!activeSubject || startingBlitzUnit) return;
     setStartingBlitzUnit(unitName);
     try {
@@ -843,6 +926,59 @@ export function DuelsTab({
       void loadLeaderboard(activeSubject, leaderboardPeriod);
     }
   };
+
+  const mistakeGateModal = mistakeGateOpen ? (
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs grid place-items-center p-4" dir="rtl">
+      <div className="w-full max-w-md rounded-2xl border border-amber-300/70 bg-card p-5 shadow-xl space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="h-11 w-11 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 grid place-items-center shrink-0">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-base font-extrabold text-foreground">
+              لازم تقفل غلطاتك في «ركن غلطاتي» الأول!
+            </h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              عندك <strong className="text-foreground">{Math.max(unresolvedMistakesCount, result?.mistakesCount ?? 0)}</strong> غلطات محفوظة في ركن غلطاتي.
+              راجعها واعرف الإجابة الصح وليه عشان متقعش فيها تاني في الامتحان.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Button
+            onClick={handleGoToMistakeHub}
+            className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm gap-2"
+          >
+            افتح «ركن غلطاتي» وقفلها الآن
+          </Button>
+
+          {canPostponeMistakes ? (
+            <Button
+              variant="outline"
+              onClick={handlePostponeMistakes}
+              className="w-full h-10 rounded-xl font-bold text-xs gap-1.5"
+            >
+              <CalendarClock className="h-4 w-4 text-amber-600" />
+              أجّل المراجعة ليوم تاني (مرة واحدة فقط)
+            </Button>
+          ) : (
+            <p className="text-center text-[11px] font-bold text-rose-600 dark:text-rose-400 pt-1">
+              لقد أجّلت المراجعة من قبل — لازم تقفل غلطاتك في «ركن غلطاتي» الأول قبل ما تلعب تاني.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMistakeGateOpen(false)}
+            className="w-full py-1.5 text-center text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            إغلاق
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   const incomingBanner = incomingChallenge ? (
     <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3">
@@ -1493,10 +1629,46 @@ export function DuelsTab({
 
         {/* Mistake Review */}
         <div className="space-y-3">
+          {mistakesOnly.length > 0 && (
+            <div className="rounded-2xl border border-amber-300/70 bg-amber-50/80 dark:bg-amber-500/10 p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-extrabold text-foreground">
+                    تم حفظ {mistakesOnly.length} غلطات تلقائيًا في «ركن غلطاتي»
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    راجع الإجابة الصح والشرح تحت، وبعدها اقفلها في ركن غلطاتي عشان متغلطش فيها تاني.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={handleGoToMistakeHub}
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+                >
+                  افتح ركن غلطاتي وقفلها الآن
+                </Button>
+                {canPostponeMistakes && isMistakeGateActive && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handlePostponeMistakes}
+                    className="rounded-xl font-bold text-xs gap-1"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5 text-amber-600" />
+                    تأجيل ليوم تاني
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold">مراجعة الأخطاء</h3>
+            <h3 className="text-base font-bold">مراجعة الأخطاء (اعرف الصح وليه)</h3>
             <span className="text-xs font-semibold text-muted-foreground">
-              {mistakesOnly.length > 0 ? `${mistakesOnly.length} أخطاء` : "إجاباتك كلها صحيحة"}
+              {mistakesOnly.length > 0 ? `${mistakesOnly.length} أخطاء` : "إجاباتك كلها صحيحة 🎉"}
             </span>
           </div>
 
@@ -1593,6 +1765,10 @@ export function DuelsTab({
           <Button
             className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-2"
             onClick={() => {
+              if (isMistakeGateActive || result.mistakesCount > 0 && postponeState?.postponedOnDay !== todayKey) {
+                setMistakeGateOpen(true);
+                return;
+              }
               if (selectedLesson) {
                 setView("lobby");
                 void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
@@ -1605,6 +1781,7 @@ export function DuelsTab({
             <RotateCcw className="h-4 w-4" />
             العب جولة تانية
           </Button>
+          {mistakeGateModal}
           <button
             type="button"
             onClick={() => {
@@ -2080,7 +2257,49 @@ export function DuelsTab({
 
   return (
     <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+      {mistakeGateModal}
       {incomingBanner}
+
+      {/* Mandatory Mistake Hub Reminder Banner */}
+      {isMistakeGateActive && (
+        <div className="rounded-2xl border border-amber-300/80 bg-amber-50/90 dark:bg-amber-500/15 p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-extrabold text-foreground">
+                عندك {unresolvedMistakesCount} غلطات في «ركن غلطاتي» لازم تتقفل الأول!
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                راجع الغلطات واعرف الإجابة الصح وليه قبل ما تبدأ جولة جديدة.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleGoToMistakeHub}
+              className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+            >
+              قفلها في «ركن غلطاتي»
+            </Button>
+            {canPostponeMistakes ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handlePostponeMistakes}
+                className="rounded-xl font-bold text-xs gap-1"
+              >
+                <CalendarClock className="h-3.5 w-3.5 text-amber-600" />
+                تأجيل ليوم تاني (مرة واحدة)
+              </Button>
+            ) : (
+              <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                أجّلتها قبل كده — لازم تقفلها الأول
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Recovery Banner if student has an unfinished duel or pending invite */}
       {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
