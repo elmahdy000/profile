@@ -220,10 +220,7 @@ function shuffleIndices(length: number): number[] {
 
 function resolveQuestionType(q: QuizQuestion): DuelQuestionType | null {
   const rawType = String(q.questionType || "").trim().toLowerCase();
-  if (rawType === "essay" || rawType === "short_answer") return null;
-  if (rawType === "matching" && Array.isArray(q.matchingPairs) && q.matchingPairs.length >= 2) {
-    return "matching";
-  }
+  if (rawType === "essay" || rawType === "short_answer" || rawType === "matching") return null;
   if (rawType === "true_false") {
     return Array.isArray(q.options) && q.options.length >= 2 ? "true_false" : null;
   }
