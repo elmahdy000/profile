@@ -2,6 +2,8 @@ import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   db,
+  duelAnswersTable,
+  duelsTable,
   essayExamsTable,
   essayExamSubmissionsTable,
   essayQuestionBankTable,
@@ -722,7 +724,7 @@ router.post("/learning/kholasa/materials/:id/mark-essay-solved", requireStudent,
   }
 });
 
-// ── 3. Student: «ما تم حله» Solved Questions Archive (Grouped by Lesson) ──────
+// ── 3. Student: «ما تم حله» Solved Questions Archive (Unified: Kholasa + Games + Quizzes) ──
 router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res, next) => {
   try {
     const student = assertActivePaidStudent(res);
@@ -732,6 +734,7 @@ router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res
     const filter = String(req.query.filter || "all").trim(); // all | correct | wrong | essay
     const materialIdFilter = Number(req.query.materialId) || 0;
 
+    // 1) Kholasa lesson solved questions
     const raw = await db.execute(sql`
       SELECT id, material_id, question_type, question_id, selected_option, correct_option, is_correct, prompt_snapshot, unit, lesson, solved_at
       FROM student_lesson_solved_questions
@@ -754,7 +757,64 @@ router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res
       solved_at: string | Date;
     }>;
 
-    // Fetch live question details for options & explanation
+    // 2) Games Arena solved questions (duel_answers + duels)
+    let duelRows: Array<{
+      answerId: number;
+      questionBankId: number | null;
+      questionIndex: number;
+      submittedAnswer: { selectedCanonicalIndex?: number } | null;
+      isCorrect: boolean;
+      answeredAt: Date;
+      unit: string;
+      lesson: string;
+      questionSnapshot: Array<{
+        questionType?: string;
+        prompt?: string;
+        options?: string[];
+        correctIndex?: number;
+        explanation?: string | null;
+        unit?: string | null;
+        lesson?: string | null;
+      }>;
+    }> = [];
+    try {
+      duelRows = (await db
+        .select({
+          answerId: duelAnswersTable.id,
+          questionBankId: duelAnswersTable.questionBankId,
+          questionIndex: duelAnswersTable.questionIndex,
+          submittedAnswer: duelAnswersTable.submittedAnswer,
+          isCorrect: duelAnswersTable.isCorrect,
+          answeredAt: duelAnswersTable.answeredAt,
+          unit: duelsTable.unit,
+          lesson: duelsTable.lesson,
+          questionSnapshot: duelsTable.questionSnapshot,
+        })
+        .from(duelAnswersTable)
+        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
+        .where(eq(duelAnswersTable.studentId, student.id))
+        .orderBy(desc(duelAnswersTable.answeredAt))
+        .limit(300)) as typeof duelRows;
+    } catch {
+      duelRows = [];
+    }
+
+    // 3) Quizzes & Homework attempts
+    const quizAttemptRows = await db
+      .select({
+        attemptId: quizAttemptsTable.id,
+        answers: quizAttemptsTable.answers,
+        submittedAt: quizAttemptsTable.createdAt,
+        quizTitle: quizzesTable.title,
+        quizQuestions: quizzesTable.questions,
+      })
+      .from(quizAttemptsTable)
+      .innerJoin(quizzesTable, eq(quizAttemptsTable.quizId, quizzesTable.id))
+      .where(eq(quizAttemptsTable.studentId, student.id))
+      .orderBy(desc(quizAttemptsTable.createdAt))
+      .limit(40);
+
+    // Fetch live question details for Kholasa rows
     const qbIds = Array.from(
       new Set(rows.filter((r) => r.question_type !== "essay").map((r) => r.question_id)),
     );
@@ -789,21 +849,162 @@ router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res
     const qbMap = new Map(qbDetails.map((q) => [q.id, q]));
     const essayMap = new Map(essayDetails.map((e) => [e.id, e]));
 
-    const totalSolved = rows.length;
-    const totalCorrect = rows.filter((r) => r.is_correct).length;
-    const totalWrong = rows.filter((r) => !r.is_correct).length;
+    type UnifiedSolvedItem = {
+      dedupKey: string;
+      id: number;
+      materialId: number;
+      unit: string;
+      lesson: string;
+      questionId: number;
+      questionType: "mcq" | "true_false" | "essay";
+      prompt: string;
+      options: string[];
+      selectedOption: number | null;
+      correctOption: number | null;
+      isCorrect: boolean;
+      modelAnswer: string | null;
+      explanation: string | null;
+      solvedAt: string;
+      solvedTs: number;
+    };
 
-    const filtered = rows.filter((r) => {
-      if (materialIdFilter > 0 && r.material_id !== materialIdFilter) return false;
-      if (filter === "correct") return r.is_correct;
-      if (filter === "wrong") return !r.is_correct;
-      if (filter === "essay") return r.question_type === "essay";
+    const allUnified: UnifiedSolvedItem[] = [];
+
+    for (const r of rows) {
+      const ts = new Date(r.solved_at).getTime();
+      if (r.question_type === "essay") {
+        const e = essayMap.get(r.question_id);
+        const prompt = e?.prompt || r.prompt_snapshot || "";
+        allUnified.push({
+          dedupKey: `essay:${r.question_id}`,
+          id: r.id,
+          materialId: r.material_id,
+          unit: r.unit || "",
+          lesson: r.lesson || "",
+          questionId: r.question_id,
+          questionType: "essay",
+          prompt,
+          options: [],
+          selectedOption: null,
+          correctOption: null,
+          isCorrect: true,
+          modelAnswer: e?.modelAnswer || null,
+          explanation: e?.explanation || null,
+          solvedAt: new Date(r.solved_at).toISOString(),
+          solvedTs: ts,
+        });
+      } else {
+        const q = qbMap.get(r.question_id);
+        const qObj = q?.question;
+        const prompt = qObj?.prompt || r.prompt_snapshot || "";
+        allUnified.push({
+          dedupKey: r.question_id > 0 ? `qb:${r.question_id}` : `p:${prompt.slice(0, 80)}`,
+          id: r.id,
+          materialId: r.material_id,
+          unit: r.unit || "",
+          lesson: r.lesson || "",
+          questionId: r.question_id,
+          questionType: r.question_type,
+          prompt,
+          options: Array.isArray(qObj?.options) ? qObj.options : [],
+          selectedOption: r.selected_option,
+          correctOption: r.correct_option,
+          isCorrect: r.is_correct,
+          modelAnswer: null,
+          explanation: qObj?.explanation || null,
+          solvedAt: new Date(r.solved_at).toISOString(),
+          solvedTs: ts,
+        });
+      }
+    }
+
+    for (const d of duelRows) {
+      const snap = Array.isArray(d.questionSnapshot) ? d.questionSnapshot[d.questionIndex] : undefined;
+      if (!snap || snap.questionType === "matching" || !snap.prompt) continue;
+      const qType: "mcq" | "true_false" = snap.questionType === "true_false" ? "true_false" : "mcq";
+      const selectedOption =
+        typeof d.submittedAnswer?.selectedCanonicalIndex === "number"
+          ? d.submittedAnswer.selectedCanonicalIndex
+          : null;
+      const ts = new Date(d.answeredAt).getTime();
+      allUnified.push({
+        dedupKey: d.questionBankId ? `qb:${d.questionBankId}` : `p:${snap.prompt.slice(0, 80)}`,
+        id: 1_000_000 + d.answerId,
+        materialId: 0,
+        unit: snap.unit || d.unit || "ساحة الألعاب",
+        lesson: snap.lesson || d.lesson || "جولة تنافس",
+        questionId: d.questionBankId || d.answerId,
+        questionType: qType,
+        prompt: snap.prompt,
+        options: Array.isArray(snap.options) ? snap.options : [],
+        selectedOption,
+        correctOption: typeof snap.correctIndex === "number" ? snap.correctIndex : null,
+        isCorrect: d.isCorrect,
+        modelAnswer: null,
+        explanation: snap.explanation || null,
+        solvedAt: new Date(d.answeredAt).toISOString(),
+        solvedTs: ts,
+      });
+    }
+
+    for (const qa of quizAttemptRows) {
+      const questions = Array.isArray(qa.quizQuestions) ? qa.quizQuestions : [];
+      const answers = Array.isArray(qa.answers) ? qa.answers : [];
+      const ts = new Date(qa.submittedAt).getTime();
+      questions.forEach((q, idx) => {
+        if (!q?.prompt || !Array.isArray(q.options) || q.options.length < 2) return;
+        const chosen = typeof answers[idx] === "number" ? answers[idx] : null;
+        if (chosen === null || chosen < 0) return;
+        const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
+        const isCorrect = chosen === correctIdx;
+        const qType: "mcq" | "true_false" = q.options.length === 2 ? "true_false" : "mcq";
+        allUnified.push({
+          dedupKey: `p:${q.prompt.slice(0, 80)}`,
+          id: 2_000_000 + qa.attemptId * 100 + idx,
+          materialId: 0,
+          unit: q.unit || qa.quizTitle || "الاختبارات والواجبات",
+          lesson: q.lesson || qa.quizTitle || "اختبار",
+          questionId: qa.attemptId * 100 + idx,
+          questionType: qType,
+          prompt: q.prompt,
+          options: q.options,
+          selectedOption: chosen,
+          correctOption: correctIdx,
+          isCorrect,
+          modelAnswer: null,
+          explanation: q.explanation || null,
+          solvedAt: new Date(qa.submittedAt).toISOString(),
+          solvedTs: ts,
+        });
+      });
+    }
+
+    // Sort newest first & deduplicate keeping most recent attempt per question
+    allUnified.sort((a, b) => b.solvedTs - a.solvedTs);
+    const seenKeys = new Set<string>();
+    const deduped: UnifiedSolvedItem[] = [];
+    for (const item of allUnified) {
+      if (seenKeys.has(item.dedupKey)) continue;
+      seenKeys.add(item.dedupKey);
+      deduped.push(item);
+      if (deduped.length >= 400) break;
+    }
+
+    const totalSolved = deduped.length;
+    const totalCorrect = deduped.filter((r) => r.isCorrect).length;
+    const totalWrong = deduped.filter((r) => !r.isCorrect).length;
+
+    const filtered = deduped.filter((r) => {
+      if (materialIdFilter > 0 && r.materialId !== materialIdFilter) return false;
+      if (filter === "correct") return r.isCorrect;
+      if (filter === "wrong") return !r.isCorrect;
+      if (filter === "essay") return r.questionType === "essay";
       return true;
     });
 
-    // Group by materialId preserving most recently active lesson first
+    // Group by (unit + lesson) preserving most recently active lesson first
     const groupMap = new Map<
-      number,
+      string,
       {
         materialId: number;
         unit: string;
@@ -828,54 +1029,35 @@ router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res
     >();
 
     for (const r of filtered) {
-      let grp = groupMap.get(r.material_id);
+      const gKey = r.materialId > 0 ? `mat:${r.materialId}` : `ul:${r.unit}|||${r.lesson}`;
+      let grp = groupMap.get(gKey);
       if (!grp) {
         grp = {
-          materialId: r.material_id,
-          unit: r.unit || "",
-          lesson: r.lesson || "",
+          materialId: r.materialId,
+          unit: r.unit,
+          lesson: r.lesson,
           solvedCount: 0,
           correctCount: 0,
-          lastSolvedAt: new Date(r.solved_at).toISOString(),
+          lastSolvedAt: r.solvedAt,
           items: [],
         };
-        groupMap.set(r.material_id, grp);
+        groupMap.set(gKey, grp);
       }
       grp.solvedCount += 1;
-      if (r.is_correct) grp.correctCount += 1;
-
-      if (r.question_type === "essay") {
-        const e = essayMap.get(r.question_id);
-        grp.items.push({
-          id: r.id,
-          questionId: r.question_id,
-          questionType: "essay",
-          prompt: e?.prompt || r.prompt_snapshot || "",
-          options: [],
-          selectedOption: null,
-          correctOption: null,
-          isCorrect: true,
-          modelAnswer: e?.modelAnswer || null,
-          explanation: e?.explanation || null,
-          solvedAt: new Date(r.solved_at).toISOString(),
-        });
-      } else {
-        const q = qbMap.get(r.question_id);
-        const qObj = q?.question;
-        grp.items.push({
-          id: r.id,
-          questionId: r.question_id,
-          questionType: r.question_type,
-          prompt: qObj?.prompt || r.prompt_snapshot || "",
-          options: Array.isArray(qObj?.options) ? qObj.options : [],
-          selectedOption: r.selected_option,
-          correctOption: r.correct_option,
-          isCorrect: r.is_correct,
-          modelAnswer: null,
-          explanation: qObj?.explanation || null,
-          solvedAt: new Date(r.solved_at).toISOString(),
-        });
-      }
+      if (r.isCorrect) grp.correctCount += 1;
+      grp.items.push({
+        id: r.id,
+        questionId: r.questionId,
+        questionType: r.questionType,
+        prompt: r.prompt,
+        options: r.options,
+        selectedOption: r.selectedOption,
+        correctOption: r.correctOption,
+        isCorrect: r.isCorrect,
+        modelAnswer: r.modelAnswer,
+        explanation: r.explanation,
+        solvedAt: r.solvedAt,
+      });
     }
 
     res.json({
@@ -884,7 +1066,7 @@ router.get("/learning/kholasa/solved-questions", requireStudent, async (req, res
         totalCorrect,
         totalWrong,
         accuracyPct: totalSolved > 0 ? Math.round((totalCorrect / totalSolved) * 100) : 0,
-        lessonsTouched: new Set(rows.map((r) => r.material_id)).size,
+        lessonsTouched: new Set(deduped.map((r) => `${r.unit}|||${r.lesson}`)).size,
       },
       groups: Array.from(groupMap.values()),
     });
