@@ -237,6 +237,8 @@ export function DuelsTab({
   const [activeRoom, setActiveRoom] = useState<{ duelId: number; roomCode: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [selectedQuestionCount, setSelectedQuestionCount] = useState<number>(10);
+  const [lobbyModeTab, setLobbyModeTab] = useState<"solo" | "friends">("solo");
+  const [tappedFeedback, setTappedFeedback] = useState<{ index: number; isCorrect: boolean } | null>(null);
   const [friendQuery, setFriendQuery] = useState<string>("");
   const [friendResults, setFriendResults] = useState<
     Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number }>
@@ -701,6 +703,7 @@ export function DuelsTab({
     setSelectedLesson(lessonCard);
     setQueueTimedOut(false);
     setActiveRoom(null);
+    setLobbyModeTab("solo");
     setFriendQuery("");
     setFriendResults([]);
     setView("lobby");
@@ -718,6 +721,7 @@ export function DuelsTab({
     try {
       if (lessonOverride) {
         setSelectedLesson(lessonOverride);
+        setLobbyModeTab("friends");
         setView("lobby");
         void loadLobby(activeSubject, lessonOverride.unit, lessonOverride.lesson);
       }
@@ -1264,6 +1268,13 @@ export function DuelsTab({
         setHeartsLeft(fb.heartsLeft);
       }
 
+      // Brief, calm visual highlight right on the tapped option before smoothly moving to the next question
+      if (typeof payload.selectedOptionIndex === "number") {
+        setTappedFeedback({ index: payload.selectedOptionIndex, isCorrect: fb.isCorrect });
+        await new Promise((r) => window.setTimeout(r, 380));
+        setTappedFeedback(null);
+      }
+
       setDuel((prev) => {
         if (!prev) return prev;
         return {
@@ -1752,19 +1763,35 @@ export function DuelsTab({
                 <div className="space-y-3" dir={qDir}>
                   {(currentQuestion.options ?? []).map((opt, idx) => {
                     const isEliminated = eliminatedIndices.includes(idx);
+                    const isTapped = tappedFeedback?.index === idx;
+                    const tappedCls = isTapped
+                      ? tappedFeedback.isCorrect
+                        ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 ring-2 ring-emerald-500/30"
+                        : "border-rose-400 bg-rose-50 dark:bg-rose-500/20 text-rose-800 dark:text-rose-200 ring-2 ring-rose-400/30"
+                      : "";
                     return (
                       <button
                         key={idx}
                         type="button"
                         disabled={submittingAnswer || isEliminated}
                         onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
-                        className={`w-full min-h-[56px] ${qAlign} rounded-2xl border transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 ${
-                          isEliminated
-                            ? "border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-45 cursor-not-allowed"
-                            : "border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] disabled:opacity-50"
+                        className={`w-full min-h-[56px] ${qAlign} rounded-2xl border transition-all duration-200 px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 ${
+                          isTapped
+                            ? tappedCls
+                            : isEliminated
+                              ? "border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-45 cursor-not-allowed"
+                              : "border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] disabled:opacity-50"
                         }`}
                       >
-                        <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-extrabold">
+                        <span
+                          className={`h-8 w-8 shrink-0 rounded-xl grid place-items-center text-xs font-extrabold ${
+                            isTapped
+                              ? tappedFeedback.isCorrect
+                                ? "bg-emerald-600 text-white"
+                                : "bg-rose-500 text-white"
+                              : "bg-muted text-foreground"
+                          }`}
+                        >
                           {optionLetters[idx] ?? idx + 1}
                         </span>
                         <span className="flex-1 leading-relaxed break-words">
@@ -1944,14 +1971,14 @@ export function DuelsTab({
           </button>
         </div>
 
-        {/* Hero Outcome Card */}
+        {/* Hero Outcome Card — Always Warm & Encouraging (Never Gloomy) */}
         <div
           className={`rounded-2xl p-5 text-white space-y-4 ${
             isWin
               ? "bg-gradient-to-bl from-[#2563EB] to-[#1D4ED8]"
               : isLoss
-                ? "bg-slate-800 dark:bg-slate-900"
-                : "bg-amber-600"
+                ? "bg-gradient-to-bl from-indigo-600 to-blue-700"
+                : "bg-gradient-to-bl from-amber-500 to-amber-600"
           }`}
         >
           <div className="flex items-center justify-between gap-3">
@@ -2091,6 +2118,25 @@ export function DuelsTab({
                     }`}
                   />
                 ))}
+              </div>
+            );
+          })()}
+
+          {/* Positive Personal Takeaway — Ensures Every Student Leaves Feeling Motivated */}
+          {(() => {
+            let takeaway = "شغل حلو جدًا! كل جولة بتقرّبك من التقفيل.";
+            if (result.accuracyPercent === 100 && result.me.correctCount > 0) {
+              takeaway = "ممتاز! قفّلت كل الأسئلة صح 100% — عاش!";
+            } else if (selectedLesson && selectedLesson.bestScore > 0 && result.me.score > selectedLesson.bestScore) {
+              takeaway = "رقم قياسي جديد ليك في الدرس ده — مستواك بيعلى!";
+            } else if (result.mistakesCount > 0) {
+              takeaway = `كويس إنك اكتشفت ${result.mistakesCount} ${result.mistakesCount === 1 ? "نقطة" : "نقط"} قبل الامتحان — كده كسبت!`;
+            } else if (result.fastestAnswerMs > 0 && result.fastestAnswerMs <= 5000) {
+              takeaway = `أسرع إجابة ليك كانت في ${(result.fastestAnswerMs / 1000).toFixed(1)} ثانية — سرعة ممتازة!`;
+            }
+            return (
+              <div className="rounded-xl bg-white/15 px-3.5 py-2 text-center text-xs font-bold text-white">
+                {takeaway}
               </div>
             );
           })()}
@@ -2436,6 +2482,37 @@ export function DuelsTab({
           </div>
         )}
 
+        {/* Clean 2-Tab Switcher (Solo vs. With Friends — Zero Visual Clutter!) */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
+          <button
+            type="button"
+            onClick={() => setLobbyModeTab("solo")}
+            className={`rounded-xl py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              lobbyModeTab === "solo"
+                ? "bg-card text-[#2563EB] shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Play className="h-3.5 w-3.5" />
+            العب لوحدك
+          </button>
+          <button
+            type="button"
+            onClick={() => setLobbyModeTab("friends")}
+            className={`rounded-xl py-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              lobbyModeTab === "friends"
+                ? "bg-card text-[#2563EB] shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            العب مع صاحبك
+            {hasOpponents && (
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            )}
+          </button>
+        </div>
+
         {/* Question Count Selector (5 / 10 / 15 / 20 / 25) */}
         <div className="rounded-2xl border border-border/70 bg-card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <span className="text-xs font-extrabold text-foreground">عدد الأسئلة في الجولة:</span>
@@ -2457,7 +2534,8 @@ export function DuelsTab({
           </div>
         </div>
 
-        {/* 6 Instant, Fun, Zero-Wait Game Mode Cards */}
+        {/* TAB 1: SOLO GAMES (Calm, Focused Grid) */}
+        {lobbyModeTab === "solo" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Mode 1: 3 Hearts Survival */}
           <button
@@ -2567,39 +2645,12 @@ export function DuelsTab({
             </div>
           </button>
 
-          {/* Mode 5: Challenge Your Friend (WhatsApp 1v1) */}
-          <button
-            type="button"
-            disabled={startingFallback !== null}
-            onClick={() => void handleStartDeferred()}
-            className="text-right rounded-2xl border-2 border-emerald-200 dark:border-emerald-500/30 bg-gradient-to-bl from-emerald-50 to-white dark:from-emerald-500/15 dark:to-card p-4 space-y-2 hover:border-emerald-500 hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-60"
-          >
-            <div className="flex items-center justify-between">
-              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white grid place-items-center">
-                {startingFallback === "deferred" ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Swords className="h-5 w-5" />
-                )}
-              </div>
-              <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                رابط واتساب
-              </span>
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold text-foreground">تحدّى صاحبك (1 ضد 1)</h2>
-              <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                العب جولتك فورًا وابعت رابط التحدي لصاحبك على واتساب وشوف مين يكسب!
-              </p>
-            </div>
-          </button>
-
           {/* Mode 6: Classic 3-Star Lesson Challenge */}
           <button
             type="button"
             disabled={startingFallback !== null}
             onClick={() => void handleStartSoloTrial()}
-            className="text-right rounded-2xl border-2 border-blue-200 dark:border-blue-500/30 bg-gradient-to-bl from-blue-50 to-white dark:from-blue-500/15 dark:to-card p-4 space-y-2 hover:border-[#2563EB] hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-60"
+            className="text-right rounded-2xl border-2 border-blue-200 dark:border-blue-500/30 bg-gradient-to-bl from-blue-50 to-white dark:from-blue-500/15 dark:to-card p-4 space-y-2 hover:border-[#2563EB] hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-60 sm:col-span-2"
           >
             <div className="flex items-center justify-between">
               <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center">
@@ -2621,6 +2672,35 @@ export function DuelsTab({
             </div>
           </button>
         </div>
+        )}
+
+        {/* TAB 2: PLAY WITH FRIENDS (Private Room + WhatsApp Challenge + Name Search + Live) */}
+        {lobbyModeTab === "friends" && (
+        <div className="space-y-4">
+          {/* Async WhatsApp 1v1 Challenge Card */}
+          <button
+            type="button"
+            disabled={startingFallback !== null}
+            onClick={() => void handleStartDeferred()}
+            className="w-full text-right rounded-2xl border-2 border-emerald-200 dark:border-emerald-500/30 bg-gradient-to-bl from-emerald-50 to-white dark:from-emerald-500/15 dark:to-card p-4 flex items-center justify-between gap-3 hover:border-emerald-500 hover:shadow-sm transition-all active:scale-[0.99] disabled:opacity-60"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white grid place-items-center shrink-0">
+                {startingFallback === "deferred" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Swords className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-extrabold text-foreground">العب دلوقتي وابعت لصاحبك على واتساب</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  حتى لو صاحبك مش فاتح دلوقتي — العب {selectedQuestionCount} أسئلة وابعتله الرابط!
+                </p>
+              </div>
+            </div>
+            <ChevronLeft className="h-4 w-4 text-emerald-600 shrink-0" />
+          </button>
 
         {/* Open Deferred Challenges from Friends */}
         {lobby?.deferredChallenges && lobby.deferredChallenges.length > 0 && (
@@ -2811,6 +2891,8 @@ export function DuelsTab({
             </div>
           )}
         </div>
+        </div>
+        )}
       </div>
     );
   }
