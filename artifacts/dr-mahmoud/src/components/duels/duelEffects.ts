@@ -175,13 +175,13 @@ export function fireVictoryConfetti(): void {
 
 export function getComboBadge(combo: number): { label: string; tone: string } | null {
   if (combo >= 7) {
-    return { label: `👑 أسطورة! ${combo} صح ورا بعض`, tone: "bg-amber-500 text-white" };
+    return { label: `إبداع حقيقي · ${combo} صح ورا بعض`, tone: "bg-amber-500 text-white" };
   }
   if (combo >= 5) {
-    return { label: `⚡ وحش الدرس! ${combo} صح ورا بعض`, tone: "bg-purple-600 text-white" };
+    return { label: `شغل عالي جدًا · ${combo} صح ورا بعض`, tone: "bg-indigo-600 text-white" };
   }
   if (combo >= 3) {
-    return { label: `🔥 مولّعها! ${combo} صح ورا بعض`, tone: "bg-orange-500 text-white" };
+    return { label: `ماشي صح · ${combo} ورا بعض`, tone: "bg-emerald-600 text-white" };
   }
   return null;
 }

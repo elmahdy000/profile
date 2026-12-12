@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
+  BookOpen,
+  Calendar,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -11,13 +14,18 @@ import {
   Crown,
   Flame,
   Heart,
+  Lightbulb,
   Link2,
   Loader2,
   Play,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Search,
   Share2,
+  ShieldCheck,
+  SkipForward,
+  Snowflake,
   Sparkles,
   Star,
   Swords,
@@ -200,15 +208,25 @@ export function DuelsTab({
   const [loadingLobby, setLoadingLobby] = useState(false);
   const [queueSecondsLeft, setQueueSecondsLeft] = useState<number>(0);
   const [queueTimedOut, setQueueTimedOut] = useState<boolean>(false);
-  const [startingFallback, setStartingFallback] = useState<"solo" | "deferred" | "survival" | "sprint60" | null>(null);
+  const [startingFallback, setStartingFallback] = useState<
+    "solo" | "deferred" | "survival" | "sprint60" | "millionaire" | "definitions" | "daily" | null
+  >(null);
   const [startingBlitzUnit, setStartingBlitzUnit] = useState<string | null>(null);
   const [challengingId, setChallengingId] = useState<number | null>(null);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => isGameSoundMuted());
   const [comboCount, setComboCount] = useState<number>(0);
   const [sprintSecondsLeft, setSprintSecondsLeft] = useState<number>(60);
   const [sprintBonusFlash, setSprintBonusFlash] = useState<boolean>(false);
+  const [freezeReady, setFreezeReady] = useState<boolean>(false);
+  const [freezeSecondsLeft, setFreezeSecondsLeft] = useState<number>(0);
   const [finishingEarly, setFinishingEarly] = useState<boolean>(false);
   const [heartsLeft, setHeartsLeft] = useState<number>(3);
+  const [usedFiftyFifty, setUsedFiftyFifty] = useState<boolean>(false);
+  const [usedHint, setUsedHint] = useState<boolean>(false);
+  const [usedSkip, setUsedSkip] = useState<boolean>(false);
+  const [eliminatedIndices, setEliminatedIndices] = useState<number[]>([]);
+  const [activeHintText, setActiveHintText] = useState<string | null>(null);
+  const [usingLifeline, setUsingLifeline] = useState<boolean>(false);
   const [postponeState, setPostponeState] = useState<MistakePostponeState | null>(() => readMistakePostpone());
   const [mistakeGateOpen, setMistakeGateOpen] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
@@ -324,6 +342,13 @@ export function DuelsTab({
         setLastFeedback(null);
         setComboCount(0);
         setFinishingEarly(false);
+        setFreezeReady(false);
+        setFreezeSecondsLeft(0);
+        setUsedFiftyFifty(false);
+        setUsedHint(false);
+        setUsedSkip(false);
+        setEliminatedIndices([]);
+        setActiveHintText(null);
         if (data.mode === "survival") {
           setHeartsLeft(data.heartsLeft ?? 3);
         }
@@ -486,12 +511,16 @@ export function DuelsTab({
     return () => clearInterval(t);
   }, [queueSecondsLeft]);
 
-  // 60-Second Sprint Countdown Timer (auto-finishes cleanly at 0)
+  // 60-Second Sprint Countdown Timer (supports 8-second Freeze power-up & auto-finishes cleanly at 0)
   useEffect(() => {
     if (view !== "arena" || !duel || duel.mode !== "sprint60" || duel.me.finished || finishingEarly) {
       return;
     }
     const t = window.setInterval(() => {
+      if (freezeSecondsLeft > 0) {
+        setFreezeSecondsLeft((f) => Math.max(0, f - 1));
+        return;
+      }
       setSprintSecondsLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(t);
@@ -509,7 +538,7 @@ export function DuelsTab({
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [view, duel?.id, duel?.mode, duel?.me.finished, finishingEarly, loadResult, loadOverview, selectedSubject]);
+  }, [view, duel?.id, duel?.mode, duel?.me.finished, finishingEarly, freezeSecondsLeft, loadResult, loadOverview, selectedSubject]);
 
   const handleToggleSound = () => {
     const next = !soundMuted;
@@ -710,16 +739,197 @@ export function DuelsTab({
       res.mode === "deferred" && res.outcome === "deferred_waiting"
         ? `${window.location.origin}/platform/duels?joinDuel=${res.id}`
         : `${window.location.origin}/platform/duels`;
-    const starsEarned =
-      res.accuracyPercent >= 95 ? "⭐⭐⭐" : res.accuracyPercent >= 80 ? "⭐⭐" : res.accuracyPercent >= 60 ? "⭐" : "🔥";
+    const dailyLine =
+      res.mode === "daily_challenge" && res.review.length > 0
+        ? `تحدّي النهارده (${res.lesson}): جبت ${res.me.correctCount}/${res.totalQuestions} في ${formatClockMMSS(res.me.totalTimeMs)}!\nجرّب نفس الأسئلة النهارده على منصة د. محمود المهدي:\n${shareUrl}`
+        : null;
     const text =
-      res.mode === "deferred" && res.outcome === "deferred_waiting"
-        ? `⚔️ اتحداك تغلبني في درس "${res.lesson}"! جبت ${res.me.correctCount} صح (${res.me.score} نقطة) ${starsEarned}\nادخل اقبل التحدي من هنا:\n${shareUrl}`
-        : `🏆 جبت ${res.me.correctCount} إجابة صح (${res.accuracyPercent}%) في درس "${res.lesson}" ${starsEarned}\nتقدر تجيب أكتر مني؟ جرّب على منصة د. محمود المهدي:\n${shareUrl}`;
+      dailyLine ??
+      (res.mode === "deferred" && res.outcome === "deferred_waiting"
+        ? `اتحداك تغلبني في درس "${res.lesson}"! جبت ${res.me.correctCount} صح (${res.me.score} نقطة)\nادخل اقبل التحدي من هنا:\n${shareUrl}`
+        : `جبت ${res.me.correctCount} إجابة صح (${res.accuracyPercent}%) في درس "${res.lesson}"\nتقدر تجيب أكتر مني؟ جرّب على منصة د. محمود المهدي:\n${shareUrl}`);
     const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
     window.open(waUrl, "_blank", "noopener,noreferrer");
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text).catch(() => {});
+    }
+  };
+
+  const handleStartMillionaire = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("millionaire");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/millionaire", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء سُلّم المليون",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleStartDefinitions = async () => {
+    if (!selectedLesson || !activeSubject || startingFallback) return;
+    setStartingFallback("definitions");
+    try {
+      const res = await studentApi<{ duelId: number }>("/api/learning/duels/definitions", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+        }),
+      });
+      await loadDuel(res.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء لعبة التعريفات",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleStartDailyChallenge = async () => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    if (!activeSubject || startingFallback) return;
+    setStartingFallback("daily");
+    try {
+      const res = await studentApi<{ duelId: number; alreadyCompleted: boolean }>(
+        "/api/learning/duels/daily/start",
+        {
+          method: "POST",
+          body: JSON.stringify({ subject: activeSubject }),
+        },
+      );
+      if (res.alreadyCompleted) {
+        await loadResult(res.duelId);
+      } else {
+        await loadDuel(res.duelId);
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر فتح تحدّي النهارده",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
+  const handleUseLifeline = async (type: "fifty_fifty" | "hint" | "skip") => {
+    if (!duel || !currentQuestion || usingLifeline) return;
+    if (type === "fifty_fifty" && usedFiftyFifty) return;
+    if (type === "hint" && usedHint) return;
+    if (type === "skip" && usedSkip) return;
+    setUsingLifeline(true);
+    try {
+      const res = await studentApi<{
+        type: string;
+        eliminatedIndices?: number[];
+        hintText?: string;
+        currentIndex?: number;
+        finished?: boolean;
+      }>(`/api/learning/duels/${duel.id}/lifeline`, {
+        method: "POST",
+        body: JSON.stringify({ type, displayIndex: currentQuestion.displayIndex }),
+      });
+      if (type === "fifty_fifty") {
+        setUsedFiftyFifty(true);
+        setEliminatedIndices(res.eliminatedIndices ?? []);
+      } else if (type === "hint") {
+        setUsedHint(true);
+        setActiveHintText(res.hintText ?? null);
+      } else if (type === "skip") {
+        setUsedSkip(true);
+        setEliminatedIndices([]);
+        setActiveHintText(null);
+        setDuel((prev) =>
+          prev
+            ? {
+                ...prev,
+                me: {
+                  ...prev.me,
+                  currentIndex: res.currentIndex ?? prev.me.currentIndex + 1,
+                  finished: Boolean(res.finished),
+                },
+              }
+            : prev,
+        );
+        if (res.finished) {
+          await loadResult(duel.id);
+          void loadOverview(activeSubject || undefined);
+        }
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر استخدام وسيلة المساعدة",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setUsingLifeline(false);
+    }
+  };
+
+  const handleWalkAwayMillionaire = async () => {
+    if (!duel || finishingEarly) return;
+    setFinishingEarly(true);
+    try {
+      await studentApi(`/api/learning/duels/${duel.id}/finish-early`, { method: "POST" });
+      await loadResult(duel.id);
+      void loadOverview(activeSubject || undefined);
+    } catch {
+      setFinishingEarly(false);
+    }
+  };
+
+  const handleRematchOpponent = async (res: DuelResultResponse) => {
+    if (!res.opponent || !activeSubject) return;
+    try {
+      const challengeRes = await studentApi<{ duelId: number; status: string; autoStarted: boolean }>(
+        "/api/learning/duels/challenge",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: activeSubject,
+            unit: res.unit,
+            lesson: res.lesson,
+            opponentId: res.opponent.studentId,
+          }),
+        },
+      );
+      if (challengeRes.autoStarted || challengeRes.status === "active") {
+        await loadDuel(challengeRes.duelId);
+      } else {
+        toast({
+          title: "بعتناله دعوة جولة تانية",
+          description: `في انتظار قبول ${res.opponent.name.split(" ")[0]}`,
+        });
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر إرسال دعوة الجولة التانية",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
     }
   };
 
@@ -856,6 +1066,8 @@ export function DuelsTab({
       setLastFeedback(fb);
       setActiveLeftIdx(null);
       setMatchingMap({});
+      setEliminatedIndices([]);
+      setActiveHintText(null);
 
       if (fb.isCorrect) {
         const nextCombo = comboCount + 1;
@@ -865,6 +1077,9 @@ export function DuelsTab({
           setSprintSecondsLeft((s) => Math.min(99, s + 3));
           setSprintBonusFlash(true);
           window.setTimeout(() => setSprintBonusFlash(false), 1100);
+        }
+        if (fb.freezeEarned) {
+          setFreezeReady(true);
         }
       } else {
         setComboCount(0);
@@ -1079,13 +1294,15 @@ export function DuelsTab({
           {duel.mode === "sprint60" ? (
             <div
               className={`shrink-0 px-3.5 py-1.5 rounded-xl text-center transition-colors relative ${
-                sprintSecondsLeft <= 10
-                  ? "bg-rose-500 text-white animate-pulse"
-                  : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                freezeSecondsLeft > 0
+                  ? "bg-sky-500 text-white"
+                  : sprintSecondsLeft <= 10
+                    ? "bg-rose-500 text-white animate-pulse"
+                    : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300"
               }`}
             >
               <span className="text-base font-black tabular-nums flex items-center gap-1">
-                <Timer className="h-4 w-4" />
+                {freezeSecondsLeft > 0 ? <Snowflake className="h-4 w-4" /> : <Timer className="h-4 w-4" />}
                 {formatClockMMSS(sprintSecondsLeft * 1000)}
               </span>
               {sprintBonusFlash && (
@@ -1134,14 +1351,20 @@ export function DuelsTab({
             </div>
           ) : (
             <div className="flex-1 text-left">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-bold">
                 {duel.mode === "unit_blitz"
-                  ? "🔥 لمّ الوحدة"
+                  ? "لمّ الوحدة"
                   : duel.mode === "sprint60"
-                    ? "⚡ سباق 60 ثانية"
-                    : duel.mode === "solo_trial"
-                      ? "🎯 تحدّي الدرس"
-                      : "⚔️ تحدّي صاحبك"}
+                    ? "سباق 60 ثانية"
+                    : duel.mode === "millionaire"
+                      ? "سُلّم المليون"
+                      : duel.mode === "definitions"
+                        ? "لعبة التعريفات"
+                        : duel.mode === "daily_challenge"
+                          ? "تحدّي النهارده"
+                          : duel.mode === "solo_trial"
+                            ? "تحدّي الـ 3 نجوم"
+                            : "تحدّي صاحبك"}
               </span>
             </div>
           )}
@@ -1184,6 +1407,95 @@ export function DuelsTab({
           </div>
         </div>
 
+        {/* Millionaire Ladder + 3 Lifelines Bar */}
+        {duel.mode === "millionaire" && (
+          <div className="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+                <Award className="h-4 w-4" />
+                الخطوة {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} من {duel.totalQuestions}
+              </span>
+              {duel.me.correctCount >= 1 && (
+                <button
+                  type="button"
+                  disabled={finishingEarly}
+                  onClick={() => void handleWalkAwayMillionaire()}
+                  className="rounded-lg border border-amber-300 dark:border-amber-500/40 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted"
+                >
+                  انسحب بنقاطك ({duel.me.score})
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={usedFiftyFifty || usingLifeline || currentQuestion?.questionType !== "mcq"}
+                onClick={() => void handleUseLifeline("fifty_fifty")}
+                className="rounded-xl text-xs font-bold gap-1.5 h-9"
+              >
+                <Scissors className="h-3.5 w-3.5 text-[#2563EB]" />
+                حذف إجابتين
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={usedHint || usingLifeline}
+                onClick={() => void handleUseLifeline("hint")}
+                className="rounded-xl text-xs font-bold gap-1.5 h-9"
+              >
+                <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                تلميح
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={usedSkip || usingLifeline}
+                onClick={() => void handleUseLifeline("skip")}
+                className="rounded-xl text-xs font-bold gap-1.5 h-9"
+              >
+                <SkipForward className="h-3.5 w-3.5 text-emerald-600" />
+                تبديل السؤال
+              </Button>
+            </div>
+            {activeHintText && (
+              <div
+                dir={isEnglishText(activeHintText) ? "ltr" : "rtl"}
+                className={`rounded-xl bg-card border border-[#2563EB]/25 p-2.5 text-xs font-semibold text-foreground flex items-start gap-2 ${
+                  isEnglishText(activeHintText) ? "text-left" : "text-right"
+                }`}
+              >
+                <Lightbulb className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{activeHintText}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sprint 60s Freeze Power-Up Button (Unlocked every 5 correct in a row) */}
+        {duel.mode === "sprint60" && (freezeReady || freezeSecondsLeft > 0) && (
+          <div className="flex justify-center">
+            {freezeSecondsLeft > 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 text-white px-4 py-1.5 text-xs font-extrabold">
+                <Snowflake className="h-3.5 w-3.5" />
+                الوقت متجمّد ({freezeSecondsLeft} ث)
+              </span>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setFreezeReady(false);
+                  setFreezeSecondsLeft(8);
+                }}
+                className="rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs gap-1.5 h-9"
+              >
+                <Snowflake className="h-4 w-4" />
+                جمّد الوقت 8 ثواني (مكافأة 5 صح ورا بعض)
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* Brief Auto-Dismissing Feedback Pill */}
         {lastFeedback && (
           <div
@@ -1200,12 +1512,14 @@ export function DuelsTab({
                 <XCircle className="h-4 w-4 shrink-0" />
               )}
               {lastFeedback.isCorrect
-                ? duel.mode === "sprint60" && lastFeedback.timeMs <= 8000
-                  ? `برافو! إجابة سريعة (+${lastFeedback.pointsAwarded} نقطة · +3 ثواني)`
-                  : `برافو! إجابة صحيحة (+${lastFeedback.pointsAwarded} نقطة)`
+                ? lastFeedback.heartRecovered
+                  ? `عاش! 5 إجابات صح ورا بعض — رجعلك قلب تاني (+${lastFeedback.pointsAwarded} نقطة)`
+                  : duel.mode === "sprint60" && lastFeedback.timeMs <= 8000
+                    ? `عاش! إجابة سريعة (+${lastFeedback.pointsAwarded} نقطة · +3 ثواني)`
+                    : `عاش! إجابة صح (+${lastFeedback.pointsAwarded} نقطة)`
                 : duel.mode === "survival"
-                  ? `غلطت! متبقي لك ${lastFeedback.heartsLeft ?? heartsLeft} قلوب ❤️`
-                  : "إجابة غير صحيحة — هتظهر لك بالشرح في النهاية"}
+                  ? `مش صح — متبقي لك ${lastFeedback.heartsLeft ?? heartsLeft} قلوب`
+                  : "مش صح — هتظهر لك بالشرح في النهاية"}
             </span>
           </div>
         )}
@@ -1262,22 +1576,29 @@ export function DuelsTab({
               {/* MCQ Options — Properly Aligned (LTR A/B/C/D for English, RTL أ/ب/ج/د for Arabic) */}
               {currentQuestion.questionType === "mcq" && (
                 <div className="space-y-3" dir={qDir}>
-                  {(currentQuestion.options ?? []).map((opt, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={submittingAnswer}
-                      onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
-                      className={`w-full min-h-[56px] ${qAlign} rounded-2xl border border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 disabled:opacity-50`}
-                    >
-                      <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-extrabold">
-                        {optionLetters[idx] ?? idx + 1}
-                      </span>
-                      <span className="flex-1 leading-relaxed break-words">
-                        <BidiStatement text={opt} />
-                      </span>
-                    </button>
-                  ))}
+                  {(currentQuestion.options ?? []).map((opt, idx) => {
+                    const isEliminated = eliminatedIndices.includes(idx);
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={submittingAnswer || isEliminated}
+                        onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                        className={`w-full min-h-[56px] ${qAlign} rounded-2xl border transition-all px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 ${
+                          isEliminated
+                            ? "border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-45 cursor-not-allowed"
+                            : "border-border bg-card hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-[#2563EB]/10 active:scale-[0.99] disabled:opacity-50"
+                        }`}
+                      >
+                        <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground grid place-items-center text-xs font-extrabold">
+                          {optionLetters[idx] ?? idx + 1}
+                        </span>
+                        <span className="flex-1 leading-relaxed break-words">
+                          <BidiStatement text={opt} />
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1473,26 +1794,38 @@ export function DuelsTab({
               <div>
                 <h2 className="text-lg font-extrabold">
                   {result.mode === "unit_blitz"
-                    ? "اكتملت جولة لمّ الوحدة!"
-                    : result.mode === "survival"
-                      ? isWin
-                        ? "أداء بطل في تحدّي الـ 3 قلوب!"
-                        : "انتهت القلوب — جرّب تكسر رقمك!"
-                      : result.mode === "sprint60"
-                        ? isWin
-                          ? "سرعة رهيبة في سباق الـ 60 ثانية!"
-                          : "انتهى الوقت — جرّب أسرع المرة الجاية!"
+                    ? "خلصت جولة لمّ الوحدة!"
+                    : result.mode === "millionaire"
+                      ? result.me.correctCount >= result.totalQuestions
+                        ? "مبروك! وصلت لقمة سُلّم المليون"
                         : isWin
-                          ? result.mode === "solo_trial"
-                            ? "ممتاز! عدّيت تحدّي الدرس!"
-                            : "مبروك، فزت بالمبارزة!"
-                          : isLoss
-                            ? "محاولة حلوة، جرّب تاني!"
-                            : isDeferredWaiting
-                              ? "التحدي جاهز — ابعته لصاحبك!"
-                              : isWaiting
-                                ? "بانتظار إنهاء خصمك..."
-                                : "تعادل"}
+                          ? "شغل عالي جدًا في سُلّم المليون"
+                          : "محاولة حلوة — جرّب تطلع أعلى!"
+                      : result.mode === "daily_challenge"
+                        ? "خلصت تحدّي النهارده!"
+                        : result.mode === "definitions"
+                          ? isWin
+                            ? "مظبّط التعريفات صح!"
+                            : "قرّبت تقفّل التعريفات — جرّب تاني"
+                          : result.mode === "survival"
+                            ? isWin
+                              ? "أداء جامد في تحدّي الـ 3 قلوب"
+                              : "انتهت القلوب — جرّب تكسر رقمك!"
+                            : result.mode === "sprint60"
+                              ? isWin
+                                ? "سرعة ممتازة في سباق الـ 60 ثانية"
+                                : "انتهى الوقت — جرّب أسرع المرة الجاية!"
+                              : isWin
+                                ? result.mode === "solo_trial"
+                                  ? "ممتاز! عدّيت تحدّي الدرس"
+                                  : "مبروك، كسبت الجولة!"
+                                : isLoss
+                                  ? "محاولة حلوة، جرّب تاني!"
+                                  : isDeferredWaiting
+                                    ? "التحدي جاهز — ابعته لصاحبك!"
+                                    : isWaiting
+                                      ? "في انتظار خصمك يخلّص..."
+                                      : "تعادل"}
                 </h2>
                 <p className="text-xs text-white/85 mt-0.5">
                   {result.unitBlitzEvaluation
@@ -1535,6 +1868,24 @@ export function DuelsTab({
               </p>
             </div>
           </div>
+
+          {/* Daily Challenge 5-Square Visual Summary */}
+          {result.mode === "daily_challenge" && result.review.length > 0 && (
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {result.review.map((item) => (
+                <span
+                  key={item.displayIndex}
+                  className={`h-8 w-8 rounded-lg grid place-items-center text-xs font-extrabold ${
+                    item.isCorrect
+                      ? "bg-emerald-400 text-emerald-950"
+                      : "bg-rose-400/90 text-white"
+                  }`}
+                >
+                  {item.isCorrect ? <Check className="h-4 w-4 stroke-[3]" /> : <X className="h-4 w-4 stroke-[3]" />}
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Earned Stars Showcase */}
           {(() => {
@@ -1668,7 +2019,7 @@ export function DuelsTab({
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold">مراجعة الأخطاء (اعرف الصح وليه)</h3>
             <span className="text-xs font-semibold text-muted-foreground">
-              {mistakesOnly.length > 0 ? `${mistakesOnly.length} أخطاء` : "إجاباتك كلها صحيحة 🎉"}
+              {mistakesOnly.length > 0 ? `${mistakesOnly.length} أخطاء` : "إجاباتك كلها صح"}
             </span>
           </div>
 
@@ -1736,8 +2087,9 @@ export function DuelsTab({
                           isExpEn ? "text-left" : "text-right"
                         }`}
                       >
-                        <p className="text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300">
-                          {isExpEn ? "💡 Explanation" : "💡 الشرح والتوضيح"}
+                        <p className="text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300 flex items-center gap-1.5">
+                          <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                          {isExpEn ? "Explanation" : "الشرح والتوضيح"}
                         </p>
                         <p className="text-xs text-foreground/90 leading-relaxed">
                           <BidiStatement text={item.explanation} />
@@ -1751,8 +2103,18 @@ export function DuelsTab({
           )}
         </div>
 
-        {/* Primary Actions: WhatsApp Challenge Share + Play Again */}
+        {/* Primary Actions: Rematch (if 1v1) + WhatsApp Challenge Share + Play Again */}
         <div className="space-y-2.5 pt-2">
+          {result.opponent && (
+            <Button
+              variant="outline"
+              className="w-full h-11 rounded-2xl border-[#2563EB]/40 text-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#2563EB]/15 font-bold text-sm gap-2"
+              onClick={() => void handleRematchOpponent(result)}
+            >
+              <Swords className="h-4 w-4" />
+              العب جولة تانية مع {result.opponent.name.split(" ")[0]}
+            </Button>
+          )}
           <Button
             className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base gap-2"
             onClick={() => handleShareWhatsApp(result)}
@@ -1849,7 +2211,7 @@ export function DuelsTab({
           </div>
         </div>
 
-        {/* 4 Instant, Fun, Zero-Wait Game Mode Cards */}
+        {/* 6 Instant, Fun, Zero-Wait Game Mode Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Mode 1: 3 Hearts Survival */}
           <button
@@ -1867,13 +2229,13 @@ export function DuelsTab({
                 )}
               </div>
               <span className="text-[11px] font-extrabold text-rose-600 dark:text-rose-300 bg-rose-100 dark:bg-rose-500/20 px-2.5 py-0.5 rounded-full">
-                الأكثر حماسًا
+                قلب هدية كل 5 صح
               </span>
             </div>
             <div>
               <h2 className="text-base font-extrabold text-foreground">تحدّي الـ 3 قلوب</h2>
               <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                لا تغلط 3 مرات! كم سؤال صح تقدر تجاوبه ورا بعض وتكسر الرقم القياسي؟
+                لا تغلط 3 مرات! وكل 5 إجابات صح ورا بعض يرجّعلك قلب تاني.
               </p>
             </div>
           </button>
@@ -1894,18 +2256,72 @@ export function DuelsTab({
                 )}
               </div>
               <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 px-2.5 py-0.5 rounded-full">
-                +3 ثواني بونص
+                +3 ثواني وتجميد وقت
               </span>
             </div>
             <div>
               <h2 className="text-base font-extrabold text-foreground">سباق الـ 60 ثانية</h2>
               <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                حل أكبر عدد أسئلة في دقيقة واحدة! كل إجابة سريعة تزوّدك 3 ثواني!
+                حل أكبر عدد أسئلة في دقيقة! السريع يكسب +3 ثواني وتجميد للوقت.
               </p>
             </div>
           </button>
 
-          {/* Mode 3: Challenge Your Friend (WhatsApp 1v1) */}
+          {/* Mode 3: Millionaire Ladder */}
+          <button
+            type="button"
+            disabled={startingFallback !== null}
+            onClick={() => void handleStartMillionaire()}
+            className="text-right rounded-2xl border-2 border-indigo-200 dark:border-indigo-500/30 bg-gradient-to-bl from-indigo-50 to-white dark:from-indigo-500/15 dark:to-card p-4 space-y-2 hover:border-indigo-500 hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-60"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-10 w-10 rounded-xl bg-indigo-600 text-white grid place-items-center">
+                {startingFallback === "millionaire" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Award className="h-5 w-5" />
+                )}
+              </div>
+              <span className="text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-500/20 px-2.5 py-0.5 rounded-full">
+                3 وسائل مساعدة
+              </span>
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-foreground">سُلّم المليون</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                10 أسئلة ورا بعض ومعاك حذف إجابتين، تلميح، وتبديل السؤال!
+              </p>
+            </div>
+          </button>
+
+          {/* Mode 4: Official Definitions Game */}
+          <button
+            type="button"
+            disabled={startingFallback !== null}
+            onClick={() => void handleStartDefinitions()}
+            className="text-right rounded-2xl border-2 border-teal-200 dark:border-teal-500/30 bg-gradient-to-bl from-teal-50 to-white dark:from-teal-500/15 dark:to-card p-4 space-y-2 hover:border-teal-500 hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-60"
+          >
+            <div className="flex items-center justify-between">
+              <div className="h-10 w-10 rounded-xl bg-teal-600 text-white grid place-items-center">
+                {startingFallback === "definitions" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <BookOpen className="h-5 w-5" />
+                )}
+              </div>
+              <span className="text-[11px] font-extrabold text-teal-700 dark:text-teal-300 bg-teal-100 dark:bg-teal-500/20 px-2.5 py-0.5 rounded-full">
+                من الكتاب الرسمي
+              </span>
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-foreground">لعبة التعريفات</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                اقرأ التعريف الرسمي وخَمّن المصطلح الصح في ثواني!
+              </p>
+            </div>
+          </button>
+
+          {/* Mode 5: Challenge Your Friend (WhatsApp 1v1) */}
           <button
             type="button"
             disabled={startingFallback !== null}
@@ -1932,7 +2348,7 @@ export function DuelsTab({
             </div>
           </button>
 
-          {/* Mode 4: Classic 3-Star Lesson Challenge */}
+          {/* Mode 6: Classic 3-Star Lesson Challenge */}
           <button
             type="button"
             disabled={startingFallback !== null}
@@ -2142,6 +2558,51 @@ export function DuelsTab({
           </div>
         ) : (
           <>
+            {/* Friendly Weekly Highlights (Fastest, Mistake Closer, Star Collector) */}
+            {leaderboard.weeklyAwards &&
+              (leaderboard.weeklyAwards.fastest ||
+                leaderboard.weeklyAwards.mistakeCloser ||
+                leaderboard.weeklyAwards.starCollector) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {leaderboard.weeklyAwards.fastest && (
+                    <div className="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 p-3 space-y-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                        <Zap className="h-3.5 w-3.5" />
+                        أسرع واحد الأسبوع ده
+                      </span>
+                      <p className="text-sm font-bold truncate">{leaderboard.weeklyAwards.fastest.name}</p>
+                      <p className="text-[11px] text-muted-foreground font-semibold">
+                        {leaderboard.weeklyAwards.fastest.valueLabel}
+                      </p>
+                    </div>
+                  )}
+                  {leaderboard.weeklyAwards.mistakeCloser && (
+                    <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 space-y-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        مظبّط غلطاته
+                      </span>
+                      <p className="text-sm font-bold truncate">{leaderboard.weeklyAwards.mistakeCloser.name}</p>
+                      <p className="text-[11px] text-muted-foreground font-semibold">
+                        {leaderboard.weeklyAwards.mistakeCloser.valueLabel}
+                      </p>
+                    </div>
+                  )}
+                  {leaderboard.weeklyAwards.starCollector && (
+                    <div className="rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 p-3 space-y-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300">
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                        مقفّل النجوم
+                      </span>
+                      <p className="text-sm font-bold truncate">{leaderboard.weeklyAwards.starCollector.name}</p>
+                      <p className="text-[11px] text-muted-foreground font-semibold">
+                        {leaderboard.weeklyAwards.starCollector.valueLabel}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
             {/* Top 3 Podium */}
             <div className="grid grid-cols-3 items-end gap-2.5 pt-3">
               {podium2 ? (
@@ -2450,6 +2911,47 @@ export function DuelsTab({
         </div>
       )}
 
+      {/* Daily Challenge Hero Card (Same 5 Questions for Everyone Today!) */}
+      {overview?.dailyChallenge && (
+        <div className="rounded-2xl border-2 border-[#2563EB]/30 bg-gradient-to-bl from-[#EFF6FF] to-white dark:from-[#2563EB]/15 dark:to-card p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+              <Calendar className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold text-foreground">تحدّي النهارده</h3>
+                <span className="rounded-full bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  محاولة واحدة يوميًا
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                {overview.dailyChallenge.completed
+                  ? `جبت ${overview.dailyChallenge.correctCount} من ${overview.dailyChallenge.totalQuestions} النهارده`
+                  : "نفس الـ 5 أسئلة لكل زمايلك — شوف هتطلع بكام!"}
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            disabled={startingFallback === "daily"}
+            onClick={() => void handleStartDailyChallenge()}
+            className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs px-3.5 h-9 gap-1.5"
+          >
+            {startingFallback === "daily" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : overview.dailyChallenge.completed ? (
+              "شوف نتيجتك"
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5 fill-white" />
+                ابدأ
+              </>
+            )}
+          </Button>
+        </div>
+      )}
+
       {/* Subject Switcher if multiple subjects exist */}
       {overview && overview.subjects.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -2606,7 +3108,7 @@ export function DuelsTab({
                         ) : (
                           <Zap className="h-3.5 w-3.5" />
                         )}
-                        🔥 لمّ الوحدة (مراجعة سريعة)
+                        لمّ الوحدة (مراجعة سريعة)
                       </Button>
                     </div>
                   </div>

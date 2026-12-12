@@ -8,6 +8,7 @@ import {
   duelProfilesTable,
   duelQueueTable,
   duelsTable,
+  lessonKholasaMaterialsTable,
   questionBankTable,
   siteSettingsTable,
   studentMistakesTable,
@@ -619,6 +620,15 @@ async function finalizeDuelIfReady(duelId: number) {
   } else if ((duel.mode === "survival" || duel.mode === "sprint60") && participants.length === 1) {
     const p0 = participants[0];
     winnerId = p0.correctCount >= 5 ? p0.studentId : null;
+  } else if (duel.mode === "millionaire" && participants.length === 1) {
+    const p0 = participants[0];
+    winnerId = p0.correctCount >= 7 ? p0.studentId : null;
+  } else if (duel.mode === "daily_challenge" && participants.length === 1) {
+    const p0 = participants[0];
+    winnerId = p0.correctCount >= 3 ? p0.studentId : null;
+  } else if (duel.mode === "definitions" && participants.length === 1) {
+    const p0 = participants[0];
+    winnerId = p0.correctCount >= Math.ceil(duel.totalQuestions * 0.6) ? p0.studentId : null;
   } else if (participants.length >= 2) {
     const [p1, p2] = participants;
     if (p1.correctCount > p2.correctCount) {
@@ -687,8 +697,8 @@ async function finalizeDuelIfReady(duelId: number) {
       })
       .where(eq(duelProfilesTable.id, profile.id));
 
-    // Update current lesson progress (ONLY for actual lesson modes, never for unit_blitz!)
-    if (duel.mode !== "unit_blitz") {
+    // Update current lesson progress (ONLY for actual lesson modes, never for unit_blitz or daily_challenge!)
+    if (duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge") {
       const [existingProg] = await db
         .select()
         .from(duelLessonProgressTable)
@@ -740,8 +750,8 @@ async function finalizeDuelIfReady(duelId: number) {
       }
     }
 
-    // Winner unlocks the next lesson in sequence (only for lesson duels, not unit_blitz)
-    if (won && duel.mode !== "unit_blitz") {
+    // Winner unlocks the next lesson in sequence (only for lesson duels, not unit_blitz or daily_challenge)
+    if (won && duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge") {
       const [studentRow] = await db
         .select()
         .from(studentsTable)
@@ -1207,12 +1217,42 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       );
     const unresolvedMistakesCount = unresolvedMistakeRow?.count ?? 0;
 
+    // Daily Challenge status for today (1 attempt per student per Cairo day)
+    const todayKeyStr = getCairoDayKey();
+    const [todayDaily] = await db
+      .select({
+        id: duelsTable.id,
+        status: duelsTable.status,
+        totalQuestions: duelsTable.totalQuestions,
+        correctCount: duelParticipantsTable.correctCount,
+      })
+      .from(duelsTable)
+      .innerJoin(duelParticipantsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(
+        and(
+          eq(duelsTable.mode, "daily_challenge"),
+          eq(duelsTable.challengerId, student.id),
+          eq(duelsTable.subject, catalog.activeSubject),
+          eq(duelsTable.track, catalog.track),
+          eq(duelsTable.lesson, todayKeyStr),
+        ),
+      )
+      .orderBy(desc(duelsTable.createdAt))
+      .limit(1);
+
     res.json({
       track: catalog.track,
       subjects: catalog.subjects,
       activeSubject: catalog.activeSubject,
-      todayKey: getCairoDayKey(),
+      todayKey: todayKeyStr,
       unresolvedMistakesCount,
+      dailyChallenge: {
+        todayKey: todayKeyStr,
+        completed: todayDaily?.status === "completed",
+        duelId: todayDaily?.id ?? null,
+        correctCount: todayDaily?.correctCount ?? 0,
+        totalQuestions: todayDaily?.totalQuestions ?? 5,
+      },
       profile: {
         totalPoints: profile.totalPoints,
         weeklyPoints: profile.weeklyPoints,
@@ -2009,7 +2049,7 @@ router.post("/learning/duels/:id/finish-early", requireStudent, requireDuelsAcce
       res.status(404).json({ error: "الجولة غير موجودة." });
       return;
     }
-    if (!["sprint60", "survival", "solo_trial", "unit_blitz"].includes(duel.mode)) {
+    if (!["sprint60", "survival", "solo_trial", "unit_blitz", "millionaire", "definitions", "daily_challenge"].includes(duel.mode)) {
       res.status(400).json({ error: "لا يمكن إنهاء هذا النوع من الجولات مبكرًا." });
       return;
     }
@@ -2030,6 +2070,422 @@ router.post("/learning/duels/:id/finish-early", requireStudent, requireDuelsAcce
     res.json({
       finished: true,
       duelCompleted: finalized?.status === "completed",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-5. Millionaire Ladder ("سُلّم المليون" — 10 MCQ + 3 Lifelines) ────────
+router.post("/learning/duels/millionaire", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    if (!unit || !lesson) {
+      res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
+      return;
+    }
+
+    // Prefer MCQ questions (4 options) so 50:50 lifeline always works cleanly
+    const lessonQs = await selectDuelQuestions(student, subject, unit, lesson, 20);
+    let mcqPool = lessonQs.filter((q) => q.questionType === "mcq" && (q.options?.length ?? 0) >= 3);
+    if (mcqPool.length < 10) {
+      const unitQs = await selectUnitBlitzQuestions(student, subject, unit, 25);
+      const seen = new Set(mcqPool.map((q) => q.questionBankId ?? q.prompt));
+      for (const uq of unitQs) {
+        if (uq.questionType === "mcq" && (uq.options?.length ?? 0) >= 3) {
+          const key = uq.questionBankId ?? uq.prompt;
+          if (!seen.has(key)) {
+            seen.add(key);
+            mcqPool.push(uq);
+          }
+        }
+      }
+    }
+    const questions = mcqPool.slice(0, 10).map((q, idx) => ({ ...q, questionIndex: idx }));
+    if (questions.length < 5) {
+      res.status(400).json({ error: "عدد أسئلة الاختيار من متعدد مش كفاية للدرس ده حاليًا." });
+      return;
+    }
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "millionaire",
+        subject,
+        track,
+        unit,
+        lesson,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 20 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "millionaire",
+      totalQuestions: questions.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-6. Millionaire Lifelines (50:50, Hint, Skip) ──────────────────────────
+router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const duelId = Number(req.params.id);
+    const type = String(req.body?.type || "");
+    const displayIndex = Number(req.body?.displayIndex);
+
+    if (!Number.isInteger(duelId) || duelId <= 0 || !["fifty_fifty", "hint", "skip"].includes(type)) {
+      res.status(400).json({ error: "طلب وسيلة المساعدة غير صالح." });
+      return;
+    }
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.status !== "active" || duel.challengerId !== student.id) {
+      res.status(404).json({ error: "الجولة غير نشطة." });
+      return;
+    }
+
+    const [participant] = await db
+      .select()
+      .from(duelParticipantsTable)
+      .where(
+        and(
+          eq(duelParticipantsTable.duelId, duel.id),
+          eq(duelParticipantsTable.studentId, student.id),
+        ),
+      )
+      .limit(1);
+
+    if (!participant || participant.finishedAt || displayIndex !== participant.currentIndex) {
+      res.status(409).json({ error: "لا يمكن استخدام وسيلة المساعدة على هذا السؤال." });
+      return;
+    }
+
+    const canonicalIdx = participant.orderMap.questionOrder[displayIndex];
+    const q = duel.questionSnapshot[canonicalIdx];
+    if (!q) {
+      res.status(400).json({ error: "السؤال غير موجود." });
+      return;
+    }
+
+    if (type === "fifty_fifty") {
+      const optOrder =
+        participant.orderMap.optionOrders[displayIndex] ??
+        Array.from({ length: q.options?.length ?? 0 }, (_, i) => i);
+      const wrongDisplayIndices = optOrder
+        .map((canonIdx, dispIdx) => ({ canonIdx, dispIdx }))
+        .filter((item) => item.canonIdx !== (q.correctIndex ?? 0))
+        .map((item) => item.dispIdx);
+      const shuffledWrong = shuffleIndices(wrongDisplayIndices.length).map((i) => wrongDisplayIndices[i]);
+      res.json({ type: "fifty_fifty", eliminatedIndices: shuffledWrong.slice(0, 2) });
+      return;
+    }
+
+    if (type === "hint") {
+      const correctText = q.options?.[q.correctIndex ?? 0] ?? "";
+      let hintText = "";
+      if (q.explanation && q.explanation.trim().length > 6) {
+        // Provide first sentence of explanation with the exact answer masked if it appears
+        const firstSentence = q.explanation.split(/[.!؟\n]/)[0]?.trim() || q.explanation.trim();
+        hintText = correctText.length >= 4
+          ? firstSentence.replace(new RegExp(correctText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "•••")
+          : firstSentence;
+      } else if (q.translation && q.translation.trim().length > 4) {
+        hintText = q.translation.trim();
+      } else {
+        hintText =
+          duel.track === "en"
+            ? `Focus on the key concept from "${q.lesson || duel.lesson}".`
+            : `ركّز في الفكرة الأساسية في درس "${q.lesson || duel.lesson}".`;
+      }
+      res.json({ type: "hint", hintText });
+      return;
+    }
+
+    // type === "skip": advance to next question cleanly without penalty
+    const now = new Date();
+    const nextIndex = displayIndex + 1;
+    const finished = nextIndex >= duel.totalQuestions;
+    await db
+      .update(duelParticipantsTable)
+      .set({
+        currentIndex: nextIndex,
+        questionStartedAt: finished ? participant.questionStartedAt : now,
+        finishedAt: finished ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(duelParticipantsTable.id, participant.id));
+
+    let duelCompleted = false;
+    if (finished) {
+      const finalized = await finalizeDuelIfReady(duel.id);
+      duelCompleted = finalized?.status === "completed";
+    }
+    res.json({ type: "skip", currentIndex: nextIndex, finished, duelCompleted });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-7. Daily Challenge ("تحدّي النهارده" — Same 5 Qs for everyone today!) ─
+router.post("/learning/duels/daily/start", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const todayKeyStr = getCairoDayKey();
+
+    // Check if student already started/completed today's challenge
+    const [existing] = await db
+      .select()
+      .from(duelsTable)
+      .where(
+        and(
+          eq(duelsTable.mode, "daily_challenge"),
+          eq(duelsTable.challengerId, student.id),
+          eq(duelsTable.subject, subject),
+          eq(duelsTable.track, track),
+          eq(duelsTable.lesson, todayKeyStr),
+        ),
+      )
+      .orderBy(desc(duelsTable.createdAt))
+      .limit(1);
+
+    if (existing) {
+      res.json({
+        duelId: existing.id,
+        mode: "daily_challenge",
+        alreadyCompleted: existing.status === "completed",
+      });
+      return;
+    }
+
+    // Deterministic selection across the student's entire track so everyone gets the EXACT same 5 questions today!
+    const allRows = await db.select().from(questionBankTable);
+    const eligible = allRows.filter((row) => {
+      if (!isRowForStudentTrack(row, student)) return false;
+      if (normalizeSubjectForTrack(row.subject, track) !== subject) return false;
+      const t = resolveQuestionType(row.question);
+      return t === "mcq" || t === "true_false";
+    });
+
+    if (eligible.length < 5) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية لتحدّي النهارده حاليًا." });
+      return;
+    }
+
+    const hashScore = (id: number) => {
+      const s = `${todayKeyStr}|${track}|${subject}|${id}`;
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    };
+
+    const picked = [...eligible]
+      .sort((a, b) => hashScore(a.id) - hashScore(b.id))
+      .slice(0, 5);
+
+    const questions: DuelQuestionSnapshotItem[] = picked.map((row, idx) => {
+      const q = row.question;
+      const qType = resolveQuestionType(q)!;
+      return {
+        questionBankId: row.id,
+        questionIndex: idx,
+        questionType: qType,
+        prompt: q.prompt,
+        imageUrl: q.imageUrl ?? null,
+        translation: q.translation ?? null,
+        explanation: q.explanation ?? null,
+        unit: row.unit ?? q.unit ?? "تحدّي النهارده",
+        lesson: row.lesson ?? q.lesson ?? todayKeyStr,
+        options: q.options,
+        correctIndex: resolveCorrectOptionIndex(q),
+      };
+    });
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "daily_challenge",
+        subject,
+        track,
+        unit: "تحدّي النهارده",
+        lesson: todayKeyStr,
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 12 * 60 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "daily_challenge",
+      alreadyCompleted: false,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-8. Official Definitions Game ("لعبة التعريفات") ───────────────────────
+router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const unit = String(req.body?.unit || "").trim();
+    const lesson = String(req.body?.lesson || "").trim();
+
+    const materials = await db
+      .select()
+      .from(lessonKholasaMaterialsTable)
+      .where(eq(lessonKholasaMaterialsTable.isPublished, true));
+
+    type DefItem = { term: string; meaning: string; unit: string; lesson: string };
+    const allTrackDefs: DefItem[] = [];
+    const lessonDefs: DefItem[] = [];
+    const unitDefs: DefItem[] = [];
+
+    for (const mat of materials) {
+      const matStageStr = [mat.stage, ...(Array.isArray(mat.stages) ? mat.stages : [])].join(" ");
+      const isMatLang = /lang|لغات/i.test(matStageStr) || /Unit\s*\d/i.test(mat.unit || "");
+      if ((track === "en" && !isMatLang) || (track === "ar" && isMatLang)) continue;
+
+      const defs = mat.summaryData?.definitions;
+      if (!Array.isArray(defs)) continue;
+      for (const d of defs) {
+        const rawDef = d as { term?: string; definition?: string; meaning?: string };
+        const term = String(rawDef?.term || "").trim();
+        const meaning = String(rawDef?.meaning || rawDef?.definition || "").trim();
+        if (term.length < 2 || meaning.length < 8) continue;
+        const item: DefItem = { term, meaning, unit: mat.unit, lesson: mat.lesson };
+        allTrackDefs.push(item);
+        if (unit && mat.unit === unit) {
+          unitDefs.push(item);
+          if (lesson && mat.lesson === lesson) {
+            lessonDefs.push(item);
+          }
+        }
+      }
+    }
+
+    // Deduplicate by term
+    const dedup = (arr: DefItem[]) => {
+      const seen = new Set<string>();
+      return arr.filter((it) => {
+        const k = it.term.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    };
+
+    const uniqueAll = dedup(allTrackDefs);
+    if (uniqueAll.length < 4) {
+      res.status(400).json({ error: "لا توجد تعريفات كافية في المنهج حاليًا." });
+      return;
+    }
+
+    const primaryPool = dedup([...lessonDefs, ...unitDefs]);
+    const sourcePool = primaryPool.length >= 4 ? primaryPool : uniqueAll;
+    const shuffledTargets = shuffleIndices(sourcePool.length)
+      .map((i) => sourcePool[i])
+      .slice(0, 10);
+
+    const questions: DuelQuestionSnapshotItem[] = shuffledTargets.map((target, idx) => {
+      const distractorPool = uniqueAll.filter((d) => d.term.toLowerCase() !== target.term.toLowerCase());
+      const distractors = shuffleIndices(distractorPool.length)
+        .slice(0, 3)
+        .map((i) => distractorPool[i].term);
+      const options = [target.term, ...distractors];
+      return {
+        questionBankId: 0,
+        questionIndex: idx,
+        questionType: "mcq",
+        prompt:
+          track === "en"
+            ? `Which term matches this definition?\n"${target.meaning}"`
+            : `إيه المصطلح اللي يناسب التعريف ده؟\n«${target.meaning}»`,
+        imageUrl: null,
+        translation: null,
+        explanation:
+          track === "en"
+            ? `${target.term}: ${target.meaning}`
+            : `${target.term}: ${target.meaning}`,
+        unit: target.unit,
+        lesson: target.lesson,
+        options,
+        correctIndex: 0,
+      };
+    });
+
+    const now = new Date();
+    const [duel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "definitions",
+        subject,
+        track,
+        unit: unit || shuffledTargets[0].unit,
+        lesson: lesson || "لعبة التعريفات",
+        challengerId: student.id,
+        opponentId: null,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values({
+      duelId: duel.id,
+      studentId: student.id,
+      orderMap: buildOrderMap(questions),
+      questionStartedAt: now,
+    });
+
+    res.status(201).json({
+      duelId: duel.id,
+      mode: "definitions",
+      totalQuestions: questions.length,
     });
   } catch (err) {
     next(err);
@@ -2314,6 +2770,100 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
     const pointsToNextRank =
       personAhead && myRank ? Math.max(1, personAhead.points - myRank.points + 1) : 0;
 
+    // Friendly Weekly Highlights (Fastest, Mistake Closer, Star Collector)
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const trackStudentIds = ranked.map((r) => r.studentId);
+    const nameMap = new Map(ranked.map((r) => [r.studentId, { name: r.name, avatarUrl: r.avatarUrl }]));
+
+    let fastestAward: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null = null;
+    let mistakeAward: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null = null;
+    let starAward: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null = null;
+
+    if (trackStudentIds.length > 0) {
+      const speedRows = await db
+        .select({
+          studentId: duelAnswersTable.studentId,
+          avgMs: sql<number>`avg(${duelAnswersTable.timeMs})::int`,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(duelAnswersTable)
+        .where(
+          and(
+            inArray(duelAnswersTable.studentId, trackStudentIds),
+            eq(duelAnswersTable.isCorrect, true),
+            gte(duelAnswersTable.answeredAt, sevenDaysAgo),
+          ),
+        )
+        .groupBy(duelAnswersTable.studentId);
+
+      const bestSpeed = speedRows
+        .filter((s) => s.cnt >= 5)
+        .sort((a, b) => a.avgMs - b.avgMs)[0];
+      if (bestSpeed && nameMap.has(bestSpeed.studentId)) {
+        const info = nameMap.get(bestSpeed.studentId)!;
+        fastestAward = {
+          studentId: bestSpeed.studentId,
+          name: info.name,
+          avatarUrl: info.avatarUrl,
+          valueLabel: `${(bestSpeed.avgMs / 1000).toFixed(1)} ث/سؤال`,
+        };
+      }
+
+      const closedRows = await db
+        .select({
+          studentId: studentMistakesTable.studentId,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(studentMistakesTable)
+        .where(
+          and(
+            inArray(studentMistakesTable.studentId, trackStudentIds),
+            eq(studentMistakesTable.mastered, true),
+            gte(studentMistakesTable.masteredAt, sevenDaysAgo),
+          ),
+        )
+        .groupBy(studentMistakesTable.studentId)
+        .orderBy(desc(sql`count(*)`))
+        .limit(1);
+
+      if (closedRows[0] && closedRows[0].cnt > 0 && nameMap.has(closedRows[0].studentId)) {
+        const info = nameMap.get(closedRows[0].studentId)!;
+        mistakeAward = {
+          studentId: closedRows[0].studentId,
+          name: info.name,
+          avatarUrl: info.avatarUrl,
+          valueLabel: `قفّل ${closedRows[0].cnt} غلطات`,
+        };
+      }
+
+      const starRows = await db
+        .select({
+          studentId: duelLessonProgressTable.studentId,
+          lessonsCleared: sql<number>`count(*) filter (where ${duelLessonProgressTable.winsCount} > 0)::int`,
+        })
+        .from(duelLessonProgressTable)
+        .where(
+          and(
+            inArray(duelLessonProgressTable.studentId, trackStudentIds),
+            eq(duelLessonProgressTable.subject, subject),
+            eq(duelLessonProgressTable.track, track),
+          ),
+        )
+        .groupBy(duelLessonProgressTable.studentId)
+        .orderBy(desc(sql`count(*) filter (where ${duelLessonProgressTable.winsCount} > 0)`))
+        .limit(1);
+
+      if (starRows[0] && starRows[0].lessonsCleared > 0 && nameMap.has(starRows[0].studentId)) {
+        const info = nameMap.get(starRows[0].studentId)!;
+        starAward = {
+          studentId: starRows[0].studentId,
+          name: info.name,
+          avatarUrl: info.avatarUrl,
+          valueLabel: `${starRows[0].lessonsCleared} دروس`,
+        };
+      }
+    }
+
     res.json({
       subject,
       track,
@@ -2324,6 +2874,11 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
       myRank,
       nextRankNumber: personAhead?.rank ?? null,
       pointsToNextRank,
+      weeklyAwards: {
+        fastest: fastestAward,
+        mistakeCloser: mistakeAward,
+        starCollector: starAward,
+      },
     });
   } catch (err) {
     next(err);
@@ -2610,11 +3165,56 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       }
     }
 
+    // Recompute survival hearts accurately from answer history (every 5 consecutive correct recovers +1 heart up to 3)
+    let heartsLeft: number | null = null;
+    let heartRecovered = false;
+    let freezeEarned = false;
+
+    if (duel.mode === "survival" || duel.mode === "sprint60") {
+      const history = await db
+        .select({ isCorrect: duelAnswersTable.isCorrect })
+        .from(duelAnswersTable)
+        .where(
+          and(
+            eq(duelAnswersTable.duelId, duel.id),
+            eq(duelAnswersTable.studentId, student.id),
+          ),
+        )
+        .orderBy(asc(duelAnswersTable.displayIndex));
+
+      let hearts = 3;
+      let streak = 0;
+      let lastRecovered = false;
+      for (const h of history) {
+        lastRecovered = false;
+        if (h.isCorrect) {
+          streak += 1;
+          if (duel.mode === "survival" && streak % 5 === 0 && hearts > 0 && hearts < 3) {
+            hearts += 1;
+            lastRecovered = true;
+          }
+        } else {
+          streak = 0;
+          if (duel.mode === "survival") {
+            hearts = Math.max(0, hearts - 1);
+          }
+        }
+      }
+      if (duel.mode === "survival") {
+        heartsLeft = hearts;
+        heartRecovered = lastRecovered;
+      }
+      if (duel.mode === "sprint60" && isCorrect && streak > 0 && streak % 5 === 0) {
+        freezeEarned = true;
+      }
+    }
+
     const nextIndex = displayIndex + 1;
     const nextCorrect = participant.correctCount + (isCorrect ? 1 : 0);
-    const wrongCount = Math.max(0, nextIndex - nextCorrect);
-    const heartsLeft = duel.mode === "survival" ? Math.max(0, 3 - wrongCount) : null;
-    const finished = nextIndex >= duel.totalQuestions || (duel.mode === "survival" && heartsLeft === 0);
+    const finished =
+      nextIndex >= duel.totalQuestions ||
+      (duel.mode === "survival" && heartsLeft === 0) ||
+      (duel.mode === "millionaire" && !isCorrect);
     const nextScore = participant.score + pointsAwarded;
     const nextTotalTime = participant.totalTimeMs + timeMs;
 
@@ -2663,6 +3263,8 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       score: nextScore,
       correctCount: nextCorrect,
       heartsLeft,
+      heartRecovered,
+      freezeEarned,
       finished,
       duelCompleted,
     });

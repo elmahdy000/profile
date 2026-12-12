@@ -69,6 +69,13 @@ export interface DuelOverviewResponse {
   activeSubject: string;
   todayKey?: string;
   unresolvedMistakesCount?: number;
+  dailyChallenge?: {
+    todayKey: string;
+    completed: boolean;
+    duelId: number | null;
+    correctCount: number;
+    totalQuestions: number;
+  };
   profile: DuelProfileSummary;
   levelProgress: DuelLevelProgressSummary;
   units: DuelUnitGroup[];
@@ -175,6 +182,8 @@ export interface DuelAnswerFeedback {
   score: number;
   correctCount: number;
   heartsLeft?: number | null;
+  heartRecovered?: boolean;
+  freezeEarned?: boolean;
   finished: boolean;
   duelCompleted: boolean;
 }
@@ -256,4 +265,9 @@ export interface DuelLeaderboardResponse {
   myRank: LeaderboardEntry | null;
   nextRankNumber: number | null;
   pointsToNextRank: number;
+  weeklyAwards?: {
+    fastest: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null;
+    mistakeCloser: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null;
+    starCollector: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null;
+  };
 }
