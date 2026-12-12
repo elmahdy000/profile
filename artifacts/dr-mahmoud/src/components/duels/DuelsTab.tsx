@@ -2482,6 +2482,44 @@ export function DuelsTab({
           </div>
         )}
 
+        {/* Lesson Question Bank Coverage Indicator (Live-synced with latest overview!) */}
+        {(() => {
+          const freshCard =
+            overview?.units
+              .flatMap((u) => u.lessons)
+              .find((l) => l.unit === selectedLesson.unit && l.lesson === selectedLesson.lesson) ??
+            selectedLesson;
+          const solved = freshCard.solvedQuestionsCount ?? 0;
+          const total = Math.max(1, freshCard.questionCount);
+          const remaining = freshCard.remainingQuestionsCount ?? Math.max(0, total - solved);
+          const pct = freshCard.coveragePercent ?? Math.round((solved / total) * 100);
+          return (
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className="text-foreground">
+                  خلصت {solved} من {total} سؤال في الدرس ده
+                </span>
+                <span className={remaining === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-[#2563EB]"}>
+                  {remaining === 0 ? "مقفّل البنك 100%" : `فاضلك ${remaining} سؤال جديد`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    remaining === 0 ? "bg-emerald-500" : "bg-[#2563EB]"
+                  }`}
+                  style={{ width: `${Math.max(4, pct)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {remaining > 0
+                  ? "كل مرة تلعب تاني بنجيبلك أسئلة جديدة لسه محلتهاش الأول."
+                  : "ممتاز! حلّيت كل أسئلة الدرس ده — تقدر تلعب تاني للتثبيت والمراجعة."}
+              </p>
+            </div>
+          );
+        })()}
+
         {/* Clean 2-Tab Switcher (Solo vs. With Friends — Zero Visual Clutter!) */}
         <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
           <button
@@ -3266,32 +3304,41 @@ export function DuelsTab({
             </span>
           </div>
 
-          {/* Single Clear Stars Progress Bar */}
+          {/* Curriculum Question Coverage Bar (Shows exact solved & remaining questions!) */}
           {(() => {
-            const starsEarned = lp.totalStarsEarned ?? 0;
-            const maxStars = Math.max(1, lp.maxStars ?? lp.totalLevels * 3);
-            const starsPct = Math.round((starsEarned / maxStars) * 100);
+            const totalQ = lp.totalCurriculumQuestions ?? 0;
+            const solvedQ = lp.solvedCurriculumQuestions ?? 0;
+            const remainingQ = lp.remainingCurriculumQuestions ?? Math.max(0, totalQ - solvedQ);
+            const covPct = lp.curriculumCoveragePercent ?? (totalQ > 0 ? Math.round((solvedQ / totalQ) * 100) : 0);
+            const remainingLessons = Math.max(0, lp.totalLevels - lp.completedLevels);
             return (
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-muted-foreground">
-                    تقدّمك في النجوم ({lp.completedLevels} من {lp.totalLevels} دروس)
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
+                  <span className="text-foreground font-bold">
+                    تقدّمك في المنهج: حلّيت {solvedQ} من {totalQ} سؤال
                   </span>
-                  <span className="font-bold text-[#2563EB] tabular-nums">{starsPct}%</span>
+                  <span className="font-extrabold text-[#2563EB] tabular-nums">
+                    {remainingQ === 0 ? "مقفّل المنهج 100%" : `فاضلك ${remainingQ} سؤال (${covPct}%)`}
+                  </span>
                 </div>
                 <div
                   className="h-2.5 w-full rounded-full bg-muted overflow-hidden"
                   role="progressbar"
-                  aria-valuenow={starsPct}
+                  aria-valuenow={covPct}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label="عداد النجوم"
+                  aria-label="عداد تقدمك في أسئلة المنهج"
                 >
                   <div
-                    className="h-full rounded-full bg-gradient-to-l from-amber-400 to-[#2563EB] transition-all duration-500"
-                    style={{ width: `${Math.max(4, starsPct)}%` }}
+                    className="h-full rounded-full bg-gradient-to-l from-emerald-500 to-[#2563EB] transition-all duration-500"
+                    style={{ width: `${Math.max(4, covPct)}%` }}
                   />
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {remainingLessons === 0
+                    ? "عاش! خلّصت كل دروس المنهج في ساحة الألعاب."
+                    : `خلصت ${lp.completedLevels} من ${lp.totalLevels} دروس · فاضلك ${remainingLessons} ${remainingLessons === 1 ? "درس" : "دروس"}`}
+                </p>
               </div>
             );
           })()}
@@ -3477,7 +3524,7 @@ export function DuelsTab({
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-[#2563EB]">الوحدة {uIdx + 1}</span>
                       <span className="text-xs text-muted-foreground">
-                        · {unitGroup.completedCount} من {unitGroup.totalCount} دروس
+                        · حلّيت {unitGroup.solvedQuestionsCount ?? 0} من {unitGroup.totalQuestionsCount ?? 0} سؤال ({unitGroup.coveragePercent ?? 0}%)
                       </span>
                     </div>
                     <h3 className="text-sm sm:text-base font-bold leading-snug truncate">
@@ -3491,12 +3538,12 @@ export function DuelsTab({
                   />
                 </button>
 
-                {/* Subtle Unit Progress Line */}
+                {/* Subtle Unit Question Coverage Line */}
                 <div className="px-4 pb-3">
                   <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                     <div
                       className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
-                      style={{ width: `${unitGroup.progressPercent}%` }}
+                      style={{ width: `${unitGroup.coveragePercent ?? unitGroup.progressPercent}%` }}
                     />
                   </div>
                 </div>
@@ -3547,6 +3594,19 @@ export function DuelsTab({
                                       }`}
                                     />
                                   ))}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                    (lessonCard.remainingQuestionsCount ?? 1) === 0
+                                      ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                      : "bg-muted text-muted-foreground"
+                                  }`}
+                                >
+                                  {(lessonCard.remainingQuestionsCount ?? 1) === 0
+                                    ? `خلصت ${lessonCard.questionCount}/${lessonCard.questionCount} سؤال`
+                                    : (lessonCard.solvedQuestionsCount ?? 0) > 0
+                                      ? `حلّيت ${lessonCard.solvedQuestionsCount}/${lessonCard.questionCount} · فاضل ${lessonCard.remainingQuestionsCount}`
+                                      : `${lessonCard.questionCount} سؤال جديد`}
                                 </span>
                                 {lessonCard.champion && (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-[11px] font-bold">

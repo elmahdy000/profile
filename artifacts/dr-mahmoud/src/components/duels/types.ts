@@ -20,6 +20,10 @@ export interface DuelLevelProgressSummary {
   progressPercent: number;
   totalStarsEarned?: number;
   maxStars?: number;
+  totalCurriculumQuestions?: number;
+  solvedCurriculumQuestions?: number;
+  remainingCurriculumQuestions?: number;
+  curriculumCoveragePercent?: number;
   xpLevel: number;
   xpInCurrentLevel: number;
   xpForNextLevel: number;
@@ -39,6 +43,9 @@ export interface DuelLessonCard {
   bestScore: number;
   bestTimeMs: number | null;
   questionCount: number;
+  solvedQuestionsCount?: number;
+  remainingQuestionsCount?: number;
+  coveragePercent?: number;
   mcqCount: number;
   trueFalseCount: number;
   matchingCount: number;
@@ -60,6 +67,10 @@ export interface DuelUnitGroup {
   progressPercent: number;
   starsEarned?: number;
   maxStars?: number;
+  solvedQuestionsCount?: number;
+  totalQuestionsCount?: number;
+  remainingQuestionsCount?: number;
+  coveragePercent?: number;
   lessons: DuelLessonCard[];
 }
 

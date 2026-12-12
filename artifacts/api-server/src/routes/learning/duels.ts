@@ -419,6 +419,7 @@ interface CatalogLesson {
   mcqCount: number;
   trueFalseCount: number;
   matchingCount: number;
+  questionBankIds: number[];
 }
 
 async function getStudentDuelCatalog(student: ApprovedStudent, requestedSubject?: string) {
@@ -464,10 +465,12 @@ async function getStudentDuelCatalog(student: ApprovedStudent, requestedSubject?
         mcqCount: 0,
         trueFalseCount: 0,
         matchingCount: 0,
+        questionBankIds: [],
       };
       lessonMap.set(key, entry);
     }
     entry.questionCount += 1;
+    entry.questionBankIds.push(row.id);
     if (qType === "mcq") entry.mcqCount += 1;
     else if (qType === "true_false") entry.trueFalseCount += 1;
     else if (qType === "matching") entry.matchingCount += 1;
@@ -531,15 +534,29 @@ async function selectDuelQuestions(
 
   if (eligible.length === 0) return [];
 
-  // Prioritize a balanced mix of mcq, true_false, and matching when available
-  const byType: Record<DuelQuestionType, typeof eligible> = {
-    mcq: [],
-    true_false: [],
-    matching: [],
-  };
-  for (const r of eligible) {
-    const t = resolveQuestionType(r.question)!;
-    byType[t].push(r);
+  // Smart Unseen-First Selection:
+  // If the student replays the same lesson, prioritize UNSEEN questions first,
+  // then previously missed questions, and only recycle mastered questions once the lesson bank is exhausted!
+  const priorRows = await db
+    .select({
+      questionBankId: duelAnswersTable.questionBankId,
+      isCorrect: duelAnswersTable.isCorrect,
+    })
+    .from(duelAnswersTable)
+    .where(
+      and(
+        eq(duelAnswersTable.studentId, student.id),
+        sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
+      ),
+    );
+
+  const seenSet = new Set<number>();
+  const masteredSet = new Set<number>();
+  for (const pr of priorRows) {
+    if (pr.questionBankId) {
+      seenSet.add(pr.questionBankId);
+      if (pr.isCorrect) masteredSet.add(pr.questionBankId);
+    }
   }
 
   const shuffleArr = <T,>(arr: T[]) => {
@@ -551,21 +568,46 @@ async function selectDuelQuestions(
     return copy;
   };
 
-  const mcqPool = shuffleArr(byType.mcq);
-  const tfPool = shuffleArr(byType.true_false);
-  const matchPool = shuffleArr(byType.matching);
+  const pickBalancedFromPool = (pool: typeof eligible, need: number): typeof eligible => {
+    if (need <= 0 || pool.length === 0) return [];
+    const byType: Record<DuelQuestionType, typeof eligible> = {
+      mcq: [],
+      true_false: [],
+      matching: [],
+    };
+    for (const r of pool) {
+      const t = resolveQuestionType(r.question)!;
+      byType[t].push(r);
+    }
+    const mcqPool = shuffleArr(byType.mcq);
+    const tfPool = shuffleArr(byType.true_false);
+    const matchPool = shuffleArr(byType.matching);
+
+    const out: typeof eligible = [];
+    while (out.length < need && matchPool.length > 0 && out.length < 2) {
+      out.push(matchPool.pop()!);
+    }
+    while (out.length < need && tfPool.length > 0 && out.length < Math.min(4, Math.ceil(need * 0.35))) {
+      out.push(tfPool.pop()!);
+    }
+    const remainder = shuffleArr([...mcqPool, ...tfPool, ...matchPool]);
+    while (out.length < need && remainder.length > 0) {
+      out.push(remainder.pop()!);
+    }
+    return out;
+  };
+
+  const unseenPool = eligible.filter((r) => !seenSet.has(r.id));
+  const missedPool = eligible.filter((r) => seenSet.has(r.id) && !masteredSet.has(r.id));
+  const masteredPool = eligible.filter((r) => masteredSet.has(r.id));
 
   const picked: typeof eligible = [];
-  // Guarantee at least 2 matching & 2 true_false if they exist in this lesson
-  while (picked.length < limit && matchPool.length > 0 && picked.length < 2) {
-    picked.push(matchPool.pop()!);
+  picked.push(...pickBalancedFromPool(unseenPool, limit - picked.length));
+  if (picked.length < limit) {
+    picked.push(...pickBalancedFromPool(missedPool, limit - picked.length));
   }
-  while (picked.length < limit && tfPool.length > 0 && picked.length < 5) {
-    picked.push(tfPool.pop()!);
-  }
-  const remainder = shuffleArr([...mcqPool, ...tfPool, ...matchPool]);
-  while (picked.length < limit && remainder.length > 0) {
-    picked.push(remainder.pop()!);
+  if (picked.length < limit) {
+    picked.push(...pickBalancedFromPool(masteredPool, limit - picked.length));
   }
 
   return picked.map((row, idx) => {
@@ -1109,6 +1151,28 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       }
     }
 
+    // Student's unique answered/mastered questionBankIds across all games (single fast query)
+    const studentAnswerRows = await db
+      .select({
+        questionBankId: duelAnswersTable.questionBankId,
+        isCorrect: duelAnswersTable.isCorrect,
+      })
+      .from(duelAnswersTable)
+      .where(
+        and(
+          eq(duelAnswersTable.studentId, student.id),
+          sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
+        ),
+      );
+    const seenBankIds = new Set<number>();
+    const solvedBankIds = new Set<number>();
+    for (const ar of studentAnswerRows) {
+      if (ar.questionBankId) {
+        seenBankIds.add(ar.questionBankId);
+        if (ar.isCorrect) solvedBankIds.add(ar.questionBankId);
+      }
+    }
+
     // Group lessons into units and compute progress counters
     const unitsMap = new Map<
       string,
@@ -1121,6 +1185,10 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         progressPercent: number;
         starsEarned: number;
         maxStars: number;
+        solvedQuestionsCount: number;
+        totalQuestionsCount: number;
+        remainingQuestionsCount: number;
+        coveragePercent: number;
         lessons: Array<{
           unit: string;
           lesson: string;
@@ -1134,6 +1202,9 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
           bestScore: number;
           bestTimeMs: number | null;
           questionCount: number;
+          solvedQuestionsCount: number;
+          remainingQuestionsCount: number;
+          coveragePercent: number;
           mcqCount: number;
           trueFalseCount: number;
           matchingCount: number;
@@ -1146,6 +1217,8 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
     let totalUnlocked = 0;
     let totalCompleted = 0;
     let totalStarsEarned = 0;
+    let totalCurriculumQuestions = 0;
+    let solvedCurriculumQuestions = 0;
 
     catalog.orderedLessons.forEach((item) => {
       const key = `${item.unit}|||${item.lesson}`;
@@ -1154,6 +1227,14 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       const unlocked = true;
       const computedStars = Math.max(starsMap.get(key) ?? 0, (prog?.winsCount ?? 0) > 0 ? 1 : 0);
       const completed = computedStars >= 1;
+
+      const lessonSolvedCount = item.questionBankIds.filter((id) => seenBankIds.has(id)).length;
+      const lessonRemainingCount = Math.max(0, item.questionCount - lessonSolvedCount);
+      const lessonCoveragePercent =
+        item.questionCount > 0 ? Math.round((lessonSolvedCount / item.questionCount) * 100) : 0;
+
+      totalCurriculumQuestions += item.questionCount;
+      solvedCurriculumQuestions += lessonSolvedCount;
 
       if (unlocked) totalUnlocked += 1;
       if (completed) totalCompleted += 1;
@@ -1170,6 +1251,10 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
           progressPercent: 0,
           starsEarned: 0,
           maxStars: 0,
+          solvedQuestionsCount: 0,
+          totalQuestionsCount: 0,
+          remainingQuestionsCount: 0,
+          coveragePercent: 0,
           lessons: [],
         };
         unitsMap.set(item.unit, unitBucket);
@@ -1178,6 +1263,9 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       unitBucket.totalCount += 1;
       unitBucket.maxStars += 3;
       unitBucket.starsEarned += computedStars;
+      unitBucket.totalQuestionsCount += item.questionCount;
+      unitBucket.solvedQuestionsCount += lessonSolvedCount;
+      unitBucket.remainingQuestionsCount += lessonRemainingCount;
       if (unlocked) unitBucket.unlockedCount += 1;
       if (completed) unitBucket.completedCount += 1;
 
@@ -1194,6 +1282,9 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         bestScore: prog?.bestScore ?? 0,
         bestTimeMs: prog?.bestTimeMs ?? null,
         questionCount: item.questionCount,
+        solvedQuestionsCount: lessonSolvedCount,
+        remainingQuestionsCount: lessonRemainingCount,
+        coveragePercent: lessonCoveragePercent,
         mcqCount: item.mcqCount,
         trueFalseCount: item.trueFalseCount,
         matchingCount: item.matchingCount,
@@ -1207,7 +1298,17 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       .map((u) => ({
         ...u,
         progressPercent: u.totalCount > 0 ? Math.round((u.completedCount / u.totalCount) * 100) : 0,
+        coveragePercent:
+          u.totalQuestionsCount > 0
+            ? Math.round((u.solvedQuestionsCount / u.totalQuestionsCount) * 100)
+            : 0,
       }));
+
+    const remainingCurriculumQuestions = Math.max(0, totalCurriculumQuestions - solvedCurriculumQuestions);
+    const curriculumCoveragePercent =
+      totalCurriculumQuestions > 0
+        ? Math.round((solvedCurriculumQuestions / totalCurriculumQuestions) * 100)
+        : 0;
 
     const totalLevels = catalog.orderedLessons.length;
     const currentLevel = Math.min(totalLevels, Math.max(1, totalUnlocked));
@@ -1304,6 +1405,10 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         progressPercent: levelProgressPercent,
         totalStarsEarned,
         maxStars: totalLevels * 3,
+        totalCurriculumQuestions,
+        solvedCurriculumQuestions,
+        remainingCurriculumQuestions,
+        curriculumCoveragePercent,
         ...computeXpProgress(profile.totalPoints),
       },
       units,
