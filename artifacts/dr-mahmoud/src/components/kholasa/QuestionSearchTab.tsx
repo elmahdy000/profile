@@ -352,8 +352,8 @@ export function QuestionSearchTab({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-black text-foreground">صوّر السؤال وهات الحل فوراً</span>
-                  <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-extrabold">
-                    تجريبي
+                  <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
+                    جديد
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground font-semibold">
