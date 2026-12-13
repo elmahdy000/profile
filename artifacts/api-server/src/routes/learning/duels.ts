@@ -895,9 +895,14 @@ async function finalizeDuelIfReady(duelId: number) {
       .where(eq(duelParticipantsTable.id, p.id));
 
     const profile = await ensureDuelProfile(p.studentId, duel.subject, duel.track as "ar" | "en");
+    const hasAnswered = p.currentIndex > 0;
     let nextStreak = profile.currentStreak;
-    if (profile.lastActiveDate !== todayKey) {
-      nextStreak = profile.lastActiveDate === yesterdayKey ? profile.currentStreak + 1 : 1;
+    let nextLastActiveDate = profile.lastActiveDate;
+    if (hasAnswered) {
+      if (profile.lastActiveDate !== todayKey) {
+        nextStreak = profile.lastActiveDate === yesterdayKey ? profile.currentStreak + 1 : 1;
+      }
+      nextLastActiveDate = todayKey;
     }
     const nextBestStreak = Math.max(profile.bestStreak, nextStreak);
     const baseWeekly = profile.weekKey === weekKey ? profile.weeklyPoints : 0;
@@ -910,7 +915,7 @@ async function finalizeDuelIfReady(duelId: number) {
         weekKey,
         currentStreak: nextStreak,
         bestStreak: nextBestStreak,
-        lastActiveDate: todayKey,
+        lastActiveDate: nextLastActiveDate,
         wins: profile.wins + (isHeadToHead && won ? 1 : 0),
         losses: profile.losses + (isHeadToHead && lost ? 1 : 0),
         draws: profile.draws + (isHeadToHead && isDraw ? 1 : 0),
@@ -918,8 +923,14 @@ async function finalizeDuelIfReady(duelId: number) {
       })
       .where(eq(duelProfilesTable.id, profile.id));
 
-    // Update current lesson progress (ONLY for actual lesson modes, never for unit_blitz or daily_challenge!)
-    if (duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge") {
+    const isSyntheticMultiScope =
+      duel.lesson.includes(" + ") ||
+      duel.lesson.startsWith("مختار:") ||
+      duel.unit.includes("وحدات مختارة") ||
+      duel.unit.includes("دروس مختارة");
+
+    // Update current lesson progress (ONLY for actual single-lesson modes, never for unit_blitz, daily_challenge, or multi-scope rooms!)
+    if (duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge" && !isSyntheticMultiScope) {
       const [existingProg] = await db
         .select()
         .from(duelLessonProgressTable)
@@ -934,6 +945,8 @@ async function finalizeDuelIfReady(duelId: number) {
         )
         .limit(1);
 
+      const validTimeMs = p.totalTimeMs > 0 && hasAnswered ? p.totalTimeMs : null;
+
       if (existingProg) {
         await db
           .update(duelLessonProgressTable)
@@ -944,9 +957,11 @@ async function finalizeDuelIfReady(duelId: number) {
             level: existingProg.level + (won ? 1 : 0),
             bestScore: Math.max(existingProg.bestScore, p.score),
             bestTimeMs:
-              existingProg.bestTimeMs === null
-                ? p.totalTimeMs
-                : Math.min(existingProg.bestTimeMs, p.totalTimeMs),
+              validTimeMs === null
+                ? existingProg.bestTimeMs
+                : existingProg.bestTimeMs === null || existingProg.bestTimeMs <= 0
+                  ? validTimeMs
+                  : Math.min(existingProg.bestTimeMs, validTimeMs),
             updatedAt: now,
           })
           .where(eq(duelLessonProgressTable.id, existingProg.id));
@@ -964,15 +979,15 @@ async function finalizeDuelIfReady(duelId: number) {
             duelsPlayed: 1,
             winsCount: won ? 1 : 0,
             bestScore: p.score,
-            bestTimeMs: p.totalTimeMs,
+            bestTimeMs: validTimeMs,
             unlockedAt: now,
           })
           .onConflictDoNothing();
       }
     }
 
-    // Winner unlocks the next lesson in sequence (only for lesson duels, not unit_blitz or daily_challenge)
-    if (won && duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge") {
+    // Winner unlocks the next lesson in sequence (only for single-lesson duels)
+    if (won && duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge" && !isSyntheticMultiScope) {
       const [studentRow] = await db
         .select()
         .from(studentsTable)
@@ -1481,7 +1496,7 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
         and(
           or(
             eq(duelsTable.status, "active"),
-            and(eq(duelsTable.status, "pending"), sql`${duelsTable.opponentId} IS NOT NULL`),
+            and(eq(duelsTable.status, "pending"), eq(duelsTable.opponentId, student.id)),
           ),
           or(eq(duelsTable.challengerId, student.id), eq(duelsTable.opponentId, student.id)),
         ),
@@ -2511,10 +2526,20 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
     }
 
     const now = new Date();
+    if (duel.expiresAt && duel.expiresAt.getTime() < now.getTime()) {
+      await db
+        .update(duelsTable)
+        .set({ status: "expired", updatedAt: now })
+        .where(eq(duelsTable.id, duel.id));
+      res.status(410).json({ error: "انتهت مدة هذا التحدي — اطلب من صاحبك يبعت تحدي جديد." });
+      return;
+    }
+
     const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
+    const activeExpiresAt = new Date(matchStartsAt.getTime() + 10 * 60 * 1000);
     await db
       .update(duelsTable)
-      .set({ status: "active", startedAt: matchStartsAt, updatedAt: now })
+      .set({ status: "active", startedAt: matchStartsAt, expiresAt: activeExpiresAt, updatedAt: now })
       .where(eq(duelsTable.id, duel.id));
 
     await db
@@ -2974,6 +2999,10 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
       res.status(404).json({ error: "الجولة غير نشطة." });
       return;
     }
+    if (duel.mode !== "millionaire") {
+      res.status(400).json({ error: "وسائل المساعدة متاحة في سُلّم المليون فقط." });
+      return;
+    }
 
     const [participant] = await db
       .select()
@@ -2991,12 +3020,27 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
       return;
     }
 
+    const usedLifelines = participant.orderMap.usedLifelines ?? {};
+    const lifelineKey = type as "fifty_fifty" | "hint" | "skip";
+    if (usedLifelines[lifelineKey]) {
+      res.status(409).json({ error: "استخدمت وسيلة المساعدة دي بالفعل في الجولة دي." });
+      return;
+    }
+
     const canonicalIdx = participant.orderMap.questionOrder[displayIndex];
     const q = duel.questionSnapshot[canonicalIdx];
     if (!q) {
       res.status(400).json({ error: "السؤال غير موجود." });
       return;
     }
+
+    const nextOrderMap = {
+      ...participant.orderMap,
+      usedLifelines: {
+        ...usedLifelines,
+        [lifelineKey]: true,
+      },
+    };
 
     if (type === "fifty_fifty") {
       const optOrder =
@@ -3006,8 +3050,13 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
         .map((canonIdx, dispIdx) => ({ canonIdx, dispIdx }))
         .filter((item) => item.canonIdx !== (q.correctIndex ?? 0))
         .map((item) => item.dispIdx);
+      const eliminateCount = Math.min(2, Math.max(1, wrongDisplayIndices.length - 1));
       const shuffledWrong = shuffleIndices(wrongDisplayIndices.length).map((i) => wrongDisplayIndices[i]);
-      res.json({ type: "fifty_fifty", eliminatedIndices: shuffledWrong.slice(0, 2) });
+      await db
+        .update(duelParticipantsTable)
+        .set({ orderMap: nextOrderMap, updatedAt: new Date() })
+        .where(eq(duelParticipantsTable.id, participant.id));
+      res.json({ type: "fifty_fifty", eliminatedIndices: shuffledWrong.slice(0, eliminateCount) });
       return;
     }
 
@@ -3028,23 +3077,39 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
             ? `Focus on the key concept from "${q.lesson || duel.lesson}".`
             : `ركّز في الفكرة الأساسية في درس "${q.lesson || duel.lesson}".`;
       }
+      await db
+        .update(duelParticipantsTable)
+        .set({ orderMap: nextOrderMap, updatedAt: new Date() })
+        .where(eq(duelParticipantsTable.id, participant.id));
       res.json({ type: "hint", hintText });
       return;
     }
 
-    // type === "skip": advance to next question cleanly without penalty
+    // type === "skip": advance to next question cleanly without penalty (optimistically locked)
     const now = new Date();
     const nextIndex = displayIndex + 1;
     const finished = nextIndex >= duel.totalQuestions;
-    await db
+    const updatedRows = await db
       .update(duelParticipantsTable)
       .set({
         currentIndex: nextIndex,
+        orderMap: nextOrderMap,
         questionStartedAt: finished ? participant.questionStartedAt : now,
         finishedAt: finished ? now : null,
         updatedAt: now,
       })
-      .where(eq(duelParticipantsTable.id, participant.id));
+      .where(
+        and(
+          eq(duelParticipantsTable.id, participant.id),
+          eq(duelParticipantsTable.currentIndex, displayIndex),
+        ),
+      )
+      .returning({ id: duelParticipantsTable.id });
+
+    if (updatedRows.length === 0) {
+      res.status(409).json({ error: "تم الانتقال بالفعل للسؤال التالي." });
+      return;
+    }
 
     let duelCompleted = false;
     if (finished) {
@@ -3245,7 +3310,7 @@ router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, a
         .map((i) => distractorPool[i].term);
       const options = [target.term, ...distractors];
       return {
-        questionBankId: 0,
+        questionBankId: null,
         questionIndex: idx,
         questionType: "mcq",
         prompt:
@@ -3767,6 +3832,38 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       meRow.participant.orderMap,
     );
 
+    let computedHeartsLeft: number | null = null;
+    if (duel.mode === "survival") {
+      const survHistory = await db
+        .select({ isCorrect: duelAnswersTable.isCorrect })
+        .from(duelAnswersTable)
+        .where(
+          and(
+            eq(duelAnswersTable.duelId, duel.id),
+            eq(duelAnswersTable.studentId, student.id),
+          ),
+        )
+        .orderBy(asc(duelAnswersTable.displayIndex));
+      let hearts = 3;
+      let streak = 0;
+      for (const h of survHistory) {
+        if (h.isCorrect) {
+          streak += 1;
+          if (streak % 5 === 0 && hearts > 0 && hearts < 3) hearts += 1;
+        } else {
+          streak = 0;
+          hearts = Math.max(0, hearts - 1);
+        }
+      }
+      computedHeartsLeft = hearts;
+    }
+
+    let computedSprintRemainingMs: number | null = null;
+    if (duel.mode === "sprint60") {
+      const elapsedMs = duel.startedAt ? Math.max(0, Date.now() - duel.startedAt.getTime()) : 0;
+      computedSprintRemainingMs = Math.max(5_000, 60_000 - elapsedMs);
+    }
+
     res.json({
       id: duel.id,
       mode: duel.mode,
@@ -3777,11 +3874,9 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       soloTimeLimitMs: duel.mode === "solo_trial" ? duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION : null,
-      sprintLimitMs: duel.mode === "sprint60" ? 60_000 : null,
-      heartsLeft:
-        duel.mode === "survival"
-          ? Math.max(0, 3 - Math.max(0, meRow.participant.currentIndex - meRow.participant.correctCount))
-          : null,
+      sprintLimitMs: computedSprintRemainingMs,
+      heartsLeft: computedHeartsLeft,
+      usedLifelines: meRow.participant.orderMap?.usedLifelines ?? {},
       startedAt: duel.startedAt,
       serverNow: new Date().toISOString(),
       finishedAt: duel.finishedAt,
@@ -3918,16 +4013,19 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       isCorrect = canonicalOptionIndex === (q.correctIndex ?? 0);
     }
 
+    const safeQbId =
+      typeof q.questionBankId === "number" && q.questionBankId > 0 ? q.questionBankId : null;
+
     // Check if first time correct on this question_bank_id for this student
     let isFirstTimeCorrect = false;
-    if (isCorrect && q.questionBankId) {
+    if (isCorrect && safeQbId) {
       const [prevCorrect] = await db
         .select({ id: duelAnswersTable.id })
         .from(duelAnswersTable)
         .where(
           and(
             eq(duelAnswersTable.studentId, student.id),
-            eq(duelAnswersTable.questionBankId, q.questionBankId),
+            eq(duelAnswersTable.questionBankId, safeQbId),
             eq(duelAnswersTable.isCorrect, true),
           ),
         )
@@ -3940,25 +4038,34 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     const pointsAwarded = basePoints + speedBonus;
 
     // Atomic insert (DB unique constraint guarantees 1 answer per question per duel)
-    await db.insert(duelAnswersTable).values({
-      duelId: duel.id,
-      studentId: student.id,
-      questionBankId: q.questionBankId,
-      questionIndex: canonicalIdx,
-      displayIndex,
-      submittedAnswer,
-      isCorrect,
-      isFirstTimeCorrect,
-      pointsAwarded,
-      speedBonus,
-      timeMs,
-      answeredAt: now,
-    });
+    const insertedAnswer = await db
+      .insert(duelAnswersTable)
+      .values({
+        duelId: duel.id,
+        studentId: student.id,
+        questionBankId: safeQbId,
+        questionIndex: canonicalIdx,
+        displayIndex,
+        submittedAnswer,
+        isCorrect,
+        isFirstTimeCorrect,
+        pointsAwarded,
+        speedBonus,
+        timeMs,
+        answeredAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: duelAnswersTable.id });
+
+    if (insertedAnswer.length === 0) {
+      res.status(409).json({ error: "تم تسجيل إجابة هذا السؤال مسبقًا." });
+      return;
+    }
 
     // If wrong, feed into student_mistakes ("ركن غلطاتي") automatically
     if (!isCorrect && q.questionType !== "matching") {
       const mistakeItem: MistakeRecordingItem = {
-        questionBankId: q.questionBankId,
+        questionBankId: safeQbId ?? undefined,
         unit: q.unit ?? duel.unit,
         lesson: q.lesson ?? duel.lesson,
         question: {
@@ -4049,7 +4156,12 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         finishedAt: finished ? now : null,
         updatedAt: now,
       })
-      .where(eq(duelParticipantsTable.id, participant.id));
+      .where(
+        and(
+          eq(duelParticipantsTable.id, participant.id),
+          eq(duelParticipantsTable.currentIndex, displayIndex),
+        ),
+      );
 
     emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
       type: "duel:progress",
@@ -4193,7 +4305,8 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       };
     });
 
-    const isDraw = duel.status === "completed" && duel.winnerId === null && duel.mode !== "solo_trial";
+    const isHeadToHeadResult = duel.mode === "live_1v1" || duel.mode === "deferred";
+    const isDraw = duel.status === "completed" && duel.winnerId === null && isHeadToHeadResult;
     const outcome =
       duel.status === "awaiting_opponent"
         ? "deferred_waiting"
@@ -4213,9 +4326,13 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
         : allAnswerTimes.length > 0
           ? Math.min(...allAnswerTimes)
           : 0;
+    const accuracyDenominator =
+      duel.mode === "sprint60" || duel.mode === "survival" || duel.mode === "millionaire"
+        ? myAnswers.length
+        : duel.totalQuestions;
     const accuracyPercent =
-      duel.totalQuestions > 0
-        ? Math.round((meRow.participant.correctCount / duel.totalQuestions) * 100)
+      accuracyDenominator > 0
+        ? Math.min(100, Math.round((meRow.participant.correctCount / accuracyDenominator) * 100))
         : 0;
 
     let unitBlitzEvaluation: {
@@ -4274,7 +4391,12 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       outcome,
-      unlockedNextLesson: outcome === "win" && duel.mode !== "unit_blitz",
+      unlockedNextLesson:
+        outcome === "win" &&
+        duel.mode !== "unit_blitz" &&
+        duel.mode !== "daily_challenge" &&
+        !duel.lesson.includes(" + ") &&
+        !duel.lesson.startsWith("مختار:"),
       accuracyPercent,
       fastestAnswerMs,
       unitBlitzEvaluation,

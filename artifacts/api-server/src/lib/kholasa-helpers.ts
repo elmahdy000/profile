@@ -217,11 +217,15 @@ export async function recordSubmissionMistakes(params: {
       const q = item.question;
       const qHash = hashQuestionPrompt(q.prompt);
 
+      const safeItemQbId =
+        typeof item.questionBankId === "number" && item.questionBankId > 0
+          ? item.questionBankId
+          : null;
       const meta =
-        (item.questionBankId ? qbById.get(item.questionBankId) : undefined) ||
+        (safeItemQbId ? qbById.get(safeItemQbId) : undefined) ||
         qbByPrompt.get(q.prompt.trim().toLowerCase());
 
-      const qbId = item.questionBankId ?? meta?.id ?? null;
+      const qbId = safeItemQbId ?? meta?.id ?? null;
       const qUnit = item.unit ?? unit ?? meta?.unit ?? null;
       const qLesson = item.lesson ?? lesson ?? meta?.lesson ?? null;
       const qConcept = item.concept ?? q.concept ?? meta?.concept ?? null;

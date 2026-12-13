@@ -17,7 +17,7 @@ export type DuelStatus = "pending" | "active" | "completed" | "expired" | "cance
 export type DuelQuestionType = "mcq" | "true_false" | "matching";
 
 export interface DuelQuestionSnapshotItem {
-  questionBankId: number;
+  questionBankId: number | null;
   questionIndex: number;
   questionType: DuelQuestionType;
   prompt: string;
@@ -42,6 +42,12 @@ export interface DuelParticipantOrderMap {
   optionOrders: Record<number, number[]>;
   /** For matching: maps displayed question index -> shuffled right-column canonical indices */
   matchingRightOrders: Record<number, number[]>;
+  /** Server-persisted Millionaire lifelines usage */
+  usedLifelines?: {
+    fifty_fifty?: boolean;
+    hint?: boolean;
+    skip?: boolean;
+  };
 }
 
 export interface DuelSubmittedAnswer {

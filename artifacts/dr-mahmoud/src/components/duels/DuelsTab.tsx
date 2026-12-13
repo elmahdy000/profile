@@ -389,9 +389,9 @@ export function DuelsTab({
         setFinishingEarly(false);
         setFreezeReady(false);
         setFreezeSecondsLeft(0);
-        setUsedFiftyFifty(false);
-        setUsedHint(false);
-        setUsedSkip(false);
+        setUsedFiftyFifty(Boolean(data.usedLifelines?.fifty_fifty));
+        setUsedHint(Boolean(data.usedLifelines?.hint));
+        setUsedSkip(Boolean(data.usedLifelines?.skip));
         setEliminatedIndices([]);
         setActiveHintText(null);
         if (data.mode === "survival") {
@@ -410,8 +410,11 @@ export function DuelsTab({
           setCountdownSec(0);
         }
         if (data.me.finished) {
+          const resData = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
+          setResult(resData);
           setView("result");
         } else {
+          setResult(null);
           setView("arena");
         }
       } catch (err) {
@@ -586,20 +589,13 @@ export function DuelsTab({
         .then((d) => {
           if (d.status === "active") {
             setActiveRoom(null);
-            setDuel(d);
-            setActiveDuelId(d.id);
-            if (d.mode === "live_1v1" && d.startedAt) {
-              const serverNowMs = d.serverNow ? new Date(d.serverNow).getTime() : Date.now();
-              const diffSec = Math.ceil((new Date(d.startedAt).getTime() - serverNowMs) / 1000);
-              setCountdownSec(diffSec > 0 ? Math.min(5, diffSec) : 0);
-            }
-            setView("arena");
+            void loadDuel(d.id);
           }
         })
         .catch(() => {});
     }, 3000);
     return () => clearInterval(t);
-  }, [activeRoom, view]);
+  }, [activeRoom, view, loadDuel]);
 
   // Online Classmates Now + Debounced Friend Search by Name
   useEffect(() => {
@@ -700,13 +696,13 @@ export function DuelsTab({
   }, [lastFeedback]);
 
   useEffect(() => {
-    if (view !== "arena" || !duel || duel.me.finished) return;
+    if (view !== "arena" || !duel || duel.me.finished || countdownSec > 0) return;
     setQuestionElapsedSec(0);
     const t = window.setInterval(() => {
       setQuestionElapsedSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(t);
-  }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished]);
+  }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished, countdownSec > 0]);
 
   useEffect(() => {
     if (view !== "result" || !result || result.outcome !== "waiting_opponent") return;
@@ -1432,7 +1428,7 @@ export function DuelsTab({
   }, [duel]);
 
   const submitAnswer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
-    if (!duel || !currentQuestion || submittingAnswer) return;
+    if (!duel || !currentQuestion || submittingAnswer || countdownSec > 0) return;
     setSubmittingAnswer(true);
     try {
       const fb = await studentApi<DuelAnswerFeedback>(`/api/learning/duels/${duel.id}/answer`, {
@@ -2902,25 +2898,36 @@ export function DuelsTab({
               ? "ابعت رابط التحدي لصاحبك على واتساب"
               : "شارك نتيجتك وتحدّى صاحبك على واتساب"}
           </Button>
-          <Button
-            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-2"
-            onClick={() => {
-              if (isMistakeGateActive || result.mistakesCount > 0 && postponeState?.postponedOnDay !== todayKey) {
-                setMistakeGateOpen(true);
-                return;
-              }
-              if (selectedLesson) {
-                setView("lobby");
-                void loadLobby(activeSubject, selectedLesson.unit, selectedLesson.lesson);
-              } else {
-                setView("map");
-                void loadOverview(activeSubject || undefined);
-              }
-            }}
-          >
-            <RotateCcw className="h-4 w-4" />
-            العب جولة تانية
-          </Button>
+          {result.mode !== "daily_challenge" && (
+            <Button
+              className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-2"
+              onClick={() => {
+                if (isMistakeGateActive) {
+                  setMistakeGateOpen(true);
+                  return;
+                }
+                if (result.mode === "unit_blitz") {
+                  void handleStartUnitBlitz(result.unit);
+                  return;
+                }
+                const matchedLesson =
+                  overview?.units
+                    .flatMap((u) => u.lessons)
+                    .find((l) => l.unit === result.unit && l.lesson === result.lesson) ?? selectedLesson;
+                if (matchedLesson) {
+                  setSelectedLesson(matchedLesson);
+                  setView("lobby");
+                  void loadLobby(activeSubject, matchedLesson.unit, matchedLesson.lesson);
+                } else {
+                  setView("map");
+                  void loadOverview(activeSubject || undefined);
+                }
+              }}
+            >
+              <RotateCcw className="h-4 w-4" />
+              العب جولة تانية
+            </Button>
+          )}
           {mistakeGateModal}
           <button
             type="button"

@@ -173,6 +173,11 @@ export interface ActiveDuelResponse {
   soloTimeLimitMs?: number | null;
   sprintLimitMs?: number | null;
   heartsLeft?: number | null;
+  usedLifelines?: {
+    fifty_fifty?: boolean;
+    hint?: boolean;
+    skip?: boolean;
+  };
   startedAt: string | null;
   serverNow?: string;
   finishedAt: string | null;
