@@ -2490,7 +2490,13 @@ export function DuelsTab({
                 {isWin ? (
                   <Trophy className="h-6 w-6 text-amber-300" />
                 ) : isLoss ? (
-                  <Swords className="h-5 w-5 text-white" />
+                  result.opponent ? (
+                    <Swords className="h-5 w-5 text-white" />
+                  ) : result.mode === "survival" ? (
+                    <Heart className="h-5 w-5 text-rose-300" />
+                  ) : (
+                    <Sparkles className="h-5 w-5 text-amber-200" />
+                  )
                 ) : (
                   <Clock className="h-5 w-5 text-white" />
                 )}
@@ -2547,21 +2553,27 @@ export function DuelsTab({
 
           <div className="grid grid-cols-3 items-center text-center pt-1">
             <div>
-              <p className="text-xs text-white/80">أنت</p>
+              <p className="text-xs text-white/80">{result.opponent ? "أنت" : "إجاباتك الصح"}</p>
               <p className="text-3xl font-extrabold tabular-nums mt-0.5">{result.me.correctCount}</p>
               <p className="text-xs text-white/80 mt-0.5">{formatClockMMSS(result.me.totalTimeMs)}</p>
             </div>
-            <div className="text-xl font-bold text-white/40">—</div>
+            <div className="text-xl font-bold text-white/40">{result.opponent ? "—" : "/"}</div>
             <div>
               <p className="text-xs text-white/80 truncate">
-                {result.opponent?.name.split(" ")[0] ?? (result.mode === "unit_blitz" ? "من أصل" : "صاحبك")}
+                {result.opponent
+                  ? result.opponent.name.split(" ")[0]
+                  : result.mode === "survival" || result.mode === "sprint60"
+                    ? "أسئلة جاوبتها"
+                    : "من أصل"}
               </p>
               <p className="text-3xl font-extrabold tabular-nums mt-0.5">
                 {result.opponent
                   ? result.opponent.finished
                     ? result.opponent.correctCount
                     : "…"
-                  : result.totalQuestions}
+                  : result.mode === "survival" || result.mode === "sprint60"
+                    ? result.review.length
+                    : result.totalQuestions}
               </p>
               <p className="text-xs text-white/80 mt-0.5">
                 {result.opponent
@@ -2716,8 +2728,14 @@ export function DuelsTab({
             <p className="text-xs text-muted-foreground mt-0.5">أسرع إجابة</p>
           </div>
           <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
-            <p className="text-lg font-extrabold text-foreground tabular-nums">{result.totalQuestions}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">عدد الأسئلة</p>
+            <p className="text-lg font-extrabold text-foreground tabular-nums">
+              {result.mode === "survival" || result.mode === "sprint60"
+                ? result.review.length
+                : result.totalQuestions}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {result.mode === "survival" || result.mode === "sprint60" ? "أسئلة جاوبتها" : "عدد الأسئلة"}
+            </p>
           </div>
         </div>
 

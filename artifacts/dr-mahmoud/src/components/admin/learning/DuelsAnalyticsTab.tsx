@@ -353,11 +353,19 @@ export const DuelsAnalyticsTab: React.FC = () => {
                         </p>
                       </div>
                       <div className="shrink-0 text-left">
-                        <p className="text-xs font-extrabold text-[#2563EB] tabular-nums">
-                          سؤال {Math.min(ls.currentIndex + 1, ls.totalQuestions)} / {ls.totalQuestions}
-                        </p>
+                        {ls.status === "pending" ? (
+                          <p className="text-xs font-extrabold text-amber-600 dark:text-amber-300">
+                            مستني منافس في غرفة
+                          </p>
+                        ) : (
+                          <p className="text-xs font-extrabold text-[#2563EB] tabular-nums">
+                            سؤال {Math.min(ls.currentIndex + 1, ls.totalQuestions)} / {ls.totalQuestions}
+                          </p>
+                        )}
                         <p className="text-[11px] text-slate-500 font-semibold tabular-nums">
-                          {ls.correctCount} صح · {ls.score} نقطة
+                          {ls.status === "pending"
+                            ? `${ls.totalQuestions} سؤال`
+                            : `${ls.correctCount} صح · ${ls.score} نقطة`}
                         </p>
                       </div>
                     </div>

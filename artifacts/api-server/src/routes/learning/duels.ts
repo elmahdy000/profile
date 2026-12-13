@@ -4646,6 +4646,9 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
     const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
+    const twoMinAgoMs = Date.now() - 2 * 60 * 1000;
+
     const liveRows = await db
       .select({
         duelId: duelsTable.id,
@@ -4670,7 +4673,7 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       .where(
         and(
           inArray(duelsTable.status, ["active", "pending"]),
-          gte(duelParticipantsTable.updatedAt, fifteenMinAgo),
+          gte(duelParticipantsTable.updatedAt, fiveMinAgo),
           sql`${duelParticipantsTable.finishedAt} IS NULL`,
         ),
       )
@@ -4680,6 +4683,11 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
     const filteredLive = liveRows.filter((r) => {
       if (trackFilter !== "all" && r.track !== trackFilter) return false;
       if (subjectFilter && r.subject !== subjectFilter) return false;
+      // Hide abandoned 0-answer sessions older than 2 minutes if the student is no longer connected via WebSocket
+      const onlineWs = isStudentOnlineInDuels(r.studentId);
+      if (!onlineWs && r.currentIndex === 0 && r.updatedAt.getTime() < twoMinAgoMs) {
+        return false;
+      }
       return true;
     });
 
