@@ -12,6 +12,7 @@ import {
   lessonKholasaMaterialsTable,
   questionBankTable,
   quizzesTable,
+  siteSettingsTable,
   studentBookmarksTable,
   studentDailyChallengesTable,
   studentMistakesTable,
@@ -22,6 +23,7 @@ import {
 } from "@workspace/db";
 import { validateQuestions } from "./question-parser";
 import { getDynamicAdminPassword, isAdminRequest, requireAdmin } from "../../middleware/auth";
+import { getEffectiveGeminiApiKey, getMonitorConfig } from "../../services/ai-monitor-agent";
 import {
   canStudentAccessContent,
   getApprovedStudent,
@@ -712,12 +714,19 @@ router.get("/learning/kholasa/questions/search", requireStudent, async (req, res
       (a, b) => parseUnitSortOrder(a) - parseUnitSortOrder(b) || a.localeCompare(b, "ar"),
     );
 
+    const photoSearchEnabled = await isPhotoSearchEnabledForRequest(req, student);
+    const photoSearchRemainingToday = photoSearchEnabled
+      ? getPhotoSearchRemaining(student.id, isAdminRequest(req))
+      : 0;
+
     if (normQuery.length < 2) {
       res.json({
         query: rawQuery,
         totalMatched: 0,
         units: sortedUnits,
         items: [],
+        photoSearchEnabled,
+        photoSearchRemainingToday,
       });
       return;
     }
@@ -928,9 +937,518 @@ router.get("/learning/kholasa/questions/search", requireStudent, async (req, res
       totalMatched,
       units: sortedUnits,
       items: sliced,
+      photoSearchEnabled,
+      photoSearchRemainingToday,
     });
   } catch (error) {
     next(error);
+  }
+});
+
+// ── 2.6b. Photo Question Search & Smart AI Solver (Beta-Gated!) ──────────────
+const PHOTO_SEARCH_PUBLIC_SETTING_KEY = "photo_search_public_enabled";
+const PHOTO_SEARCH_DAILY_LIMIT_STUDENT = 15;
+const PHOTO_SEARCH_DAILY_LIMIT_ADMIN = 50;
+let cachedPhotoSearchPublic: { value: boolean; fetchedAt: number } | null = null;
+const photoSearchUsageMap = new Map<string, number>();
+
+async function getPhotoSearchPublicEnabled(): Promise<boolean> {
+  if (process.env.PHOTO_SEARCH_PUBLIC_ENABLED === "true") return true;
+  const now = Date.now();
+  if (cachedPhotoSearchPublic && now - cachedPhotoSearchPublic.fetchedAt < 5_000) {
+    return cachedPhotoSearchPublic.value;
+  }
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(eq(siteSettingsTable.key, PHOTO_SEARCH_PUBLIC_SETTING_KEY))
+      .limit(1);
+    const enabled = row?.value === "true";
+    cachedPhotoSearchPublic = { value: enabled, fetchedAt: now };
+    return enabled;
+  } catch {
+    return false;
+  }
+}
+
+async function isPhotoSearchEnabledForRequest(
+  req: import("express").Request,
+  student: { accessCode?: string | null },
+): Promise<boolean> {
+  if (await getPhotoSearchPublicEnabled()) return true;
+  if (isAdminRequest(req)) return true;
+  const code = String(student.accessCode || "").trim().toUpperCase();
+  return code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-");
+}
+
+function getPhotoSearchRemaining(studentId: number, isAdmin: boolean): number {
+  const limit = isAdmin ? PHOTO_SEARCH_DAILY_LIMIT_ADMIN : PHOTO_SEARCH_DAILY_LIMIT_STUDENT;
+  const key = `${studentId}:${getCairoDayKey()}`;
+  const used = photoSearchUsageMap.get(key) ?? 0;
+  return Math.max(0, limit - used);
+}
+
+function incrementPhotoSearchUsage(studentId: number): void {
+  const day = getCairoDayKey();
+  const key = `${studentId}:${day}`;
+  photoSearchUsageMap.set(key, (photoSearchUsageMap.get(key) ?? 0) + 1);
+  // Prune stale days if map grows
+  if (photoSearchUsageMap.size > 2000) {
+    for (const k of photoSearchUsageMap.keys()) {
+      if (!k.endsWith(`:${day}`)) photoSearchUsageMap.delete(k);
+    }
+  }
+}
+
+const PHOTO_STOP_WORDS = new Set([
+  "ما", "هو", "هي", "في", "من", "على", "الى", "إلى", "عن", "التي", "الذي", "الذين", "ان", "أن",
+  "او", "أو", "مع", "كل", "هذا", "هذه", "ذلك", "تلك", "بين", "عند", "بعد", "قبل", "اختر", "الاجابة",
+  "الصحيحة", "مما", "يلي", "التالي", "التالية", "سؤال", "السؤال",
+  "the", "is", "are", "was", "were", "a", "an", "of", "to", "in", "for", "on", "with", "at", "by",
+  "from", "as", "which", "what", "when", "where", "how", "following", "choose", "correct", "answer",
+  "true", "false", "question",
+]);
+
+function extractMeaningfulTokens(raw: string): string[] {
+  return normalizeSearchText(raw)
+    .split(" ")
+    .filter((t) => t.length >= 2 && !PHOTO_STOP_WORDS.has(t));
+}
+
+async function callGeminiJson(
+  apiKey: string,
+  parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>,
+): Promise<any> {
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastErr: Error | null = null;
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig: {
+            temperature: 0.15,
+            responseMimeType: "application/json",
+            maxOutputTokens: 1600,
+          },
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 180)}`);
+        continue;
+      }
+      const data = (await resp.json()) as any;
+      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!textOut) {
+        lastErr = new Error(`Gemini ${model} returned empty content`);
+        continue;
+      }
+      const cleaned = String(textOut)
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+      return JSON.parse(cleaned);
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e));
+    }
+  }
+  throw lastErr ?? new Error("Gemini request failed");
+}
+
+router.post("/learning/kholasa/questions/photo-search", requireStudent, async (req, res, next) => {
+  try {
+    const student = assertActivePaidStudent(res);
+    if (!student) return;
+
+    const isAdmin = isAdminRequest(req);
+    if (!(await isPhotoSearchEnabledForRequest(req, student))) {
+      res.status(403).json({
+        error: "ميزة البحث بتصوير السؤال قيد التجربة حاليًا ولم تُفتح لجميع الطلاب بعد.",
+        code: "PHOTO_SEARCH_BETA_LOCKED",
+      });
+      return;
+    }
+
+    const remainingBefore = getPhotoSearchRemaining(student.id, isAdmin);
+    if (remainingBefore <= 0) {
+      res.status(429).json({
+        error: "وصلت للحد اليومي لتصوير الأسئلة (15 صورة يوميًا) — جرّب تاني بكرة أو استخدم البحث النصي!",
+        remainingToday: 0,
+      });
+      return;
+    }
+
+    const cfg = await getMonitorConfig();
+    const apiKey = getEffectiveGeminiApiKey(cfg);
+    if (!apiKey) {
+      res.status(503).json({ error: "خدمة قراءة الصور غير مفعلة حاليًا (مفتاح Gemini غير مضبوط)." });
+      return;
+    }
+
+    const selectedQuestionText = String(req.body?.selectedQuestionText || "").trim().slice(0, 1000);
+    const selectedOptions: string[] = Array.isArray(req.body?.selectedOptions)
+      ? req.body.selectedOptions.map((o: unknown) => String(o || "").trim()).filter(Boolean).slice(0, 6)
+      : [];
+    const imageBase64Raw = String(req.body?.imageBase64 || "").trim();
+    const mimeType = String(req.body?.mimeType || "image/jpeg").trim();
+
+    let extractedText = selectedQuestionText;
+    let extractedOptions = selectedOptions;
+    let detectedLang: "ar" | "en" = /[\u0600-\u06FF]/.test(selectedQuestionText) ? "ar" : "en";
+
+    if (!extractedText) {
+      if (!imageBase64Raw) {
+        res.status(400).json({ error: "يرجى إرسال صورة للسؤال." });
+        return;
+      }
+      const cleanBase64 = imageBase64Raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
+      if (cleanBase64.length > 4_200_000) {
+        res.status(413).json({ error: "حجم الصورة كبير جدًا — جرّب تقصّ السؤال أو تصوّره أقرب." });
+        return;
+      }
+
+      const ocrPrompt = `You are a super-fast, accurate OCR assistant for Egyptian high-school Programming & AI exams (Arabic and English Languages tracks).
+Look at the attached photo and extract EVERY distinct exam/homework question visible in the image.
+Rules:
+- Keep Arabic text in exact Arabic and English/code text in exact English (preserve code snippets accurately).
+- Ignore page headers, watermarks, page numbers, and decorative labels.
+- If the student already cropped to 1 question, return 1 item in "questions".
+- If multiple distinct questions appear stacked on the page, return each one separately (up to 8).
+- Return STRICT JSON ONLY:
+{
+  "questions": [
+    { "text": "clean question prompt", "options": ["opt1", "opt2"], "language": "ar" | "en" }
+  ]
+}`;
+
+      const ocrJson = await callGeminiJson(apiKey, [
+        { text: ocrPrompt },
+        { inlineData: { mimeType: mimeType || "image/jpeg", data: cleanBase64 } },
+      ]);
+
+      incrementPhotoSearchUsage(student.id);
+      const remainingAfterOcr = getPhotoSearchRemaining(student.id, isAdmin);
+
+      const detected: Array<{ text: string; options: string[]; language: "ar" | "en" }> = Array.isArray(
+        ocrJson?.questions,
+      )
+        ? ocrJson.questions
+            .map((q: any) => ({
+              text: String(q?.text || "").trim(),
+              options: Array.isArray(q?.options)
+                ? q.options.map((o: any) => String(o || "").trim()).filter(Boolean).slice(0, 6)
+                : [],
+              language: (q?.language === "en" || (!/[\u0600-\u06FF]/.test(String(q?.text || "")) && /[A-Za-z]/.test(String(q?.text || "")))
+                ? "en"
+                : "ar") as "ar" | "en",
+            }))
+            .filter((q: any) => q.text.length >= 4)
+            .slice(0, 8)
+        : [];
+
+      if (detected.length === 0) {
+        res.status(422).json({
+          error: "مش قادر أقرأ سؤال واضح في الصورة — جرّب تقصّ على السؤال أو تصوّر بإضاءة أوضح.",
+          remainingToday: remainingAfterOcr,
+        });
+        return;
+      }
+
+      if (detected.length > 1) {
+        res.json({
+          multipleDetected: true,
+          detectedQuestions: detected,
+          remainingToday: remainingAfterOcr,
+        });
+        return;
+      }
+
+      extractedText = detected[0].text;
+      extractedOptions = detected[0].options;
+      detectedLang = detected[0].language;
+    }
+
+    // ── Search Platform Banks (MCQ + Essay + Official Unit 3-4 Assessments) ──
+    const normExtracted = normalizeSearchText(extractedText);
+    const queryTokens = extractMeaningfulTokens(extractedText);
+    const queryTokenSet = new Set(queryTokens);
+
+    const scorePhotoMatch = (promptStr: string, secondaryStr: string): number => {
+      const normPrompt = normalizeSearchText(promptStr);
+      if (!normPrompt) return 0;
+      if (normPrompt === normExtracted) return 100;
+      if (normExtracted.length >= 12 && (normPrompt.includes(normExtracted) || normExtracted.includes(normPrompt))) {
+        return 92;
+      }
+      const promptTokens = extractMeaningfulTokens(promptStr);
+      if (queryTokens.length === 0 || promptTokens.length === 0) return 0;
+
+      const promptSet = new Set(promptTokens);
+      let overlap = 0;
+      for (const t of queryTokenSet) {
+        if (promptSet.has(t)) overlap += 1;
+      }
+      const recall = overlap / queryTokenSet.size;
+      const precision = overlap / promptSet.size;
+      const f1 = recall + precision > 0 ? (2 * recall * precision) / (recall + precision) : 0;
+
+      if (f1 >= 0.72) return Math.round(70 + f1 * 25);
+      if (recall >= 0.6 && overlap >= 3) return Math.round(55 + recall * 20);
+      if (f1 >= 0.42 && overlap >= 2) return Math.round(30 + f1 * 35);
+
+      const normSec = normalizeSearchText(secondaryStr);
+      if (normSec && queryTokens.length >= 2) {
+        const secHits = queryTokens.filter((t) => normSec.includes(t)).length;
+        if (secHits / queryTokens.length >= 0.75) return 35;
+      }
+      return 0;
+    };
+
+    const [qbRows, essayRows] = await Promise.all([
+      db
+        .select({
+          id: questionBankTable.id,
+          courseId: questionBankTable.courseId,
+          category: questionBankTable.category,
+          stage: questionBankTable.stage,
+          stages: questionBankTable.stages,
+          unit: questionBankTable.unit,
+          lesson: questionBankTable.lesson,
+          difficulty: questionBankTable.difficulty,
+          tags: questionBankTable.tags,
+          concept: questionBankTable.concept,
+          translation: questionBankTable.translation,
+          question: questionBankTable.question,
+        })
+        .from(questionBankTable),
+      db
+        .select({
+          id: essayQuestionBankTable.id,
+          courseId: essayQuestionBankTable.courseId,
+          category: essayQuestionBankTable.category,
+          stage: essayQuestionBankTable.stage,
+          stages: essayQuestionBankTable.stages,
+          unit: essayQuestionBankTable.unit,
+          lesson: essayQuestionBankTable.lesson,
+          difficulty: essayQuestionBankTable.difficulty,
+          tags: essayQuestionBankTable.tags,
+          prompt: essayQuestionBankTable.prompt,
+          modelAnswer: essayQuestionBankTable.modelAnswer,
+          explanation: essayQuestionBankTable.explanation,
+          translation: essayQuestionBankTable.translation,
+          imageUrl: essayQuestionBankTable.imageUrl,
+        })
+        .from(essayQuestionBankTable),
+    ]);
+
+    const matches: Array<any> = [];
+    const seenPrompts = new Set<string>();
+
+    for (const row of qbRows) {
+      if (!canStudentAccessContent(student, row.category, row.stage, row.stages, row.courseId)) continue;
+      const qObj = row.question;
+      if (!qObj?.prompt) continue;
+      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+      const score = scorePhotoMatch(qObj.prompt, [...options, row.translation || qObj.translation || ""].join(" "));
+      if (score <= 0) continue;
+      const qType: "mcq" | "true_false" = qObj.questionType === "true_false" ? "true_false" : "mcq";
+      const pKey = `${qType}:${normalizeAssessmentPrompt(qObj.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      seenPrompts.add(pKey);
+      const correctIdx = resolveCorrectOptionIndex(qObj);
+      const correctAns =
+        (correctIdx >= 0 && options[correctIdx]) ||
+        (typeof qObj.correctAnswer === "string" ? qObj.correctAnswer : "") ||
+        null;
+      const assessMeta = getAssessmentMeta(qObj.prompt, row.tags);
+      matches.push({
+        id: `qb-${row.id}`,
+        sourceType: qType,
+        unit: row.unit || "",
+        lesson: row.lesson || "",
+        difficulty: row.difficulty || "medium",
+        prompt: qObj.prompt,
+        translation: row.translation || qObj.translation || null,
+        options,
+        correctIndex: correctIdx >= 0 ? correctIdx : null,
+        correctAnswer: correctAns,
+        modelAnswer: null,
+        explanation: qObj.explanation || null,
+        imageUrl: qObj.imageUrl || null,
+        assessmentBadge: assessMeta?.label || null,
+        _score: score,
+      });
+    }
+
+    for (const row of essayRows) {
+      if (!canStudentAccessContent(student, row.category, row.stage, row.stages, row.courseId)) continue;
+      if (!row.prompt) continue;
+      const score = scorePhotoMatch(row.prompt, [row.modelAnswer || "", row.translation || ""].join(" "));
+      if (score <= 0) continue;
+      const pKey = `essay:${normalizeAssessmentPrompt(row.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      seenPrompts.add(pKey);
+      const assessMeta = getAssessmentMeta(row.prompt, row.tags);
+      matches.push({
+        id: `es-${row.id}`,
+        sourceType: "essay",
+        unit: row.unit || "",
+        lesson: row.lesson || "",
+        difficulty: row.difficulty || "medium",
+        prompt: row.prompt,
+        translation: row.translation || null,
+        options: [],
+        correctIndex: null,
+        correctAnswer: null,
+        modelAnswer: row.modelAnswer || null,
+        explanation: row.explanation || null,
+        imageUrl: row.imageUrl || null,
+        assessmentBadge: assessMeta?.label || null,
+        _score: score,
+      });
+    }
+
+    const isLangStudent = Boolean(
+      (student.languageTrack && /lang|لغات/i.test(student.languageTrack)) ||
+        (student.academicTrack && /lang|لغات/i.test(student.academicTrack)) ||
+        (student.schoolType && /lang|لغات/i.test(student.schoolType)) ||
+        (student.grade && /lang|لغات/i.test(student.grade)),
+    );
+    const officialBank = getAllOfficialAssessments(isLangStudent ? "en" : "ar");
+
+    for (const item of officialBank.mcq) {
+      const pKey = `mcq:${normalizeAssessmentPrompt(item.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      const score = scorePhotoMatch(item.prompt, [...item.options, item.correctAnswer].join(" "));
+      if (score <= 0) continue;
+      seenPrompts.add(pKey);
+      matches.push({
+        id: `off-mcq-${item.id}`,
+        sourceType: "mcq",
+        unit: isLangStudent ? `Unit ${item.unitNumber}: ${item.unitTitle}` : `الوحدة ${item.unitNumber}: ${item.unitTitle}`,
+        lesson: item.lessonTitle,
+        difficulty: "medium",
+        prompt: item.prompt,
+        translation: null,
+        options: item.options,
+        correctIndex: item.correctIndex,
+        correctAnswer: item.correctAnswer,
+        modelAnswer: null,
+        explanation: item.explanation || null,
+        imageUrl: null,
+        assessmentBadge: formatAssessmentCategoryLabel(item.category, !isLangStudent),
+        _score: score + 4,
+      });
+    }
+
+    for (const item of officialBank.essay) {
+      const pKey = `essay:${normalizeAssessmentPrompt(item.prompt)}`;
+      if (seenPrompts.has(pKey)) continue;
+      const score = scorePhotoMatch(item.prompt, item.modelAnswer);
+      if (score <= 0) continue;
+      seenPrompts.add(pKey);
+      matches.push({
+        id: `off-es-${item.id}`,
+        sourceType: "essay",
+        unit: isLangStudent ? `Unit ${item.unitNumber}: ${item.unitTitle}` : `الوحدة ${item.unitNumber}: ${item.unitTitle}`,
+        lesson: item.lessonTitle,
+        difficulty: "medium",
+        prompt: item.prompt,
+        translation: null,
+        options: [],
+        correctIndex: null,
+        correctAnswer: null,
+        modelAnswer: item.modelAnswer,
+        explanation: item.explanation || null,
+        imageUrl: null,
+        assessmentBadge: formatAssessmentCategoryLabel(item.category, !isLangStudent),
+        _score: score + 4,
+      });
+    }
+
+    matches.sort((a, b) => b._score - a._score);
+    const topScore = matches[0]?._score ?? 0;
+    const topItems = matches.slice(0, 6).map(({ _score: _u, ...rest }) => rest);
+
+    let aiSolution: {
+      answer: string;
+      explanation: string;
+      arabicTranslation: string | null;
+      language: "ar" | "en";
+    } | null = null;
+
+    // Hybrid Smart Fallback: if no high-confidence official match in platform bank, generate a curriculum-aligned AI solution
+    if (topScore < 62) {
+      const solvePrompt = `You are a senior Programming & AI teacher for the Egyptian Baccalaureate curriculum (Dr. Mahmoud Elmahdy Platform).
+Solve the following student question accurately and clearly.
+Question: ${extractedText}
+${extractedOptions.length > 0 ? `Options:\n${extractedOptions.map((o, i) => `${i + 1}. ${o}`).join("\n")}` : ""}
+
+Rules:
+- If the question is in English (or Languages track): write "answer" and "explanation" in clear, concise English, AND provide a crisp Arabic translation/summary in "arabicTranslation". Set "language": "en".
+- If the question is in Arabic: write "answer" and "explanation" in clear, student-friendly Arabic, and set "arabicTranslation": null, "language": "ar".
+- Keep explanations concise, accurate, and directly focused on WHY the answer is correct.
+Return STRICT JSON ONLY:
+{
+  "answer": "final answer",
+  "explanation": "clear step-by-step explanation",
+  "arabicTranslation": "الترجمة العربية للشرح لو السؤال إنجليزي أو null لو عربي",
+  "language": "ar" | "en"
+}`;
+      try {
+        const solved = await callGeminiJson(apiKey, [{ text: solvePrompt }]);
+        if (solved?.answer) {
+          aiSolution = {
+            answer: String(solved.answer).trim(),
+            explanation: String(solved.explanation || "").trim(),
+            arabicTranslation: solved.arabicTranslation ? String(solved.arabicTranslation).trim() : null,
+            language: solved.language === "en" ? "en" : detectedLang,
+          };
+        }
+      } catch {
+        // Non-fatal: still return closest platform matches
+      }
+    }
+
+    res.json({
+      multipleDetected: false,
+      matchSource: topScore >= 62 ? "platform_bank" : aiSolution ? "ai_hybrid" : "platform_similar",
+      extractedText,
+      detectedLanguage: detectedLang,
+      items: topItems,
+      aiSolution,
+      remainingToday: getPhotoSearchRemaining(student.id, isAdmin),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin Toggle for Photo Question Search (Public Launch Switch)
+router.post("/admin/kholasa/photo-search/toggle-public", requireAdmin, async (req, res, next) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    await db
+      .insert(siteSettingsTable)
+      .values({
+        key: PHOTO_SEARCH_PUBLIC_SETTING_KEY,
+        value: enabled ? "true" : "false",
+        type: "text",
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: siteSettingsTable.key,
+        set: { value: enabled ? "true" : "false", updatedAt: new Date() },
+      });
+    cachedPhotoSearchPublic = { value: enabled, fetchedAt: Date.now() };
+    res.json({ photoSearchPublicEnabled: enabled });
+  } catch (err) {
+    next(err);
   }
 });
 

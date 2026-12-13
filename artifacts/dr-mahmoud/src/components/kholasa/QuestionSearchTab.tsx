@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Search,
   CheckCircle2,
@@ -11,12 +11,16 @@ import {
   Languages,
   ArrowUpLeft,
   HelpCircle,
+  Camera,
+  ImagePlus,
+  Lightbulb,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { studentApi } from "./kholasa-api";
 import { BidiStatement, BilingualTextBlock } from "./BidiStatement";
 import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import { isPrimarilyEnglish } from "./kholasa-speech";
+import { PhotoQuestionCropModal } from "./PhotoQuestionCropModal";
 
 interface SearchQuestionItem {
   id: string;
@@ -78,6 +82,106 @@ export function QuestionSearchTab({
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [showTransMap, setShowTransMap] = useState<Record<string, boolean>>({});
 
+  // Photo Question Search (Beta-Gated: hidden from students until enabled)
+  const [photoSearchEnabled, setPhotoSearchEnabled] = useState(false);
+  const [photoRemainingToday, setPhotoRemainingToday] = useState<number>(15);
+  const [cropImageUrl, setCropImageUrl] = useState<string | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [detectedQuestions, setDetectedQuestions] = useState<
+    Array<{ text: string; options: string[]; language: "ar" | "en" }>
+  >([]);
+  const [photoExtractedText, setPhotoExtractedText] = useState<string | null>(null);
+  const [photoMatchSource, setPhotoMatchSource] = useState<"platform_bank" | "ai_hybrid" | "platform_similar" | null>(null);
+  const [aiSolution, setAiSolution] = useState<{
+    answer: string;
+    explanation: string;
+    arabicTranslation: string | null;
+    language: "ar" | "en";
+  } | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSelectPhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (cropImageUrl) URL.revokeObjectURL(cropImageUrl);
+    setPhotoError(null);
+    setCropImageUrl(URL.createObjectURL(file));
+  };
+
+  const clearPhotoState = () => {
+    setDetectedQuestions([]);
+    setPhotoExtractedText(null);
+    setPhotoMatchSource(null);
+    setAiSolution(null);
+    setPhotoError(null);
+  };
+
+  const submitPhotoSearch = async (payload: {
+    imageBase64?: string;
+    mimeType?: string;
+    selectedQuestionText?: string;
+    selectedOptions?: string[];
+  }) => {
+    setPhotoLoading(true);
+    setPhotoError(null);
+    try {
+      const res = await studentApi<{
+        multipleDetected?: boolean;
+        detectedQuestions?: Array<{ text: string; options: string[]; language: "ar" | "en" }>;
+        matchSource?: "platform_bank" | "ai_hybrid" | "platform_similar";
+        extractedText?: string;
+        items?: SearchQuestionItem[];
+        aiSolution?: {
+          answer: string;
+          explanation: string;
+          arabicTranslation: string | null;
+          language: "ar" | "en";
+        } | null;
+        remainingToday?: number;
+      }>("/api/learning/kholasa/questions/photo-search", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      if (typeof res.remainingToday === "number") {
+        setPhotoRemainingToday(res.remainingToday);
+      }
+
+      if (cropImageUrl) {
+        URL.revokeObjectURL(cropImageUrl);
+        setCropImageUrl(null);
+      }
+
+      if (res.multipleDetected && Array.isArray(res.detectedQuestions) && res.detectedQuestions.length > 1) {
+        setDetectedQuestions(res.detectedQuestions);
+        setPhotoExtractedText(null);
+        setAiSolution(null);
+        setPhotoMatchSource(null);
+        return;
+      }
+
+      setDetectedQuestions([]);
+      setPhotoExtractedText(res.extractedText || null);
+      setPhotoMatchSource(res.matchSource || null);
+      setAiSolution(res.aiSolution || null);
+      const foundItems = Array.isArray(res.items) ? res.items : [];
+      setItems(foundItems);
+      setTotalMatched(foundItems.length);
+      setHasSearched(true);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : "تعذر قراءة السؤال من الصورة — جرّب تاني.");
+      if (cropImageUrl) {
+        URL.revokeObjectURL(cropImageUrl);
+        setCropImageUrl(null);
+      }
+    } finally {
+      setPhotoLoading(false);
+    }
+  };
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query.trim());
@@ -100,8 +204,16 @@ export function QuestionSearchTab({
           totalMatched: number;
           units: string[];
           items: SearchQuestionItem[];
+          photoSearchEnabled?: boolean;
+          photoSearchRemainingToday?: number;
         }>(`/api/learning/kholasa/questions/search?${params.toString()}`);
 
+        if (typeof res.photoSearchEnabled === "boolean") {
+          setPhotoSearchEnabled(res.photoSearchEnabled);
+        }
+        if (typeof res.photoSearchRemainingToday === "number") {
+          setPhotoRemainingToday(res.photoSearchRemainingToday);
+        }
         if (Array.isArray(res.units) && res.units.length > 0) {
           setUnits(res.units);
         }
@@ -127,6 +239,37 @@ export function QuestionSearchTab({
 
   return (
     <div className="space-y-5 text-right" dir="rtl">
+      {cropImageUrl && (
+        <PhotoQuestionCropModal
+          imageUrl={cropImageUrl}
+          submitting={photoLoading}
+          onCancel={() => {
+            if (cropImageUrl) URL.revokeObjectURL(cropImageUrl);
+            setCropImageUrl(null);
+          }}
+          onConfirm={(croppedBase64, mimeType) => {
+            void submitPhotoSearch({ imageBase64: croppedBase64, mimeType });
+          }}
+        />
+      )}
+
+      {/* Hidden inputs for Camera & Gallery */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleSelectPhotoFile}
+        className="hidden"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleSelectPhotoFile}
+        className="hidden"
+      />
+
       {/* Header & Search Box */}
       <div className="rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -163,7 +306,12 @@ export function QuestionSearchTab({
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              if (photoExtractedText || aiSolution || detectedQuestions.length > 0) {
+                clearPhotoState();
+              }
+              setQuery(e.target.value);
+            }}
             placeholder="اكتب جزءاً من السؤال أو مصطلحاً للبحث... مثال: الواجهة الأمامية، التشفير، HTTP..."
             className="w-full h-12 sm:h-13 rounded-2xl border border-border bg-background pr-12 pl-11 text-sm font-semibold text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
           />
@@ -178,6 +326,60 @@ export function QuestionSearchTab({
             </button>
           )}
         </div>
+
+        {/* Photo Question Search Bar (Beta-Gated: Visible ONLY to Admin/Test until enabled!) */}
+        {photoSearchEnabled && (
+          <div className="rounded-2xl border border-[#2563EB]/25 bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+                <Camera className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-black text-foreground">صوّر السؤال وهات الحل فوراً</span>
+                  <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-extrabold">
+                    تجريبي
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground font-semibold">
+                  حدّد السؤال بإطار القصّ — يدعم العربي والإنجليزي والأكواد (متبقي {photoRemainingToday} اليوم)
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                disabled={photoLoading || photoRemainingToday <= 0}
+                onClick={() => cameraInputRef.current?.click()}
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-extrabold text-xs h-9 px-3.5 gap-1.5"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                تصوير بالكاميرا
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={photoLoading || photoRemainingToday <= 0}
+                onClick={() => galleryInputRef.current?.click()}
+                className="rounded-xl font-bold text-xs h-9 px-3 gap-1.5 bg-card"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-[#2563EB]" />
+                اختيار صورة
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {photoError && (
+          <div className="rounded-xl border border-rose-300/70 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+            <span>{photoError}</span>
+            <button type="button" onClick={() => setPhotoError(null)} className="shrink-0">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Filters Row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -237,15 +439,158 @@ export function QuestionSearchTab({
         )}
       </div>
 
+      {/* Multi-Question Picker (When Photo Contains Multiple Stacked Questions) */}
+      {detectedQuestions.length > 1 && (
+        <div className="rounded-3xl border-2 border-[#2563EB]/40 bg-card p-5 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-foreground">
+                لقينا {detectedQuestions.length} أسئلة في الصورة — اختار السؤال اللي عاوز حله:
+              </h3>
+              <p className="text-xs text-muted-foreground">اضغط على أي سؤال عشان نجيبلك إجابته فوراً</p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={clearPhotoState} className="rounded-xl text-xs font-bold">
+              إلغاء
+            </Button>
+          </div>
+          <div className="space-y-2">
+            {detectedQuestions.map((dq, idx) => {
+              const isEn = dq.language === "en" || isPrimarilyEnglish(dq.text);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={photoLoading}
+                  onClick={() =>
+                    void submitPhotoSearch({
+                      selectedQuestionText: dq.text,
+                      selectedOptions: dq.options,
+                    })
+                  }
+                  className="w-full rounded-2xl border border-border hover:border-[#2563EB] bg-muted/30 hover:bg-[#EFF6FF]/60 dark:hover:bg-[#2563EB]/15 p-3.5 flex items-start gap-3 transition text-right"
+                >
+                  <span className="h-7 w-7 rounded-lg bg-[#2563EB] text-white text-xs font-black grid place-items-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <div
+                    dir={isEn ? "ltr" : "rtl"}
+                    className={`flex-1 min-w-0 text-xs sm:text-sm font-bold text-foreground ${
+                      isEn ? "text-left" : "text-right"
+                    }`}
+                  >
+                    <BidiStatement text={dq.text} />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Photo Extracted Banner + Hybrid AI Solution Card */}
+      {photoExtractedText && (
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-border bg-card p-3.5 flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-2.5 py-0.5 text-[10px] font-black">
+                  <Camera className="h-3 w-3" />
+                  السؤال المقروء من الصورة
+                </span>
+                {photoMatchSource === "platform_bank" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-[10px] font-black">
+                    <CheckCircle2 className="h-3 w-3" />
+                    موجود في بنك المنصة الرسمي
+                  </span>
+                )}
+              </div>
+              <div
+                dir={isPrimarilyEnglish(photoExtractedText) ? "ltr" : "rtl"}
+                className={`text-xs sm:text-sm font-bold text-foreground ${
+                  isPrimarilyEnglish(photoExtractedText) ? "text-left" : "text-right"
+                }`}
+              >
+                <BidiStatement text={photoExtractedText} />
+              </div>
+            </div>
+            <Button size="sm" variant="ghost" onClick={clearPhotoState} className="shrink-0 rounded-xl text-xs font-bold">
+              مسح
+            </Button>
+          </div>
+
+          {aiSolution && (
+            <div className="rounded-3xl border-2 border-indigo-300/60 dark:border-indigo-500/40 bg-gradient-to-bl from-indigo-50/70 to-white dark:from-indigo-500/10 dark:to-card p-5 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 text-white px-3 py-1 text-[11px] font-black">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  حل وشرح مساعد من المنهج
+                </span>
+                <span className="text-[11px] font-bold text-muted-foreground">
+                  السؤال غير مطابق حرفياً في البنك — تم حله فورياً
+                </span>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>{aiSolution.language === "en" ? "Answer" : "الإجابة"}</span>
+                </div>
+                <div
+                  dir={aiSolution.language === "en" ? "ltr" : "rtl"}
+                  className={`text-sm font-extrabold text-foreground leading-relaxed ${
+                    aiSolution.language === "en" ? "text-left" : "text-right"
+                  }`}
+                >
+                  <BidiStatement text={aiSolution.answer} />
+                </div>
+              </div>
+
+              {aiSolution.explanation && (
+                <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2">
+                  <div
+                    dir={aiSolution.language === "en" ? "ltr" : "rtl"}
+                    className={`flex items-center gap-1.5 text-xs font-black text-[#2563EB] dark:text-blue-300 ${
+                      aiSolution.language === "en" ? "text-left" : "text-right"
+                    }`}
+                  >
+                    <Lightbulb className="h-4 w-4 shrink-0" />
+                    <span>{aiSolution.language === "en" ? "Explanation" : "الشرح والتوضيح"}</span>
+                  </div>
+                  <div
+                    dir={aiSolution.language === "en" ? "ltr" : "rtl"}
+                    className={`text-xs sm:text-sm font-semibold text-foreground/90 leading-relaxed ${
+                      aiSolution.language === "en" ? "text-left" : "text-right"
+                    }`}
+                  >
+                    <BidiStatement text={aiSolution.explanation} />
+                  </div>
+                  {aiSolution.arabicTranslation && (
+                    <div
+                      dir="rtl"
+                      className="pt-2 border-t border-border text-right text-xs sm:text-sm font-semibold text-foreground/85 leading-relaxed"
+                    >
+                      <span className="font-extrabold text-[#2563EB] dark:text-blue-300 ml-1">الترجمة العربية:</span>
+                      <BidiStatement text={aiSolution.arabicTranslation} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Results Area */}
-      {loading ? (
+      {loading || photoLoading ? (
         <div className="grid place-items-center py-16">
           <div className="flex flex-col items-center gap-2.5 text-muted-foreground">
             <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            <span className="text-xs font-bold">جارٍ البحث في بنك الأسئلة...</span>
+            <span className="text-xs font-bold">
+              {photoLoading ? "جاري قراءة السؤال من الصورة والبحث في بنك المنصة..." : "جارٍ البحث في بنك الأسئلة..."}
+            </span>
           </div>
         </div>
-      ) : !hasSearched ? (
+      ) : !hasSearched && !aiSolution ? (
         <div className="rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center space-y-2">
           <HelpCircle className="h-9 w-9 text-primary/60 mx-auto" />
           <p className="text-sm font-extrabold text-foreground">ابدأ بكتابة كلمتين أو أكثر للبحث</p>
@@ -253,7 +598,7 @@ export function QuestionSearchTab({
             البحث يشمل جميع أسئلة المنهج وتقييمات الوزارة الرسمية (اختياري، صح وخطأ، ومقالي) مع الإجابة النموذجية والشرح.
           </p>
         </div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !aiSolution ? (
         <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center space-y-2">
           <Search className="h-9 w-9 text-muted-foreground/50 mx-auto" />
           <p className="text-sm font-extrabold text-foreground">لم نجد نتائج مطابقة لـ «{debouncedQuery}»</p>
