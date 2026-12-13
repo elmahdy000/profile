@@ -75,6 +75,26 @@ interface DuelsAnalyticsResponse {
     currentStreak: number;
     completedGames: number;
   }>;
+  recentChallenges?: Array<{
+    duelId: number;
+    mode: string;
+    status: string;
+    track: string;
+    unit: string;
+    lesson: string;
+    totalQuestions: number;
+    challengerId: number;
+    challengerName: string;
+    challengerScore: number;
+    challengerCorrect: number;
+    opponentId: number | null;
+    opponentName: string | null;
+    opponentScore: number;
+    opponentCorrect: number;
+    winnerId: number | null;
+    createdAt: string;
+    finishedAt: string | null;
+  }>;
   lessonUnlocks: Array<{
     subject: string;
     track: string;
@@ -419,6 +439,96 @@ export const DuelsAnalyticsTab: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* RECENT 1v1 CHALLENGES FEED: WHO CHALLENGED WHOM & ON WHAT */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-black flex items-center gap-2 text-foreground">
+                <Swords className="h-4 w-4 text-[#2563EB]" />
+                مين اتحدى مين وعلى إيه؟ (تحديات 1 ضد 1)
+              </h2>
+              <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 px-2.5 py-0.5 text-[11px] font-extrabold">
+                آخر {data.recentChallenges?.length ?? 0} تحدي
+              </span>
+            </div>
+
+            {!data.recentChallenges || data.recentChallenges.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-5 text-center text-xs text-slate-500 font-semibold">
+                لسه مفيش تحديات 1 ضد 1 مسجلة.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {data.recentChallenges.map((ch) => {
+                  const isLive = ch.status === "active";
+                  const isDone = ch.status === "completed";
+                  const isPending = ch.status === "pending" || ch.status === "awaiting_opponent";
+                  const dateLabel = new Intl.DateTimeFormat("ar-EG", {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }).format(new Date(ch.createdAt));
+
+                  return (
+                    <div
+                      key={ch.duelId}
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        isLive
+                          ? "border-emerald-300/80 bg-emerald-50/40 dark:bg-emerald-500/10"
+                          : "border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40"
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-black text-foreground">
+                          <span className={ch.winnerId === ch.challengerId ? "text-emerald-700 dark:text-emerald-300" : ""}>
+                            {ch.challengerName}
+                            {ch.winnerId === ch.challengerId ? " (فائز)" : ""}
+                          </span>
+                          <span className="rounded-md bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-1.5 py-0.5 text-[10px] font-black">
+                            ضد
+                          </span>
+                          <span className={ch.opponentId && ch.winnerId === ch.opponentId ? "text-emerald-700 dark:text-emerald-300" : "text-slate-600 dark:text-slate-300"}>
+                            {ch.opponentName ?? "في انتظار منافس (غرفة مفتوحة)"}
+                            {ch.opponentId && ch.winnerId === ch.opponentId ? " (فائز)" : ""}
+                          </span>
+                          <span className="rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 text-[10px] font-bold">
+                            {ch.track === "en" ? "لغات" : "عربي"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                          على: {ch.unit} · {ch.lesson} ({ch.totalQuestions} سؤال)
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 flex items-center sm:flex-col sm:items-end justify-between gap-1 text-left">
+                        <div className="flex items-center gap-1.5">
+                          {isLive ? (
+                            <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
+                              شغّالة لايف
+                            </span>
+                          ) : isDone ? (
+                            <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
+                              {ch.challengerScore} — {ch.opponentScore} نقطة
+                              {ch.winnerId === null && ch.opponentId ? " (تعادل)" : ""}
+                            </span>
+                          ) : isPending ? (
+                            <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-extrabold">
+                              بانتظار الدخول
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 px-2 py-0.5 text-[10px] font-bold">
+                              منتهية/ملغاة
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-400 font-semibold">{dateLabel}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* SIDE-BY-SIDE TOP LEADERS: ARABIC vs LANGUAGES */}

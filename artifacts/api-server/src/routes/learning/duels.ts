@@ -4895,6 +4895,73 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
     const topArabic = buildTrackLeaders("ar");
     const topLanguages = buildTrackLeaders("en");
 
+    // 7. Recent 1v1 / Head-to-Head Challenges Feed ("مين اتحدى مين وعلى إيه؟")
+    const h2hDuels = filteredDuels
+      .filter((d) => d.mode === "live_1v1" || d.mode === "deferred")
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 50);
+
+    const h2hDuelIds = h2hDuels.map((d) => d.id);
+    const h2hStudentIds = Array.from(
+      new Set(
+        h2hDuels.flatMap((d) => (d.opponentId ? [d.challengerId, d.opponentId] : [d.challengerId])),
+      ),
+    );
+
+    const [h2hStudentRows, h2hParticipantRows] = await Promise.all([
+      h2hStudentIds.length > 0
+        ? db
+            .select({ id: studentsTable.id, name: studentsTable.name })
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, h2hStudentIds))
+        : Promise.resolve([]),
+      h2hDuelIds.length > 0
+        ? db
+            .select({
+              duelId: duelParticipantsTable.duelId,
+              studentId: duelParticipantsTable.studentId,
+              score: duelParticipantsTable.score,
+              correctCount: duelParticipantsTable.correctCount,
+            })
+            .from(duelParticipantsTable)
+            .where(inArray(duelParticipantsTable.duelId, h2hDuelIds))
+        : Promise.resolve([]),
+    ]);
+
+    const h2hNameMap = new Map(h2hStudentRows.map((s) => [s.id, s.name]));
+    const h2hPartMap = new Map<string, { score: number; correctCount: number }>();
+    for (const p of h2hParticipantRows) {
+      h2hPartMap.set(`${p.duelId}:${p.studentId}`, {
+        score: p.score,
+        correctCount: p.correctCount,
+      });
+    }
+
+    const recentChallenges = h2hDuels.map((d) => {
+      const cStats = h2hPartMap.get(`${d.id}:${d.challengerId}`);
+      const oStats = d.opponentId ? h2hPartMap.get(`${d.id}:${d.opponentId}`) : undefined;
+      return {
+        duelId: d.id,
+        mode: d.mode,
+        status: d.status,
+        track: d.track,
+        unit: d.unit,
+        lesson: d.lesson,
+        totalQuestions: d.totalQuestions,
+        challengerId: d.challengerId,
+        challengerName: h2hNameMap.get(d.challengerId) ?? `طالب #${d.challengerId}`,
+        challengerScore: cStats?.score ?? 0,
+        challengerCorrect: cStats?.correctCount ?? 0,
+        opponentId: d.opponentId,
+        opponentName: d.opponentId ? h2hNameMap.get(d.opponentId) ?? `طالب #${d.opponentId}` : null,
+        opponentScore: oStats?.score ?? 0,
+        opponentCorrect: oStats?.correctCount ?? 0,
+        winnerId: d.winnerId,
+        createdAt: d.createdAt,
+        finishedAt: d.finishedAt,
+      };
+    });
+
     res.json({
       subjects,
       duelsPublicEnabled,
@@ -4909,6 +4976,7 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       },
       topArabic,
       topLanguages,
+      recentChallenges,
       liveSessions: filteredLive.map((r) => ({
         duelId: r.duelId,
         studentId: r.studentId,
