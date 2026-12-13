@@ -50,6 +50,7 @@ import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
+import { GroupBattleView } from "./GroupBattleView";
 import {
   fireVictoryConfetti,
   getComboBadge,
@@ -257,6 +258,10 @@ export function DuelsTab({
   } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [roomBuilderOpen, setRoomBuilderOpen] = useState<boolean>(false);
+  const [roomBuilderMode, setRoomBuilderMode] = useState<"1v1" | "group">("1v1");
+  const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 30>(20);
+  const [activeGroupDuelId, setActiveGroupDuelId] = useState<number | null>(null);
+  const [groupWsSignal, setGroupWsSignal] = useState<number>(0);
   const [roomSelectedUnits, setRoomSelectedUnits] = useState<string[]>([]);
   const [roomSelectedLessons, setRoomSelectedLessons] = useState<Array<{ unit: string; lesson: string }>>([]);
   const [historyData, setHistoryData] = useState<DuelHistoryResponse | null>(null);
@@ -490,6 +495,12 @@ export function DuelsTab({
           title: "تحدي جديد وصلك الآن",
           description: `${evt.payload.challengerName} يتحداك في ${evt.payload.lesson}`,
         });
+      } else if (evt.payload?.isGroupBattle) {
+        if (evt.type === "duel:declined") {
+          toast({ title: "تم إلغاء البطولة الجماعية من صاحب الغرفة" });
+        }
+        setGroupWsSignal((s) => s + 1);
+        return;
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
         setIncomingChallenge(null);
@@ -546,14 +557,20 @@ export function DuelsTab({
       const nextUrl =
         window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
       window.history.replaceState({}, "", nextUrl);
-      void studentApi<{ duelId: number }>("/api/learning/duels/room/join", {
+      void studentApi<{ duelId: number; isGroupBattle?: boolean }>("/api/learning/duels/room/join", {
         method: "POST",
         body: JSON.stringify({
           roomCode: roomParam || undefined,
           roomId: Number.isInteger(ridParam) && ridParam > 0 ? ridParam : undefined,
         }),
       })
-        .then((res) => loadDuel(res.duelId))
+        .then((res) => {
+          if (res.isGroupBattle) {
+            setActiveGroupDuelId(res.duelId);
+            return;
+          }
+          void loadDuel(res.duelId);
+        })
         .catch((err) => {
           toast({
             title: "تعذر دخول الغرفة الخاصة",
@@ -828,12 +845,16 @@ export function DuelsTab({
     }
     setJoiningRoom(true);
     try {
-      const res = await studentApi<{ duelId: number }>("/api/learning/duels/room/join", {
+      const res = await studentApi<{ duelId: number; isGroupBattle?: boolean }>("/api/learning/duels/room/join", {
         method: "POST",
         body: JSON.stringify({ roomCode: clean }),
       });
       setRoomCodeInput("");
-      await loadDuel(res.duelId);
+      if (res.isGroupBattle) {
+        setActiveGroupDuelId(res.duelId);
+      } else {
+        await loadDuel(res.duelId);
+      }
     } catch (err) {
       toast({
         title: "تعذر دخول الغرفة",
@@ -918,11 +939,12 @@ export function DuelsTab({
     void loadHistory(historyFilter);
   };
 
-  const handleOpenRoomBuilder = () => {
+  const handleOpenRoomBuilder = (mode: "1v1" | "group" = "1v1") => {
     if (isMistakeGateActive) {
       setMistakeGateOpen(true);
       return;
     }
+    setRoomBuilderMode(mode);
     if (roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0 && nextActiveLesson) {
       setRoomSelectedLessons([{ unit: nextActiveLesson.unit, lesson: nextActiveLesson.lesson }]);
     }
@@ -937,28 +959,47 @@ export function DuelsTab({
     }
     setCreatingRoom(true);
     try {
-      const res = await studentApi<{ duelId: number; roomCode: string; scopeLabel?: string }>(
-        "/api/learning/duels/room/create",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            subject: activeSubject,
-            selectedUnits: roomSelectedUnits,
-            selectedLessons: roomSelectedLessons,
-            questionCount: selectedQuestionCount,
-            questionFilter: selectedQuestionFilter,
-          }),
-        },
-      );
-      setRoomBuilderOpen(false);
-      setActiveRoom({
-        duelId: res.duelId,
-        roomCode: res.roomCode,
-        scopeLabel: res.scopeLabel,
-      });
+      if (roomBuilderMode === "group") {
+        const res = await studentApi<{ duelId: number; roomCode: string; scopeLabel?: string }>(
+          "/api/learning/duels/group/create",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              subject: activeSubject,
+              selectedUnits: roomSelectedUnits,
+              selectedLessons: roomSelectedLessons,
+              questionCount: selectedQuestionCount,
+              questionFilter: selectedQuestionFilter,
+              perQuestionSec: groupPerQuestionSec,
+            }),
+          },
+        );
+        setRoomBuilderOpen(false);
+        setActiveGroupDuelId(res.duelId);
+      } else {
+        const res = await studentApi<{ duelId: number; roomCode: string; scopeLabel?: string }>(
+          "/api/learning/duels/room/create",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              subject: activeSubject,
+              selectedUnits: roomSelectedUnits,
+              selectedLessons: roomSelectedLessons,
+              questionCount: selectedQuestionCount,
+              questionFilter: selectedQuestionFilter,
+            }),
+          },
+        );
+        setRoomBuilderOpen(false);
+        setActiveRoom({
+          duelId: res.duelId,
+          roomCode: res.roomCode,
+          scopeLabel: res.scopeLabel,
+        });
+      }
     } catch (err) {
       toast({
-        title: "تعذر إنشاء الغرفة الخاصة",
+        title: roomBuilderMode === "group" ? "تعذر إنشاء البطولة الجماعية" : "تعذر إنشاء الغرفة الخاصة",
         description: err instanceof Error ? err.message : "حاول مرة تانية",
         variant: "destructive",
       });
@@ -1567,11 +1608,19 @@ export function DuelsTab({
         <div className="flex items-center justify-between gap-2 shrink-0">
           <div>
             <h2 className="text-base font-extrabold text-foreground flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-[#2563EB]" />
-              اختار الوحدات أو الدروس للغرفة الخاصة
+              {roomBuilderMode === "group" ? (
+                <Users className="h-5 w-5 text-violet-600" />
+              ) : (
+                <KeyRound className="h-5 w-5 text-[#2563EB]" />
+              )}
+              {roomBuilderMode === "group"
+                ? "اعمل بطولة جماعية لايف (3 – 30 طالب)"
+                : "اختار الوحدات أو الدروس للغرفة الخاصة"}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              تقدر تختار وحدة كاملة، أكتر من وحدة، أو دروس محددة تتنافسوا عليها
+              {roomBuilderMode === "group"
+                ? "الكل يدخل بكود 4 أرقام، ويشوف ترتيبه بيتحرك لايف بعد كل سؤال!"
+                : "تقدر تختار وحدة كاملة، أكتر من وحدة، أو دروس محددة تتنافسوا عليها"}
             </p>
           </div>
           <button
@@ -1581,6 +1630,34 @@ export function DuelsTab({
             className="h-8 w-8 rounded-lg border border-border grid place-items-center text-muted-foreground hover:text-foreground shrink-0"
           >
             <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher: 1v1 vs Group Battle Royale */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRoomBuilderMode("1v1")}
+            className={`h-9 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              roomBuilderMode === "1v1"
+                ? "bg-[#2563EB] text-white shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Swords className="h-3.5 w-3.5" />
+            تحدّي 1 ضد 1
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoomBuilderMode("group")}
+            className={`h-9 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              roomBuilderMode === "group"
+                ? "bg-violet-600 text-white shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            بطولة جماعية (3–30)
           </button>
         </div>
 
@@ -1702,15 +1779,49 @@ export function DuelsTab({
               ))}
             </div>
           </div>
+          {roomBuilderMode === "group" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+              <span className="text-xs font-extrabold flex items-center gap-1">
+                <Timer className="h-3.5 w-3.5 text-violet-600" />
+                وقت كل سؤال:
+              </span>
+              <div className="flex items-center gap-1.5">
+                {([15, 20, 30] as const).map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setGroupPerQuestionSec(sec)}
+                    className={`h-7 px-2.5 rounded-lg text-xs font-extrabold tabular-nums ${
+                      groupPerQuestionSec === sec
+                        ? "bg-violet-600 text-white"
+                        : "bg-card border border-border/70 text-muted-foreground"
+                    }`}
+                  >
+                    {sec} ثانية
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <Button
           disabled={creatingRoom || (roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0)}
           onClick={() => void handleCreateCustomScopeRoom()}
-          className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm gap-2 shrink-0"
+          className={`w-full h-11 rounded-xl text-white font-bold text-sm gap-2 shrink-0 ${
+            roomBuilderMode === "group"
+              ? "bg-violet-600 hover:bg-violet-700"
+              : "bg-[#2563EB] hover:bg-[#1D4ED8]"
+          }`}
         >
-          {creatingRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-          اعمل الغرفة وطلّع الكود (
+          {creatingRoom ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : roomBuilderMode === "group" ? (
+            <Users className="h-4 w-4" />
+          ) : (
+            <KeyRound className="h-4 w-4" />
+          )}
+          {roomBuilderMode === "group" ? "افتح البطولة الجماعية وطلّع الكود (" : "اعمل الغرفة وطلّع الكود ("}
           {roomSelectedUnits.length > 0 && `${roomSelectedUnits.length} وحدة`}
           {roomSelectedUnits.length > 0 && roomSelectedLessons.length > 0 && " + "}
           {roomSelectedLessons.length > 0 && `${roomSelectedLessons.length} درس`}
@@ -1900,6 +2011,22 @@ export function DuelsTab({
           <span className="text-sm font-semibold">بنجهزلك ساحة اللعب...</span>
         </div>
       </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 0: GROUP BATTLE ROYALE / KAHOOT LIVE (3-30 PLAYERS)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (activeGroupDuelId !== null) {
+    return (
+      <GroupBattleView
+        duelId={activeGroupDuelId}
+        wsSignal={groupWsSignal}
+        onExit={() => {
+          setActiveGroupDuelId(null);
+          void loadOverview(activeSubject || undefined);
+        }}
+      />
     );
   }
 
@@ -4233,9 +4360,11 @@ export function DuelsTab({
         <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300">
-              {overview.activeDuels[0].status === "active"
-                ? "عندك جولة لسه ما خلصتش"
-                : "عندك تحدي مستني ردك"}
+              {overview.activeDuels[0].mode === "group_battle"
+                ? "عندك بطولة جماعية شغالة دلوقتي"
+                : overview.activeDuels[0].status === "active"
+                  ? "عندك جولة لسه ما خلصتش"
+                  : "عندك تحدي مستني ردك"}
             </p>
             <p className="text-sm font-bold text-foreground truncate mt-0.5">
               {/^\d{4}-\d{2}-\d{2}$/.test(overview.activeDuels[0].lesson)
@@ -4244,7 +4373,15 @@ export function DuelsTab({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {overview.activeDuels[0].status === "active" ? (
+            {overview.activeDuels[0].mode === "group_battle" ? (
+              <Button
+                size="sm"
+                className="rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs"
+                onClick={() => setActiveGroupDuelId(overview.activeDuels[0].id)}
+              >
+                ارجع للبطولة
+              </Button>
+            ) : overview.activeDuels[0].status === "active" ? (
               <Button
                 size="sm"
                 className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
@@ -4356,9 +4493,9 @@ export function DuelsTab({
               <Swords className="h-5 w-5 text-white" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-black truncate">تحدّى صاحبك 1 ضد 1 لايف</h2>
+              <h2 className="text-base font-black truncate">غرف التنافس المباشر لايف</h2>
               <p className="text-xs text-blue-100 font-semibold truncate">
-                العبوا قصاد بعض في نفس اللحظة وشوفوا مين أسرع!
+                العب 1 ضد 1 أو بطولة جماعية (3 – 30 طالب) بترتيب لايف!
               </p>
             </div>
           </div>
@@ -4369,34 +4506,44 @@ export function DuelsTab({
         </div>
 
         <div className="p-4 space-y-3">
-          {/* Primary Room Actions */}
+          {/* Primary Room Actions: 1v1 + Group Battle Royale */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <Button
               disabled={creatingRoom}
-              onClick={handleOpenRoomBuilder}
+              onClick={() => handleOpenRoomBuilder("1v1")}
               className="h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] border-b-2 border-[#1E40AF] text-white font-extrabold text-xs gap-1.5 shadow-xs"
             >
               {creatingRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : <Swords className="h-4 w-4" />}
-              اعمل غرفة (اختار الدروس)
+              غرفة 1 ضد 1 (اختار الدروس)
             </Button>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                value={roomCodeInput}
-                onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                placeholder="كود 4 أرقام"
-                className="flex-1 min-w-0 h-11 rounded-xl border border-border bg-muted/40 px-3 text-center text-sm font-black tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB] focus:bg-background"
-              />
-              <Button
-                disabled={joiningRoom || roomCodeInput.length !== 4}
-                onClick={() => void handleJoinPrivateRoomByCode()}
-                className="shrink-0 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 border-b-2 border-emerald-800 text-white font-extrabold text-xs px-4"
-              >
-                {joiningRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : "ادخل"}
-              </Button>
-            </div>
+            <Button
+              disabled={creatingRoom}
+              onClick={() => handleOpenRoomBuilder("group")}
+              className="h-11 rounded-xl bg-violet-600 hover:bg-violet-700 border-b-2 border-violet-800 text-white font-extrabold text-xs gap-1.5 shadow-xs"
+            >
+              {creatingRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}
+              بطولة جماعية (3 – 30 طالب)
+            </Button>
+          </div>
+
+          {/* Join any 1v1 or Group Battle room by 4-digit code */}
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={roomCodeInput}
+              onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="معاك كود غرفة 4 أرقام؟ اكتبه هنا"
+              className="flex-1 min-w-0 h-11 rounded-xl border border-border bg-muted/40 px-3 text-center text-sm font-black tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB] focus:bg-background"
+            />
+            <Button
+              disabled={joiningRoom || roomCodeInput.length !== 4}
+              onClick={() => void handleJoinPrivateRoomByCode()}
+              className="shrink-0 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 border-b-2 border-emerald-800 text-white font-extrabold text-xs px-5"
+            >
+              {joiningRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : "ادخل"}
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">

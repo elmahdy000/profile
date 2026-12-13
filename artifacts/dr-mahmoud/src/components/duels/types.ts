@@ -92,6 +92,7 @@ export interface DuelOverviewResponse {
   units: DuelUnitGroup[];
   activeDuels: Array<{
     id: number;
+    mode?: string;
     status: string;
     unit: string;
     lesson: string;
