@@ -1046,6 +1046,36 @@ export function DuelsTab({
     }
   };
 
+  const handleContinueLessonCoverage = async (res: DuelResultResponse) => {
+    if (!res.lessonCoverage || res.lessonCoverage.remainingQuestions <= 0 || startingFallback) return;
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    setStartingFallback("solo");
+    try {
+      const nextRes = await studentApi<{ duelId: number }>("/api/learning/duels/solo-trial", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: res.subject,
+          unit: res.unit,
+          lesson: res.lesson,
+          questionCount: res.lessonCoverage.nextBatchCount,
+          unseenOnly: true,
+        }),
+      });
+      await loadDuel(nextRes.duelId);
+    } catch (err) {
+      toast({
+        title: "تعذر بدء باقي أسئلة الدرس",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setStartingFallback(null);
+    }
+  };
+
   const handleStartSurvival = async (lessonOverride?: DuelLessonCard) => {
     const target = lessonOverride ?? selectedLesson;
     if (!target || !activeSubject || startingFallback) return;
@@ -2738,6 +2768,57 @@ export function DuelsTab({
             </p>
           </div>
         </div>
+
+        {/* Continue Covering Unseen Lesson Questions Card (Zero Repeated Questions!) */}
+        {result.lessonCoverage && (
+          result.lessonCoverage.remainingQuestions > 0 ? (
+            <div className="rounded-2xl border-2 border-[#2563EB]/30 bg-gradient-to-bl from-[#EFF6FF] to-white dark:from-[#2563EB]/15 dark:to-card p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-9 w-9 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+                    <Sparkles className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-foreground">
+                      لسه فاضل {result.lessonCoverage.remainingQuestions} سؤال جديد في الدرس ده!
+                    </p>
+                    <p className="text-xs text-muted-foreground font-semibold">
+                      غطّيت {result.lessonCoverage.solvedQuestions} من {result.lessonCoverage.totalQuestions} سؤال ({result.lessonCoverage.coveragePercent}%) — بدون أي سؤال مكرر
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2.5 py-1 text-[11px] font-black tabular-nums">
+                  +{result.lessonCoverage.estimatedBonusPoints} نقطة
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-emerald-500 to-[#2563EB] transition-all duration-500"
+                  style={{ width: `${Math.max(4, result.lessonCoverage.coveragePercent)}%` }}
+                />
+              </div>
+              <Button
+                disabled={startingFallback === "solo"}
+                onClick={() => void handleContinueLessonCoverage(result)}
+                className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] border-b-2 border-[#1E40AF] text-white font-extrabold text-xs sm:text-sm gap-2 shadow-xs"
+              >
+                {startingFallback === "solo" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4 fill-white" />
+                )}
+                كمّل {result.lessonCoverage.nextBatchCount} أسئلة جديدة (تغطية الدرس واكسب نقط تاني)
+              </Button>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-[#ECFDF5] dark:bg-emerald-500/15 p-3.5 flex items-center gap-2.5">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <p className="text-xs sm:text-sm font-extrabold text-emerald-800 dark:text-emerald-200">
+                عاش يا بطل! غطّيت 100% من أسئلة الدرس ده ({result.lessonCoverage.totalQuestions} سؤال) بالكامل!
+              </p>
+            </div>
+          )
+        )}
 
         {/* Unit Blitz Lesson Breakdown */}
         {result.unitBlitzEvaluation && result.unitBlitzEvaluation.lessonBreakdown.length > 0 && (

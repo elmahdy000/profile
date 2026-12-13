@@ -547,6 +547,7 @@ async function selectDuelQuestions(
   lesson: string,
   limit = DUEL_QUESTION_COUNT,
   questionFilter: DuelQuestionFilter = "all",
+  unseenOnly = false,
 ): Promise<DuelQuestionSnapshotItem[]> {
   const track = getStudentTrack(student);
   const rows = await db
@@ -634,10 +635,10 @@ async function selectDuelQuestions(
 
   const picked: typeof eligible = [];
   picked.push(...pickBalancedFromPool(unseenPool, limit - picked.length));
-  if (picked.length < limit) {
+  if (!unseenOnly && picked.length < limit) {
     picked.push(...pickBalancedFromPool(missedPool, limit - picked.length));
   }
-  if (picked.length < limit) {
+  if (!unseenOnly && picked.length < limit) {
     picked.push(...pickBalancedFromPool(masteredPool, limit - picked.length));
   }
 
@@ -2702,10 +2703,25 @@ router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, as
       return;
     }
 
-    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const unseenOnly = Boolean(req.body?.unseenOnly);
+    const questionCount = unseenOnly
+      ? Math.max(1, Math.min(25, Number(req.body?.questionCount) || DUEL_QUESTION_COUNT))
+      : parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
-    if (questions.length < 3) {
+    const questions = await selectDuelQuestions(
+      student,
+      subject,
+      unit,
+      lesson,
+      questionCount,
+      questionFilter,
+      unseenOnly,
+    );
+    if (unseenOnly && questions.length === 0) {
+      res.status(400).json({ error: "عاش يا بطل! غطّيت كل أسئلة الدرس ده بالكامل!" });
+      return;
+    }
+    if (!unseenOnly && questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
     }
@@ -3388,10 +3404,25 @@ router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, asyn
       return;
     }
 
-    const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
+    const unseenOnly = Boolean(req.body?.unseenOnly);
+    const questionCount = unseenOnly
+      ? Math.max(1, Math.min(25, Number(req.body?.questionCount) || DUEL_QUESTION_COUNT))
+      : parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
-    if (questions.length < 3) {
+    const questions = await selectDuelQuestions(
+      student,
+      subject,
+      unit,
+      lesson,
+      questionCount,
+      questionFilter,
+      unseenOnly,
+    );
+    if (unseenOnly && questions.length === 0) {
+      res.status(400).json({ error: "عاش يا بطل! غطّيت كل أسئلة الدرس ده بالكامل!" });
+      return;
+    }
+    if (!unseenOnly && questions.length < 3) {
       res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
       return;
     }
@@ -4381,6 +4412,72 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       unitBlitzEvaluation = { tierLabel, tierGrade, lessonBreakdown };
     }
 
+    // Compute lesson coverage so students can immediately continue with UNSEEN questions & earn more points!
+    let lessonCoverage: {
+      totalQuestions: number;
+      solvedQuestions: number;
+      remainingQuestions: number;
+      coveragePercent: number;
+      nextBatchCount: number;
+      estimatedBonusPoints: number;
+    } | null = null;
+
+    const isSingleRealLesson =
+      duel.mode !== "unit_blitz" &&
+      duel.mode !== "daily_challenge" &&
+      duel.mode !== "definitions" &&
+      !duel.lesson.includes(" + ") &&
+      !duel.lesson.startsWith("مختار:") &&
+      !duel.unit.includes("وحدات مختارة") &&
+      !duel.unit.includes("دروس مختارة");
+
+    if (isSingleRealLesson) {
+      const trackForCoverage = getStudentTrack(student);
+      const lessonRows = await db
+        .select()
+        .from(questionBankTable)
+        .where(and(eq(questionBankTable.unit, duel.unit), eq(questionBankTable.lesson, duel.lesson)));
+
+      const eligibleIds = new Set<number>();
+      for (const row of lessonRows) {
+        if (!isRowForStudentTrack(row, student)) continue;
+        if (normalizeSubjectForTrack(row.subject, trackForCoverage) !== duel.subject) continue;
+        if (!resolveQuestionType(row.question)) continue;
+        eligibleIds.add(row.id);
+      }
+
+      if (eligibleIds.size > 0) {
+        const duelSeenRows = await db
+          .select({ questionBankId: duelAnswersTable.questionBankId })
+          .from(duelAnswersTable)
+          .where(
+            and(
+              eq(duelAnswersTable.studentId, student.id),
+              sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
+            ),
+          );
+
+        const solvedInLesson = new Set<number>();
+        for (const r of duelSeenRows) {
+          if (r.questionBankId && eligibleIds.has(r.questionBankId)) solvedInLesson.add(r.questionBankId);
+        }
+
+        const totalQuestions = eligibleIds.size;
+        const solvedQuestions = solvedInLesson.size;
+        const remainingQuestions = Math.max(0, totalQuestions - solvedQuestions);
+        const coveragePercent = Math.min(100, Math.round((solvedQuestions / totalQuestions) * 100));
+        const nextBatchCount = Math.min(10, remainingQuestions);
+        lessonCoverage = {
+          totalQuestions,
+          solvedQuestions,
+          remainingQuestions,
+          coveragePercent,
+          nextBatchCount,
+          estimatedBonusPoints: nextBatchCount * 15,
+        };
+      }
+    }
+
     res.json({
       id: duel.id,
       mode: duel.mode,
@@ -4400,6 +4497,7 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       accuracyPercent,
       fastestAnswerMs,
       unitBlitzEvaluation,
+      lessonCoverage,
       me: {
         studentId: student.id,
         name: meRow.studentName,

@@ -237,6 +237,14 @@ export interface DuelResultResponse {
     tierGrade: "excellent" | "very_good" | "good" | "needs_review";
     lessonBreakdown: Array<{ lesson: string; correct: number; total: number; accuracy: number }>;
   } | null;
+  lessonCoverage?: {
+    totalQuestions: number;
+    solvedQuestions: number;
+    remainingQuestions: number;
+    coveragePercent: number;
+    nextBatchCount: number;
+    estimatedBonusPoints: number;
+  } | null;
   me: {
     studentId: number;
     name: string;
