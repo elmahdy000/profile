@@ -4034,8 +4034,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     const nextCorrect = participant.correctCount + (isCorrect ? 1 : 0);
     const finished =
       nextIndex >= duel.totalQuestions ||
-      (duel.mode === "survival" && heartsLeft === 0) ||
-      (duel.mode === "millionaire" && !isCorrect);
+      (duel.mode === "survival" && heartsLeft === 0);
     const nextScore = participant.score + pointsAwarded;
     const nextTotalTime = participant.totalTimeMs + timeMs;
 
