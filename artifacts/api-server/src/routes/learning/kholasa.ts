@@ -1020,41 +1020,53 @@ async function callGeminiJson(
   apiKey: string,
   parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>,
 ): Promise<any> {
-  const models = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
+  // Ultra-fast Flash Lite first for ~1.5-3s latency, falling back to full Flash
+  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"];
   let lastErr: Error | null = null;
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            temperature: 0.15,
-            responseMimeType: "application/json",
-            maxOutputTokens: 1600,
-          },
-        }),
-      });
-      if (!resp.ok) {
-        const errBody = await resp.text().catch(() => "");
-        lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 180)}`);
-        continue;
+    for (const disableThinking of [true, false]) {
+      try {
+        const generationConfig: Record<string, unknown> = {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          maxOutputTokens: 1200,
+        };
+        if (disableThinking) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig,
+          }),
+        });
+        if (!resp.ok) {
+          const errBody = await resp.text().catch(() => "");
+          lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 180)}`);
+          // If 400 was caused by thinkingConfig not supported on this model, retry once without it
+          if (disableThinking && resp.status === 400 && /thinking/i.test(errBody)) {
+            continue;
+          }
+          break;
+        }
+        const data = (await resp.json()) as any;
+        const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!textOut) {
+          lastErr = new Error(`Gemini ${model} returned empty content`);
+          break;
+        }
+        const cleaned = String(textOut)
+          .replace(/^```json\s*/i, "")
+          .replace(/```\s*$/i, "")
+          .trim();
+        return JSON.parse(cleaned);
+      } catch (e) {
+        lastErr = e instanceof Error ? e : new Error(String(e));
+        break;
       }
-      const data = (await resp.json()) as any;
-      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!textOut) {
-        lastErr = new Error(`Gemini ${model} returned empty content`);
-        continue;
-      }
-      const cleaned = String(textOut)
-        .replace(/^```json\s*/i, "")
-        .replace(/```\s*$/i, "")
-        .trim();
-      return JSON.parse(cleaned);
-    } catch (e) {
-      lastErr = e instanceof Error ? e : new Error(String(e));
     }
   }
   throw lastErr ?? new Error("Gemini request failed");
@@ -1100,6 +1112,12 @@ router.post("/learning/kholasa/questions/photo-search", requireStudent, async (r
     let extractedText = selectedQuestionText;
     let extractedOptions = selectedOptions;
     let detectedLang: "ar" | "en" = /[\u0600-\u06FF]/.test(selectedQuestionText) ? "ar" : "en";
+    let precomputedAiSolution: {
+      answer: string;
+      explanation: string;
+      arabicTranslation: string | null;
+      language: "ar" | "en";
+    } | null = null;
 
     if (!extractedText) {
       if (!imageBase64Raw) {
@@ -1112,18 +1130,17 @@ router.post("/learning/kholasa/questions/photo-search", requireStudent, async (r
         return;
       }
 
-      const ocrPrompt = `You are a super-fast, accurate OCR assistant for Egyptian high-school Programming & AI exams (Arabic and English Languages tracks).
-Look at the attached photo and extract EVERY distinct exam/homework question visible in the image.
-Rules:
-- Keep Arabic text in exact Arabic and English/code text in exact English (preserve code snippets accurately).
-- Ignore page headers, watermarks, page numbers, and decorative labels.
-- If the student already cropped to 1 question, return 1 item in "questions".
-- If multiple distinct questions appear stacked on the page, return each one separately (up to 8).
-- Return STRICT JSON ONLY:
+      // Single-shot fast OCR + Solve (avoids a slow 2nd Gemini round-trip!)
+      const ocrPrompt = `Fast OCR & solver for Egyptian Baccalaureate Programming & AI exams (Arabic & English tracks).
+Extract every distinct question in the image (ignore headers/page numbers).
+- If ONLY 1 question is in the image: ALSO include a concise, accurate "solution" object for it:
+  - If English: "answer" & "explanation" in clear English, plus "arabicTranslation" in Arabic.
+  - If Arabic: "answer" & "explanation" in clear Arabic, "arabicTranslation": null.
+- If MULTIPLE questions are in the image: set "solution": null and list up to 8 questions.
+Return STRICT JSON ONLY:
 {
-  "questions": [
-    { "text": "clean question prompt", "options": ["opt1", "opt2"], "language": "ar" | "en" }
-  ]
+  "questions": [{ "text": "...", "options": ["..."], "language": "ar" | "en" }],
+  "solution": { "answer": "...", "explanation": "...", "arabicTranslation": null | "...", "language": "ar" | "en" } | null
 }`;
 
       const ocrJson = await callGeminiJson(apiKey, [
@@ -1171,6 +1188,16 @@ Rules:
       extractedText = detected[0].text;
       extractedOptions = detected[0].options;
       detectedLang = detected[0].language;
+      if (ocrJson?.solution?.answer) {
+        precomputedAiSolution = {
+          answer: String(ocrJson.solution.answer).trim(),
+          explanation: String(ocrJson.solution.explanation || "").trim(),
+          arabicTranslation: ocrJson.solution.arabicTranslation
+            ? String(ocrJson.solution.arabicTranslation).trim()
+            : null,
+          language: ocrJson.solution.language === "en" ? "en" : detectedLang,
+        };
+      }
     }
 
     // ── Search Platform Banks (MCQ + Essay + Official Unit 3-4 Assessments) ──
@@ -1382,9 +1409,12 @@ Rules:
       language: "ar" | "en";
     } | null = null;
 
-    // Hybrid Smart Fallback: if no high-confidence official match in platform bank, generate a curriculum-aligned AI solution
+    // Hybrid Smart Fallback: if no high-confidence official match in platform bank, use precomputed single-shot AI solution (or solve if picked from multi-question list)
     if (topScore < 62) {
-      const solvePrompt = `You are a senior Programming & AI teacher for the Egyptian Baccalaureate curriculum (Dr. Mahmoud Elmahdy Platform).
+      if (precomputedAiSolution) {
+        aiSolution = precomputedAiSolution;
+      } else {
+        const solvePrompt = `You are a senior Programming & AI teacher for the Egyptian Baccalaureate curriculum (Dr. Mahmoud Elmahdy Platform).
 Solve the following student question accurately and clearly.
 Question: ${extractedText}
 ${extractedOptions.length > 0 ? `Options:\n${extractedOptions.map((o, i) => `${i + 1}. ${o}`).join("\n")}` : ""}
@@ -1400,18 +1430,19 @@ Return STRICT JSON ONLY:
   "arabicTranslation": "الترجمة العربية للشرح لو السؤال إنجليزي أو null لو عربي",
   "language": "ar" | "en"
 }`;
-      try {
-        const solved = await callGeminiJson(apiKey, [{ text: solvePrompt }]);
-        if (solved?.answer) {
-          aiSolution = {
-            answer: String(solved.answer).trim(),
-            explanation: String(solved.explanation || "").trim(),
-            arabicTranslation: solved.arabicTranslation ? String(solved.arabicTranslation).trim() : null,
-            language: solved.language === "en" ? "en" : detectedLang,
-          };
+        try {
+          const solved = await callGeminiJson(apiKey, [{ text: solvePrompt }]);
+          if (solved?.answer) {
+            aiSolution = {
+              answer: String(solved.answer).trim(),
+              explanation: String(solved.explanation || "").trim(),
+              arabicTranslation: solved.arabicTranslation ? String(solved.arabicTranslation).trim() : null,
+              language: solved.language === "en" ? "en" : detectedLang,
+            };
+          }
+        } catch {
+          // Non-fatal: still return closest platform matches
         }
-      } catch {
-        // Non-fatal: still return closest platform matches
       }
     }
 

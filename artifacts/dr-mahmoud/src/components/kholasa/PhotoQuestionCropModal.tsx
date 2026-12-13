@@ -112,7 +112,7 @@ export function PhotoQuestionCropModal({
     const sw = Math.max(20, Math.round(box.w * img.naturalWidth));
     const sh = Math.max(20, Math.round(box.h * img.naturalHeight));
 
-    const maxDim = 1100;
+    const maxDim = 820;
     const scale = Math.min(1, maxDim / Math.max(sw, sh));
     const outW = Math.max(1, Math.round(sw * scale));
     const outH = Math.max(1, Math.round(sh * scale));
@@ -127,7 +127,7 @@ export function PhotoQuestionCropModal({
     ctx.fillRect(0, 0, outW, outH);
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.76);
     onConfirm(dataUrl, "image/jpeg");
   };
 
