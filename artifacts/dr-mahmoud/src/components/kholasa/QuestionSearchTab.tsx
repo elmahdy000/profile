@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { motion } from "framer-motion";
 import {
   Search,
   CheckCircle2,
@@ -86,6 +87,8 @@ export function QuestionSearchTab({
   const [photoSearchEnabled, setPhotoSearchEnabled] = useState(false);
   const [photoRemainingToday, setPhotoRemainingToday] = useState<number>(15);
   const [cropImageUrl, setCropImageUrl] = useState<string | null>(null);
+  const [scanningPreviewUrl, setScanningPreviewUrl] = useState<string | null>(null);
+  const [scanStageIdx, setScanStageIdx] = useState(0);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [detectedQuestions, setDetectedQuestions] = useState<
@@ -125,8 +128,18 @@ export function QuestionSearchTab({
     selectedQuestionText?: string;
     selectedOptions?: string[];
   }) => {
+    if (payload.imageBase64) {
+      setScanningPreviewUrl(payload.imageBase64);
+    }
+    if (cropImageUrl) {
+      URL.revokeObjectURL(cropImageUrl);
+      setCropImageUrl(null);
+    }
+    setScanStageIdx(0);
     setPhotoLoading(true);
     setPhotoError(null);
+    const t1 = window.setTimeout(() => setScanStageIdx(1), 1200);
+    const t2 = window.setTimeout(() => setScanStageIdx(2), 2600);
     try {
       const res = await studentApi<{
         multipleDetected?: boolean;
@@ -178,6 +191,8 @@ export function QuestionSearchTab({
         setCropImageUrl(null);
       }
     } finally {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       setPhotoLoading(false);
     }
   };
@@ -581,13 +596,72 @@ export function QuestionSearchTab({
       )}
 
       {/* Results Area */}
-      {loading || photoLoading ? (
+      {photoLoading ? (
+        <div className="rounded-3xl border-2 border-[#2563EB]/30 bg-card p-5 sm:p-6 shadow-md space-y-4 overflow-hidden">
+          {/* Animated Laser Scanner over the actual cropped photo */}
+          {scanningPreviewUrl && (
+            <div className="relative mx-auto max-w-md rounded-2xl overflow-hidden border border-[#2563EB]/40 bg-slate-950 shadow-inner">
+              <img
+                src={scanningPreviewUrl}
+                alt="جاري مسح السؤال"
+                className="w-full max-h-52 object-contain opacity-85"
+              />
+              {/* Glowing Animated Laser Sweep */}
+              <motion.div
+                initial={{ top: "0%" }}
+                animate={{ top: ["4%", "92%", "4%"] }}
+                transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
+                className="pointer-events-none absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent shadow-[0_0_18px_4px_rgba(37,99,235,0.85)]"
+              />
+              <motion.div
+                initial={{ opacity: 0.15 }}
+                animate={{ opacity: [0.12, 0.28, 0.12] }}
+                transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
+                className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#2563EB]/25 via-transparent to-[#2563EB]/25"
+              />
+              <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-slate-950/80 border border-blue-400/40 text-blue-200 px-2.5 py-1 text-[10px] font-black">
+                <span className="h-2 w-2 rounded-full bg-sky-400 animate-ping" />
+                جاري المسح الذكي...
+              </span>
+            </div>
+          )}
+
+          {/* Live 3-Step Scan Progress */}
+          <div className="max-w-md mx-auto space-y-2.5">
+            <div className="flex items-center justify-center gap-2 text-sm font-black text-foreground">
+              <Sparkles className="h-4 w-4 text-[#2563EB] animate-pulse" />
+              <span>
+                {scanStageIdx === 0
+                  ? "بنقرأ السؤال من الصورة بدقة..."
+                  : scanStageIdx === 1
+                    ? "بندوّر عليه في بنك المنصة والتقييمات..."
+                    : "بنجهّزلك الإجابة الصحيحة والشرح..."}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {["قراءة الصورة", "بحث في البنك", "تجهيز الحل"].map((label, idx) => {
+                const active = idx <= scanStageIdx;
+                return (
+                  <div
+                    key={label}
+                    className={`rounded-xl px-2 py-1.5 text-center text-[11px] font-extrabold transition-all ${
+                      active
+                        ? "bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 border border-[#2563EB]/30"
+                        : "bg-muted/50 text-muted-foreground border border-transparent"
+                    }`}
+                  >
+                    {label}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : loading ? (
         <div className="grid place-items-center py-16">
           <div className="flex flex-col items-center gap-2.5 text-muted-foreground">
             <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            <span className="text-xs font-bold">
-              {photoLoading ? "جاري قراءة السؤال من الصورة والبحث في بنك المنصة..." : "جارٍ البحث في بنك الأسئلة..."}
-            </span>
+            <span className="text-xs font-bold">جارٍ البحث في بنك الأسئلة...</span>
           </div>
         </div>
       ) : !hasSearched && !aiSolution ? (

@@ -1016,57 +1016,73 @@ function extractMeaningfulTokens(raw: string): string[] {
     .filter((t) => t.length >= 2 && !PHOTO_STOP_WORDS.has(t));
 }
 
+let cachedWorkingGemini: { model: string; disableThinking: boolean } | null = null;
+
 async function callGeminiJson(
   apiKey: string,
   parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>,
 ): Promise<any> {
-  // Ultra-fast Flash Lite first for ~1.5-3s latency, falling back to full Flash
-  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"];
-  let lastErr: Error | null = null;
-  for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const defaultModels = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"];
+  const attempts: Array<{ model: string; disableThinking: boolean }> = [];
+  if (cachedWorkingGemini) {
+    attempts.push(cachedWorkingGemini);
+  }
+  for (const model of defaultModels) {
     for (const disableThinking of [true, false]) {
-      try {
-        const generationConfig: Record<string, unknown> = {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          maxOutputTokens: 1200,
-        };
-        if (disableThinking) {
-          generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        }
-        const resp = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts }],
-            generationConfig,
-          }),
-        });
-        if (!resp.ok) {
-          const errBody = await resp.text().catch(() => "");
-          lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 180)}`);
-          // If 400 was caused by thinkingConfig not supported on this model, retry once without it
-          if (disableThinking && resp.status === 400 && /thinking/i.test(errBody)) {
-            continue;
-          }
-          break;
-        }
-        const data = (await resp.json()) as any;
-        const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!textOut) {
-          lastErr = new Error(`Gemini ${model} returned empty content`);
-          break;
-        }
-        const cleaned = String(textOut)
-          .replace(/^```json\s*/i, "")
-          .replace(/```\s*$/i, "")
-          .trim();
-        return JSON.parse(cleaned);
-      } catch (e) {
-        lastErr = e instanceof Error ? e : new Error(String(e));
-        break;
+      if (
+        cachedWorkingGemini &&
+        cachedWorkingGemini.model === model &&
+        cachedWorkingGemini.disableThinking === disableThinking
+      ) {
+        continue;
       }
+      attempts.push({ model, disableThinking });
+    }
+  }
+
+  let lastErr: Error | null = null;
+  for (const { model, disableThinking } of attempts) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        maxOutputTokens: 800,
+      };
+      if (disableThinking) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig,
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        lastErr = new Error(`Gemini ${model} HTTP ${resp.status}: ${errBody.slice(0, 180)}`);
+        if (cachedWorkingGemini?.model === model && cachedWorkingGemini?.disableThinking === disableThinking) {
+          cachedWorkingGemini = null;
+        }
+        continue;
+      }
+      const data = (await resp.json()) as any;
+      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!textOut) {
+        lastErr = new Error(`Gemini ${model} returned empty content`);
+        continue;
+      }
+      const cleaned = String(textOut)
+        .replace(/^```json\s*/i, "")
+        .replace(/```\s*$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      cachedWorkingGemini = { model, disableThinking };
+      return parsed;
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e));
     }
   }
   throw lastErr ?? new Error("Gemini request failed");

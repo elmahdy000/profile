@@ -112,7 +112,7 @@ export function PhotoQuestionCropModal({
     const sw = Math.max(20, Math.round(box.w * img.naturalWidth));
     const sh = Math.max(20, Math.round(box.h * img.naturalHeight));
 
-    const maxDim = 820;
+    const maxDim = 720;
     const scale = Math.min(1, maxDim / Math.max(sw, sh));
     const outW = Math.max(1, Math.round(sw * scale));
     const outH = Math.max(1, Math.round(sh * scale));
@@ -127,7 +127,7 @@ export function PhotoQuestionCropModal({
     ctx.fillRect(0, 0, outW, outH);
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.76);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.74);
     onConfirm(dataUrl, "image/jpeg");
   };
 
@@ -177,7 +177,7 @@ export function PhotoQuestionCropModal({
               className="block max-w-full max-h-[56vh] rounded-xl object-contain pointer-events-none"
             />
 
-            {/* Dimmed outside mask via box-shadow on the crop box */}
+            {/* Google Lens–style Crop Frame with L-shaped brackets & subtle 3x3 guide grid */}
             <div
               onPointerDown={startDrag("move")}
               style={{
@@ -185,35 +185,56 @@ export function PhotoQuestionCropModal({
                 top: `${box.y * 100}%`,
                 width: `${box.w * 100}%`,
                 height: `${box.h * 100}%`,
-                boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.58)",
+                boxShadow: "0 0 0 9999px rgba(9, 13, 22, 0.68)",
               }}
-              className="absolute border-2 border-[#3B82F6] rounded-xl cursor-move"
+              className="absolute border border-white/75 rounded-2xl cursor-move transition-[border-color]"
             >
-              {/* 4 Corner Resize Handles */}
+              {/* Subtle Rule-of-Thirds Guide Grid */}
+              <div className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden opacity-35">
+                <div className="absolute top-1/3 inset-x-0 h-px bg-white/70" />
+                <div className="absolute top-2/3 inset-x-0 h-px bg-white/70" />
+                <div className="absolute left-1/3 inset-y-0 w-px bg-white/70" />
+                <div className="absolute left-2/3 inset-y-0 w-px bg-white/70" />
+              </div>
+
+              {/* Center hint pill */}
+              <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#2563EB] text-white px-2.5 py-0.5 text-[10px] font-extrabold shadow-md">
+                اسحب الإطار أو الزوايا على السؤال
+              </div>
+
+              {/* 4 Oversized Touch-Friendly Corner Resize Handles with Crisp L-Brackets */}
               <button
                 type="button"
-                aria-label="تعديل الزاوية"
+                aria-label="تعديل الزاوية العلوية اليسرى"
                 onPointerDown={startDrag("nw")}
-                className="absolute -top-2.5 -left-2.5 h-6 w-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
-              />
+                className="absolute -top-4 -left-4 h-10 w-10 flex items-center justify-center cursor-nwse-resize"
+              >
+                <span className="h-5 w-5 border-t-[3.5px] border-l-[3.5px] border-white rounded-tl-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]" />
+              </button>
               <button
                 type="button"
-                aria-label="تعديل الزاوية"
+                aria-label="تعديل الزاوية العلوية اليمنى"
                 onPointerDown={startDrag("ne")}
-                className="absolute -top-2.5 -right-2.5 h-6 w-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nesw-resize"
-              />
+                className="absolute -top-4 -right-4 h-10 w-10 flex items-center justify-center cursor-nesw-resize"
+              >
+                <span className="h-5 w-5 border-t-[3.5px] border-r-[3.5px] border-white rounded-tr-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]" />
+              </button>
               <button
                 type="button"
-                aria-label="تعديل الزاوية"
+                aria-label="تعديل الزاوية السفلية اليسرى"
                 onPointerDown={startDrag("sw")}
-                className="absolute -bottom-2.5 -left-2.5 h-6 w-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nesw-resize"
-              />
+                className="absolute -bottom-4 -left-4 h-10 w-10 flex items-center justify-center cursor-nesw-resize"
+              >
+                <span className="h-5 w-5 border-b-[3.5px] border-l-[3.5px] border-white rounded-bl-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]" />
+              </button>
               <button
                 type="button"
-                aria-label="تعديل الزاوية"
+                aria-label="تعديل الزاوية السفلية اليمنى"
                 onPointerDown={startDrag("se")}
-                className="absolute -bottom-2.5 -right-2.5 h-6 w-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
-              />
+                className="absolute -bottom-4 -right-4 h-10 w-10 flex items-center justify-center cursor-nwse-resize"
+              >
+                <span className="h-5 w-5 border-b-[3.5px] border-r-[3.5px] border-white rounded-br-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]" />
+              </button>
             </div>
           </div>
         </div>
