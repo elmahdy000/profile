@@ -6549,14 +6549,20 @@ async function getPlatformWhatsappNumber(): Promise<string> {
     const [row] = await db
       .select({ value: siteSettingsTable.value })
       .from(siteSettingsTable)
-      .where(or(eq(siteSettingsTable.key, "whatsapp_number"), eq(siteSettingsTable.key, "phone")))
+      .where(
+        or(
+          eq(siteSettingsTable.key, "contact_whatsapp"),
+          eq(siteSettingsTable.key, "whatsapp_number"),
+          eq(siteSettingsTable.key, "phone"),
+        ),
+      )
       .limit(1);
     const digits = String(row?.value || "").replace(/\D/g, "");
     if (digits.length >= 10) return digits.startsWith("0") ? `2${digits}` : digits;
   } catch {
     // fallback
   }
-  return "201020064667";
+  return "201066711545";
 }
 
 async function countGuestTrialsUsed(

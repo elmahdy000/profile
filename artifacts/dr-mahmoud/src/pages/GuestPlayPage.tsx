@@ -122,7 +122,7 @@ export default function GuestPlayPage() {
   const [loadingPreview, setLoadingPreview] = useState(Boolean(initialCode));
   const [preview, setPreview] = useState<RoomPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [whatsappNumber, setWhatsappNumber] = useState("201020064667");
+  const [whatsappNumber, setWhatsappNumber] = useState("201066711545");
 
   // Guest registration form
   const [guestName, setGuestName] = useState(() => {
