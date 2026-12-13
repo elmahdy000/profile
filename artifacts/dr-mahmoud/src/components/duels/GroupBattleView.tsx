@@ -62,6 +62,7 @@ interface GroupBattleStateResponse {
   isHost: boolean;
   hostStudentId: number;
   winnerId: number | null;
+  rematchDuelId?: number | null;
   me: {
     studentId: number;
     currentIndex: number;
@@ -130,13 +131,15 @@ interface GroupBattleViewProps {
   duelId: number;
   wsSignal: number; // Increments whenever WS receives a group event for this room
   onExit: () => void;
+  onSwitchDuel?: (newDuelId: number) => void;
 }
 
-export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewProps) {
+export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: GroupBattleViewProps) {
   const { toast } = useToast();
   const [state, setState] = useState<GroupBattleStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [rematching, setRematching] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Synchronized 3..2..1 countdown before Q1
@@ -163,6 +166,14 @@ export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewPro
       if (!silent) setLoading(true);
       try {
         const data = await studentApi<GroupBattleStateResponse>(`/api/learning/duels/group/${duelId}/state`);
+        if (data.rematchDuelId && data.rematchDuelId !== duelId && onSwitchDuel) {
+          toast({
+            title: "جولة تانية فتحت بنفس المجموعة!",
+            description: "دخلناك تلقائيًا في الجولة الجديدة بأسئلة جديدة.",
+          });
+          onSwitchDuel(data.rematchDuelId);
+          return;
+        }
         setState((prev) => {
           // Trigger synchronized 3..2..1 countdown on first transition to active
           if (data.status === "active" && data.startedAt && !data.me.finished && prev?.status !== "active") {
@@ -193,13 +204,27 @@ export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewPro
         if (!silent) setLoading(false);
       }
     },
-    [duelId, toast],
+    [duelId, onSwitchDuel, toast],
   );
 
-  // Initial load + refresh on WS signal
+  // Reset per-round local state whenever we switch to a new Rematch duelId
   useEffect(() => {
-    void fetchState(Boolean(state));
-  }, [duelId, wsSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+    celebratedRef.current = false;
+    autoTimedOutIndexRef.current = null;
+    setInterstitial(null);
+    setCountdownSec(0);
+    setActiveLeftIdx(null);
+    setMatchingMap({});
+    setState(null);
+    void fetchState(false);
+  }, [duelId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Refresh on WS signal
+  useEffect(() => {
+    if (wsSignal > 0) {
+      void fetchState(true);
+    }
+  }, [wsSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Smooth polling for lobby players & live standings updates
   useEffect(() => {
@@ -346,9 +371,35 @@ export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewPro
     onExit();
   };
 
+  const handleRematch = async () => {
+    if (!state || rematching) return;
+    setRematching(true);
+    try {
+      const res = await studentApi<{ duelId: number; roomCode: string }>(
+        `/api/learning/duels/group/${state.duelId}/rematch`,
+        { method: "POST" },
+      );
+      toast({
+        title: "فتحنا جولة تانية بأسئلة جديدة!",
+        description: "كل صحابك في الغرفة دخلوا تلقائيًا بدون كتابة كود تاني.",
+      });
+      if (onSwitchDuel) {
+        onSwitchDuel(res.duelId);
+      }
+    } catch (err) {
+      toast({
+        title: "تعذر فتح جولة تانية",
+        description: err instanceof Error ? err.message : "حاول تاني",
+        variant: "destructive",
+      });
+    } finally {
+      setRematching(false);
+    }
+  };
+
   const handleShareWhatsApp = () => {
     if (!state) return;
-    const url = `${window.location.origin}/platform/duels?roomCode=${state.roomCode}`;
+    const url = `${window.location.origin}/platform/duels?room=${state.roomCode}`;
     const text = `يلا بطولة جماعية لايف على "${state.scopeLabel}"!\nكود الغرفة: ${state.roomCode}\nكلنا بنلعب في نفس اللحظة والترتيب بيتحرك لايف!\nادخل من هنا:\n${url}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
@@ -363,6 +414,33 @@ export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewPro
   }
 
   const myStanding = state.standings.find((s) => s.isMe);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PHASE 0: CANCELLED / EXPIRED ROOM
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (state.status === "cancelled" || state.status === "expired") {
+    return (
+      <div className="max-w-xl mx-auto py-12 space-y-4 text-center" dir="rtl">
+        <div className="rounded-2xl border border-border bg-card p-6 space-y-3 shadow-sm">
+          <div className="h-12 w-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 grid place-items-center">
+            <XCircle className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-black text-foreground">
+            {state.status === "cancelled" ? "صاحب الغرفة لغى البطولة" : "انتهت مدة غرفة البطولة"}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            تقدر تفتح بطولة جماعية جديدة أو تدخل غرفة تانية بكود 4 أرقام في ثانية!
+          </p>
+          <Button
+            onClick={onExit}
+            className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm"
+          >
+            رجوع لساحة الألعاب
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // PHASE 1: WAITING LOBBY (غرفة الانتظار الجماعية)
@@ -652,12 +730,34 @@ export function GroupBattleView({ duelId, wsSignal, onExit }: GroupBattleViewPro
           </div>
         )}
 
-        <Button
-          onClick={onExit}
-          className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-sm"
-        >
-          رجوع لساحة الألعاب
-        </Button>
+        <div className="space-y-2.5">
+          {state.isHost ? (
+            <Button
+              disabled={rematching}
+              onClick={() => void handleRematch()}
+              className="w-full h-12 rounded-2xl bg-violet-600 hover:bg-violet-700 border-b-2 border-violet-800 text-white font-black text-sm gap-2 shadow-md"
+            >
+              {rematching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+              جولة تانية مع نفس المجموعة (أسئلة جديدة بدون كود!)
+            </Button>
+          ) : (
+            <div className="rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 p-3 text-center">
+              <p className="text-xs font-bold text-violet-700 dark:text-violet-300">
+                لو صاحب الغرفة ضغط «جولة تانية»، هتدخل تلقائيًا مع نفس المجموعة بأسئلة جديدة!
+              </p>
+            </div>
+          )}
+
+          <Button
+            variant={state.isHost ? "outline" : "default"}
+            onClick={onExit}
+            className={`w-full h-11 rounded-2xl font-black text-sm ${
+              state.isHost ? "" : "bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+            }`}
+          >
+            رجوع لساحة الألعاب
+          </Button>
+        </div>
       </div>
     );
   }

@@ -230,6 +230,7 @@ export interface DuelResultResponse {
   lesson: string;
   totalQuestions: number;
   outcome: "win" | "loss" | "draw" | "waiting_opponent" | "deferred_waiting";
+  pairPointsCapped?: boolean;
   unlockedNextLesson: boolean;
   accuracyPercent: number;
   fastestAnswerMs: number;

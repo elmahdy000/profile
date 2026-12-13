@@ -52,16 +52,32 @@ function parseRequestedQuestionCount(raw: unknown, fallback = DUEL_QUESTION_COUN
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.max(MIN_DUEL_QUESTION_COUNT, Math.min(MAX_DUEL_QUESTION_COUNT, Math.round(n)));
 }
-const MAX_MATCHES_SAME_OPPONENT_PER_DAY = 2;
+const DAILY_POINTS_CAP_SAME_OPPONENT = 3; // First 3 completed 1v1 matches/day vs same friend award points; unlimited friendly rematches after!
 const QUEUE_TTL_MS = 60 * 1000;
 const PRIVATE_ROOM_TTL_MS = 15 * 60 * 1000;
 
 // In-memory 4-digit room code index & host presence heartbeat (tracks active host waiting in room)
 const privateLiveRooms = new Map<string, { duelId: number; expiresAt: number }>();
 const roomHostLastSeen = new Map<number, number>();
+const roomScopeMeta = new Map<
+  number,
+  {
+    selectedUnits: string[];
+    selectedLessons: Array<{ unit: string; lesson: string }>;
+    questionFilter: DuelQuestionFilter;
+    questionCount: number;
+    scopeLabel: string;
+  }
+>();
 const groupBattleMeta = new Map<
   number,
-  { roomCode: string; perQuestionSec: number; maxPlayers: number; scopeLabel: string }
+  {
+    roomCode: string;
+    perQuestionSec: number;
+    maxPlayers: number;
+    scopeLabel: string;
+    rematchDuelId?: number;
+  }
 >();
 const LIVE_MATCH_COUNTDOWN_MS = 4000; // 4-second synchronized 3..2..1 countdown for all players
 
@@ -536,6 +552,24 @@ async function getDailyMatchesCountBetween(studentA: number, studentB: number): 
   return rows[0]?.count ?? 0;
 }
 
+async function getCompletedDailyMatchesBetween(studentA: number, studentB: number): Promise<number> {
+  const dayStart = getCairoDayStartDate();
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(duelsTable)
+    .where(
+      and(
+        gte(duelsTable.createdAt, dayStart),
+        eq(duelsTable.status, "completed"),
+        or(
+          and(eq(duelsTable.challengerId, studentA), eq(duelsTable.opponentId, studentB)),
+          and(eq(duelsTable.challengerId, studentB), eq(duelsTable.opponentId, studentA)),
+        ),
+      ),
+    );
+  return rows[0]?.count ?? 0;
+}
+
 type DuelQuestionFilter = "all" | "mcq" | "true_false";
 
 function parseQuestionFilter(raw: unknown): DuelQuestionFilter {
@@ -889,6 +923,11 @@ async function finalizeDuelIfReady(duelId: number) {
   const weekKey = getCairoWeekKey(now);
 
   const isHeadToHead = duel.mode === "live_1v1" || duel.mode === "deferred";
+  const completedPairMatchesToday =
+    isHeadToHead && duel.challengerId && duel.opponentId
+      ? await getCompletedDailyMatchesBetween(duel.challengerId, duel.opponentId)
+      : 0;
+  const pairPointsCapped = isHeadToHead && completedPairMatchesToday > DAILY_POINTS_CAP_SAME_OPPONENT;
 
   for (const p of participants) {
     const won = !isDraw && winnerId === p.studentId;
@@ -911,12 +950,13 @@ async function finalizeDuelIfReady(duelId: number) {
     }
     const nextBestStreak = Math.max(profile.bestStreak, nextStreak);
     const baseWeekly = profile.weekKey === weekKey ? profile.weeklyPoints : 0;
+    const pointsToCredit = pairPointsCapped ? 0 : p.score;
 
     await db
       .update(duelProfilesTable)
       .set({
-        totalPoints: profile.totalPoints + p.score,
-        weeklyPoints: baseWeekly + p.score,
+        totalPoints: profile.totalPoints + pointsToCredit,
+        weeklyPoints: baseWeekly + pointsToCredit,
         weekKey,
         currentStreak: nextStreak,
         bestStreak: nextBestStreak,
@@ -1684,7 +1724,7 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
         totalPoints: prof?.totalPoints ?? 0,
         wins: prof?.wins ?? 0,
         todayMatchesCount: todayCount,
-        canChallenge: todayCount < MAX_MATCHES_SAME_OPPONENT_PER_DAY,
+        canChallenge: true,
         isDemoOpponent: String(row.accessCode || "").startsWith("DUEL-DEMO-"),
         joinedAt: row.joinedAt,
       });
@@ -1743,7 +1783,7 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
         challengerName: d.challengerName,
         challengerAvatar: d.challengerAvatar,
         totalQuestions: d.totalQuestions,
-        canAccept: todayCount < MAX_MATCHES_SAME_OPPONENT_PER_DAY,
+        canAccept: true,
         createdAt: d.createdAt,
         expiresAt: d.expiresAt,
       });
@@ -1910,6 +1950,13 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     roomHostLastSeen.set(duel.id, Date.now());
+    roomScopeMeta.set(duel.id, {
+      selectedUnits,
+      selectedLessons,
+      questionFilter,
+      questionCount: questions.length,
+      scopeLabel: lessonLabel,
+    });
 
     res.status(201).json({
       duelId: duel.id,
@@ -2324,6 +2371,13 @@ router.post("/learning/duels/group/create", requireStudent, requireDuelsAccess, 
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     groupBattleMeta.set(duel.id, { roomCode, perQuestionSec, maxPlayers, scopeLabel });
+    roomScopeMeta.set(duel.id, {
+      selectedUnits,
+      selectedLessons,
+      questionFilter,
+      questionCount: questions.length,
+      scopeLabel,
+    });
 
     res.status(201).json({
       isGroupBattle: true,
@@ -2426,8 +2480,256 @@ router.post("/learning/duels/group/:id/cancel", requireStudent, requireDuelsAcce
         .update(duelsTable)
         .set({ status: "cancelled", updatedAt: new Date() })
         .where(eq(duelsTable.id, duel.id));
+      const participants = await db
+        .select({ studentId: duelParticipantsTable.studentId })
+        .from(duelParticipantsTable)
+        .where(eq(duelParticipantsTable.duelId, duel.id));
+      const guestIds = participants.map((p) => p.studentId).filter((id) => id !== student.id);
+      if (guestIds.length > 0) {
+        emitDuelEventToStudents(guestIds, {
+          type: "duel:declined",
+          payload: { isGroupBattle: true, duelId: duel.id },
+        });
+      }
+      const meta = groupBattleMeta.get(duel.id);
+      if (meta?.roomCode) privateLiveRooms.delete(meta.roomCode);
     }
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1-Click Rematch for Group Battle Royale: Host launches a fresh round with fresh questions and auto-enrolls all participants!
+router.post("/learning/duels/group/:id/rematch", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const prevDuelId = Number(req.params.id);
+    if (!Number.isInteger(prevDuelId) || prevDuelId <= 0) {
+      res.status(400).json({ error: "معرّف البطولة غير صالح." });
+      return;
+    }
+
+    const [prevDuel] = await db.select().from(duelsTable).where(eq(duelsTable.id, prevDuelId)).limit(1);
+    if (!prevDuel || prevDuel.mode !== "group_battle") {
+      res.status(404).json({ error: "غرفة البطولة غير موجودة." });
+      return;
+    }
+    if (prevDuel.challengerId !== student.id) {
+      res.status(403).json({ error: "صاحب الغرفة بس هو اللي يقدر يبدأ جولة تانية." });
+      return;
+    }
+
+    const prevMeta = groupBattleMeta.get(prevDuel.id) ?? {
+      roomCode: String(1000 + (prevDuel.id % 9000)),
+      perQuestionSec: 20,
+      maxPlayers: 30,
+      scopeLabel: prevDuel.lesson,
+    };
+
+    // If host already created a rematch for this round, return it idempotently
+    if (prevMeta.rematchDuelId) {
+      const existingMeta = groupBattleMeta.get(prevMeta.rematchDuelId);
+      res.json({
+        isGroupBattle: true,
+        duelId: prevMeta.rematchDuelId,
+        roomCode: existingMeta?.roomCode ?? prevMeta.roomCode,
+        scopeLabel: existingMeta?.scopeLabel ?? prevMeta.scopeLabel,
+      });
+      return;
+    }
+
+    const scope = roomScopeMeta.get(prevDuel.id);
+    const hasMultiScope = Boolean(scope && (scope.selectedUnits.length > 0 || scope.selectedLessons.length > 0));
+    const qCount = scope?.questionCount ?? prevDuel.totalQuestions;
+    const qFilter: DuelQuestionFilter = scope?.questionFilter ?? "all";
+
+    const questions = hasMultiScope && scope
+      ? await selectDuelQuestionsMultiScope(
+          student,
+          prevDuel.subject,
+          scope.selectedUnits,
+          scope.selectedLessons,
+          qCount,
+          qFilter,
+        )
+      : await selectDuelQuestions(student, prevDuel.subject, prevDuel.unit, prevDuel.lesson, qCount, qFilter);
+
+    if (questions.length < 3) {
+      res.status(400).json({ error: "مفيش أسئلة كافية لفتح جولة تانية في نفس النطاق." });
+      return;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
+    const [newDuel] = await db
+      .insert(duelsTable)
+      .values({
+        subject: prevDuel.subject,
+        track: prevDuel.track,
+        unit: prevDuel.unit,
+        lesson: prevDuel.lesson,
+        mode: "group_battle",
+        status: "pending",
+        challengerId: student.id,
+        opponentId: null,
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        expiresAt,
+      })
+      .returning();
+
+    // Auto-enroll ALL participants from the previous round into the new round's lobby!
+    const prevParticipants = await db
+      .select({ studentId: duelParticipantsTable.studentId })
+      .from(duelParticipantsTable)
+      .where(eq(duelParticipantsTable.duelId, prevDuel.id));
+
+    const uniqueStudentIds = Array.from(new Set([student.id, ...prevParticipants.map((p) => p.studentId)]));
+    for (const sId of uniqueStudentIds) {
+      const orderMap = buildOrderMap(questions);
+      orderMap.questionOrder = Array.from({ length: questions.length }, (_, i) => i);
+      await db
+        .insert(duelParticipantsTable)
+        .values({
+          duelId: newDuel.id,
+          studentId: sId,
+          orderMap,
+        })
+        .onConflictDoNothing();
+    }
+
+    const roomCode = allocateRoomCode(newDuel.id, expiresAt.getTime());
+    groupBattleMeta.set(newDuel.id, {
+      roomCode,
+      perQuestionSec: prevMeta.perQuestionSec,
+      maxPlayers: prevMeta.maxPlayers,
+      scopeLabel: prevMeta.scopeLabel,
+    });
+    groupBattleMeta.set(prevDuel.id, { ...prevMeta, rematchDuelId: newDuel.id });
+    if (scope) {
+      roomScopeMeta.set(newDuel.id, { ...scope, questionCount: questions.length });
+    }
+
+    emitDuelEventToStudents(uniqueStudentIds, {
+      type: "duel:lobby_update",
+      payload: {
+        isGroupBattle: true,
+        duelId: prevDuel.id,
+        rematchDuelId: newDuel.id,
+        roomCode,
+      },
+    });
+
+    res.status(201).json({
+      isGroupBattle: true,
+      duelId: newDuel.id,
+      roomCode,
+      scopeLabel: prevMeta.scopeLabel,
+      totalQuestions: questions.length,
+      perQuestionSec: prevMeta.perQuestionSec,
+      playerCount: uniqueStudentIds.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1-Click Rematch for 1v1 Rooms & Direct Challenges (works for both single-lesson & multi-scope rooms!)
+router.post("/learning/duels/:id/rematch", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const prevDuelId = Number(req.params.id);
+    if (!Number.isInteger(prevDuelId) || prevDuelId <= 0) {
+      res.status(400).json({ error: "معرّف المبارزة غير صالح." });
+      return;
+    }
+
+    const [prevDuel] = await db.select().from(duelsTable).where(eq(duelsTable.id, prevDuelId)).limit(1);
+    if (!prevDuel || (prevDuel.mode !== "live_1v1" && prevDuel.mode !== "deferred")) {
+      res.status(404).json({ error: "المبارزة غير موجودة." });
+      return;
+    }
+    if (prevDuel.challengerId !== student.id && prevDuel.opponentId !== student.id) {
+      res.status(403).json({ error: "أنت مش طرف في المبارزة دي." });
+      return;
+    }
+    const opponentId = prevDuel.challengerId === student.id ? prevDuel.opponentId : prevDuel.challengerId;
+    if (!opponentId) {
+      res.status(400).json({ error: "مفيش منافس في المبارزة دي لفتح جولة تانية." });
+      return;
+    }
+
+    const scope = roomScopeMeta.get(prevDuel.id);
+    const hasMultiScope = Boolean(scope && (scope.selectedUnits.length > 0 || scope.selectedLessons.length > 0));
+    const qCount = scope?.questionCount ?? prevDuel.totalQuestions;
+    const qFilter: DuelQuestionFilter = scope?.questionFilter ?? "all";
+
+    const questions = hasMultiScope && scope
+      ? await selectDuelQuestionsMultiScope(
+          student,
+          prevDuel.subject,
+          scope.selectedUnits,
+          scope.selectedLessons,
+          qCount,
+          qFilter,
+        )
+      : await selectDuelQuestions(student, prevDuel.subject, prevDuel.unit, prevDuel.lesson, qCount, qFilter);
+
+    if (questions.length < 3) {
+      res.status(400).json({ error: "مفيش أسئلة كافية لفتح جولة تانية في نفس النطاق." });
+      return;
+    }
+
+    const now = new Date();
+    const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
+    const [newDuel] = await db
+      .insert(duelsTable)
+      .values({
+        mode: "live_1v1",
+        subject: prevDuel.subject,
+        track: prevDuel.track,
+        unit: prevDuel.unit,
+        lesson: prevDuel.lesson,
+        challengerId: student.id,
+        opponentId,
+        status: "active",
+        totalQuestions: questions.length,
+        questionSnapshot: questions,
+        startedAt: matchStartsAt,
+        expiresAt: new Date(matchStartsAt.getTime() + 10 * 60 * 1000),
+      })
+      .returning();
+
+    await db.insert(duelParticipantsTable).values([
+      {
+        duelId: newDuel.id,
+        studentId: student.id,
+        orderMap: buildOrderMap(questions),
+        questionStartedAt: matchStartsAt,
+      },
+      {
+        duelId: newDuel.id,
+        studentId: opponentId,
+        orderMap: buildOrderMap(questions),
+        questionStartedAt: matchStartsAt,
+      },
+    ]);
+
+    if (scope) {
+      roomScopeMeta.set(newDuel.id, { ...scope, questionCount: questions.length });
+    }
+
+    emitDuelEventToStudents([student.id, opponentId], {
+      type: "duel:started",
+      payload: { duelId: newDuel.id, isRematch: true },
+    });
+
+    res.status(201).json({
+      duelId: newDuel.id,
+      status: "active",
+      startedAt: matchStartsAt.toISOString(),
+    });
   } catch (err) {
     next(err);
   }
@@ -2506,15 +2808,25 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
 
       myReview = myAnswers.map((ans) => {
         const q = duel.questionSnapshot[ans.questionIndex];
-        const yourIdx = ans.submittedAnswer?.selectedCanonicalIndex;
-        const yourAnswerText =
-          typeof yourIdx === "number" && yourIdx >= 0 && q?.options?.[yourIdx]
-            ? q.options[yourIdx]
-            : "انتهى الوقت بدون إجابة";
-        const correctAnswerText =
-          q && typeof q.correctIndex === "number" && q.options?.[q.correctIndex]
-            ? q.options[q.correctIndex]
-            : "—";
+        let yourAnswerText = "انتهى الوقت بدون إجابة";
+        let correctAnswerText = "—";
+        if (q?.questionType === "matching" && q.matchingPairs) {
+          correctAnswerText = q.matchingPairs.map((pair) => `${pair.left} ← ${pair.right}`).join(" | ");
+          const sel = ans.submittedAnswer?.matchingSelection;
+          if (Array.isArray(sel) && sel.length === q.matchingPairs.length) {
+            yourAnswerText = q.matchingPairs
+              .map((pair, idx) => `${pair.left} ← ${q.matchingPairs?.[sel[idx]]?.right ?? "؟"}`)
+              .join(" | ");
+          }
+        } else {
+          const yourIdx = ans.submittedAnswer?.selectedCanonicalIndex;
+          if (typeof yourIdx === "number" && yourIdx >= 0 && q?.options?.[yourIdx]) {
+            yourAnswerText = q.options[yourIdx];
+          }
+          if (q && typeof q.correctIndex === "number" && q.options?.[q.correctIndex]) {
+            correctAnswerText = q.options[q.correctIndex];
+          }
+        }
         return {
           displayIndex: ans.displayIndex,
           prompt: q?.prompt ?? "",
@@ -2543,6 +2855,7 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
       isHost: duel.challengerId === student.id,
       hostStudentId: duel.challengerId,
       winnerId: duel.winnerId,
+      rematchDuelId: meta.rematchDuelId ?? null,
       me: {
         studentId: student.id,
         currentIndex: meParticipant.currentIndex,
@@ -2921,6 +3234,13 @@ router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess,
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     roomHostLastSeen.set(duel.id, Date.now());
+    roomScopeMeta.set(duel.id, {
+      selectedUnits: [],
+      selectedLessons: [],
+      questionFilter,
+      questionCount: questions.length,
+      scopeLabel: lesson,
+    });
 
     let notifiedFriendName: string | null = null;
     if (friendStudentId > 0 && friendStudentId !== student.id) {
@@ -3137,14 +3457,7 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
-    const todayMatches = await getDailyMatchesCountBetween(student.id, opponentId);
-    if (todayMatches >= MAX_MATCHES_SAME_OPPONENT_PER_DAY) {
-      res.status(429).json({
-        error: "لقد لعبت ضد هذا المنافس مرتين اليوم بالفعل. اختر منافسًا آخر!",
-      });
-      return;
-    }
-
+    // Unlimited friendly matches allowed; competitive points are smartly capped after 3 completed matches/day vs same opponent.
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
     const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
@@ -4243,14 +4556,7 @@ router.post("/learning/duels/:id/join-deferred", requireStudent, requireDuelsAcc
       return;
     }
 
-    const todayMatches = await getDailyMatchesCountBetween(student.id, duel.challengerId);
-    if (todayMatches >= MAX_MATCHES_SAME_OPPONENT_PER_DAY) {
-      res.status(429).json({
-        error: "لقد لعبت ضد هذا المنافس مرتين اليوم بالفعل.",
-      });
-      return;
-    }
-
+    // Unlimited friendly matches allowed; competitive points are smartly capped after 3 completed matches/day vs same opponent.
     const now = new Date();
     const [claimed] = await db
       .update(duelsTable)
@@ -5214,6 +5520,13 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       }
     }
 
+    const pairPointsCapped =
+      (duel.mode === "live_1v1" || duel.mode === "deferred") &&
+      duel.challengerId &&
+      duel.opponentId
+        ? (await getCompletedDailyMatchesBetween(duel.challengerId, duel.opponentId)) > DAILY_POINTS_CAP_SAME_OPPONENT
+        : false;
+
     res.json({
       id: duel.id,
       mode: duel.mode,
@@ -5224,6 +5537,7 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       outcome,
+      pairPointsCapped,
       unlockedNextLesson:
         outcome === "win" &&
         duel.mode !== "unit_blitz" &&

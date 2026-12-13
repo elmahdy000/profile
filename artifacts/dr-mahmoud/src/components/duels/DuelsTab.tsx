@@ -549,10 +549,11 @@ export function DuelsTab({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const roomParam = params.get("room");
+    const roomParam = params.get("room") || params.get("roomCode");
     const ridParam = Number(params.get("rid"));
     if ((roomParam && roomParam.replace(/\D/g, "").length === 4) || (Number.isInteger(ridParam) && ridParam > 0)) {
       params.delete("room");
+      params.delete("roomCode");
       params.delete("rid");
       const nextUrl =
         window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
@@ -1344,31 +1345,20 @@ export function DuelsTab({
   };
 
   const handleRematchOpponent = async (res: DuelResultResponse) => {
-    if (!res.opponent || !activeSubject) return;
+    if (!res.opponent) return;
     try {
-      const challengeRes = await studentApi<{ duelId: number; status: string; autoStarted: boolean }>(
-        "/api/learning/duels/challenge",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            subject: activeSubject,
-            unit: res.unit,
-            lesson: res.lesson,
-            opponentId: res.opponent.studentId,
-          }),
-        },
+      const rematchRes = await studentApi<{ duelId: number; status: string }>(
+        `/api/learning/duels/${res.id}/rematch`,
+        { method: "POST" },
       );
-      if (challengeRes.autoStarted || challengeRes.status === "active") {
-        await loadDuel(challengeRes.duelId);
-      } else {
-        toast({
-          title: "بعتناله دعوة جولة تانية",
-          description: `في انتظار قبول ${res.opponent.name.split(" ")[0]}`,
-        });
-      }
+      toast({
+        title: "فتحنا جولة تانية بأسئلة جديدة!",
+        description: `هتبدأ فورًا مع ${res.opponent.name.split(" ")[0]} بالعد التنازلي!`,
+      });
+      await loadDuel(rematchRes.duelId);
     } catch (err) {
       toast({
-        title: "تعذر إرسال دعوة الجولة التانية",
+        title: "تعذر فتح جولة تانية",
         description: err instanceof Error ? err.message : "حاول مرة تانية",
         variant: "destructive",
       });
@@ -2022,6 +2012,7 @@ export function DuelsTab({
       <GroupBattleView
         duelId={activeGroupDuelId}
         wsSignal={groupWsSignal}
+        onSwitchDuel={(newId) => setActiveGroupDuelId(newId)}
         onExit={() => {
           setActiveGroupDuelId(null);
           void loadOverview(activeSubject || undefined);
@@ -2975,6 +2966,13 @@ export function DuelsTab({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Friendly Notice when 4th+ match today vs same friend has points capped */}
+        {result.pairPointsCapped && (
+          <div className="rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-3.5 text-xs font-bold text-[#1D4ED8] dark:text-blue-200 leading-relaxed">
+            لعبتوا أكتر من 3 جولات مع بعض النهارده! تقدروا تكملوا لعب وتحدّي بأسئلة جديدة براحتكم، لكن نقط لوحة الأبطال بتتحسب لأول 3 جولات بس ضد نفس الصاحب عشان التنافس يفضل عادل للجميع.
           </div>
         )}
 
