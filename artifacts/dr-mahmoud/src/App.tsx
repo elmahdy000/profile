@@ -33,6 +33,7 @@ const ScrollProgress = safeLazy(() => import("@/components/ScrollProgress").then
 const AcademyHome = safeLazy(() => import("@/components/AcademyHome").then(m => ({ default: m.AcademyHome })));
 
 const AdminDashboard = safeLazy(() => import("@/components/AdminDashboard"));
+const GuestPlayPage = safeLazy(() => import("@/pages/GuestPlayPage"));
 const PresentationStudioPage = safeLazy(() => import("@/pages/PresentationStudioPage"));
 const SubAdminDashboard = safeLazy(() => import("@/components/SubAdminDashboard").then(m => ({ default: m.SubAdminDashboard })));
 const BaccalaureatePage = safeLazy(() => import("@/pages/BaccalaureatePage"));
@@ -114,6 +115,8 @@ function App() {
                 </Route>
                 <Route path="/university" component={UniversityPage} />
                 <Route path="/curriculum" component={CurriculumPage} />
+                <Route path="/play/:code" component={GuestPlayPage} />
+                <Route path="/play" component={GuestPlayPage} />
                 <Route path="/platform/:tab*" component={PlatformPage} />
                 <Route path="/platform" component={PlatformPage} />
                 <Route path="/parent" component={ParentPortalPage} />

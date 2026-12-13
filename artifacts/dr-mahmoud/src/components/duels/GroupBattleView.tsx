@@ -133,9 +133,10 @@ interface GroupBattleViewProps {
   wsSignal: number; // Increments whenever WS receives a group event for this room
   onExit: () => void;
   onSwitchDuel?: (newDuelId: number) => void;
+  readOnlyHistory?: boolean;
 }
 
-export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: GroupBattleViewProps) {
+export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel, readOnlyHistory }: GroupBattleViewProps) {
   const { toast } = useToast();
   const [state, setState] = useState<GroupBattleStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -167,7 +168,7 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
       if (!silent) setLoading(true);
       try {
         const data = await studentApi<GroupBattleStateResponse>(`/api/learning/duels/group/${duelId}/state`);
-        if (data.rematchDuelId && data.rematchDuelId !== duelId && onSwitchDuel) {
+        if (!readOnlyHistory && data.rematchDuelId && data.rematchDuelId !== duelId && onSwitchDuel) {
           toast({
             title: "جولة تانية فتحت بنفس المجموعة!",
             description: "دخلناك تلقائيًا في الجولة الجديدة بأسئلة جديدة.",
@@ -408,8 +409,8 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
 
   const handleShareWhatsApp = () => {
     if (!state) return;
-    const url = `${window.location.origin}/platform/duels?room=${state.roomCode}`;
-    const text = `يلا بطولة جماعية لايف على "${state.scopeLabel}"!\nكود الغرفة: ${state.roomCode}\nكلنا بنلعب في نفس اللحظة والترتيب بيتحرك لايف!\nادخل من هنا:\n${url}`;
+    const guestUrl = `${window.location.origin}/play/${state.roomCode}`;
+    const text = `يلا بطولة جماعية لايف على "${state.scopeLabel}"!\nكود الغرفة: ${state.roomCode}\nكلنا بنلعب في نفس اللحظة والترتيب بيتحرك لايف (ولو مش مشترك في المنصة ليك 3 تجارب مجانية!)\nادخل من هنا:\n${guestUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
 
@@ -487,19 +488,20 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
               className="flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs gap-1.5"
             >
               <Share2 className="h-4 w-4" />
-              ابعت على واتساب للجروب
+              ابعت على واتساب (حتى لغير المشتركين!)
             </Button>
             <Button
               size="sm"
               variant="secondary"
               onClick={() => {
-                void navigator.clipboard?.writeText(state.roomCode).catch(() => {});
-                toast({ title: `تم نسخ الكود: ${state.roomCode}` });
+                const guestUrl = `${window.location.origin}/play/${state.roomCode}`;
+                void navigator.clipboard?.writeText(guestUrl).catch(() => {});
+                toast({ title: "تم نسخ رابط الدعوة لغير المشتركين!", description: "ليك ولصحابك 3 تجارب مجانية من الرابط ده." });
               }}
               className="h-10 rounded-xl font-extrabold text-xs gap-1.5 bg-white text-[#1D4ED8] hover:bg-blue-50"
             >
               <Copy className="h-3.5 w-3.5" />
-              نسخ الكود
+              نسخ رابط الدعوة
             </Button>
           </div>
         </div>
@@ -989,7 +991,7 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
           {currentQuestion.questionType === "matching" &&
             currentQuestion.leftItems &&
             currentQuestion.rightItems && (
-              <div className="space-y-3">
+              <div className="space-y-3" dir={isEnQ ? "ltr" : "rtl"}>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-2">
                     {currentQuestion.leftItems.map((left, lIdx) => {
@@ -1000,7 +1002,7 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
                           key={lIdx}
                           type="button"
                           onClick={() => setActiveLeftIdx(lIdx)}
-                          className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold transition ${
+                          className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold text-start transition ${
                             isActive
                               ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/20"
                               : paired
@@ -1022,10 +1024,17 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
                           type="button"
                           onClick={() => {
                             if (activeLeftIdx === null) return;
-                            setMatchingMap((prev) => ({ ...prev, [activeLeftIdx]: rIdx }));
+                            setMatchingMap((prev) => {
+                              const next = { ...prev };
+                              for (const [k, v] of Object.entries(next)) {
+                                if (v === rIdx) delete next[Number(k)];
+                              }
+                              next[activeLeftIdx] = rIdx;
+                              return next;
+                            });
                             setActiveLeftIdx(null);
                           }}
-                          className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold transition ${
+                          className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold text-start transition ${
                             used
                               ? "border-emerald-400 bg-emerald-50/60 dark:bg-emerald-500/10"
                               : "border-border bg-card hover:border-[#2563EB]"

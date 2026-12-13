@@ -524,6 +524,19 @@ export async function getApprovedStudent(
     }
   }
 
+  if (student && student.status === "guest_trial") {
+    const reqUrl = req.originalUrl || req.url || "";
+    const isGuestAllowedDuelEndpoint =
+      reqUrl.startsWith("/api/learning/duels/guest/") ||
+      reqUrl.startsWith("/api/learning/duels/room/join") ||
+      reqUrl.startsWith("/api/learning/duels/group/") ||
+      /^\/api\/learning\/duels\/\d+(\/(answer|result|finish-early))?(\?|$)/.test(reqUrl);
+    if (!isGuestAllowedDuelEndpoint) {
+      return null;
+    }
+    return student;
+  }
+
   if (student) {
     const maxDevices = Math.min(3, Math.max(2, student.maxDevices || 2));
     let boundDevices = Array.isArray(student.boundDevices)

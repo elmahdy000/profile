@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Loader2,
   Lock,
+  MessageCircle,
   Radio,
   RefreshCw,
   Swords,
@@ -94,6 +95,19 @@ interface DuelsAnalyticsResponse {
     winnerId: number | null;
     createdAt: string;
     finishedAt: string | null;
+  }>;
+  guestLeads?: Array<{
+    studentId: number;
+    name: string;
+    phone: string | null;
+    track: string;
+    referredByName: string | null;
+    trialsUsed: number;
+    maxTrials: number;
+    bestScore: number;
+    totalCorrect: number;
+    lastPlayedAt: string;
+    createdAt: string;
   }>;
   lessonUnlocks: Array<{
     subject: string;
@@ -524,6 +538,74 @@ export const DuelsAnalyticsTab: React.FC = () => {
                         </div>
                         <span className="text-[10px] text-slate-400 font-semibold">{dateLabel}</span>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* GUEST LEADS: Non-subscribed friends who tried the 3-trial challenge */}
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-[#131b2b] p-4 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-black flex items-center gap-2 text-foreground">
+                <Users className="h-4 w-4 text-emerald-600" />
+                ضيوف جربوا التحدي (فرص اشتراك جديدة)
+              </h2>
+              <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-extrabold">
+                {(data.guestLeads ?? []).length} ضيف
+              </span>
+            </div>
+
+            {(data.guestLeads ?? []).length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-500 font-semibold">
+                لسه مفيش ضيوف دخلوا من روابط الدعوة المجانية — أول ما طالب يبعت رابط غرفته لصاحبه هيظهرلك هنا فوراً!
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {(data.guestLeads ?? []).map((lead) => {
+                  const waPhone = String(lead.phone || "").replace(/\D/g, "");
+                  const waFormatted = waPhone.startsWith("0") ? `2${waPhone}` : waPhone;
+                  const waMsg = `أهلاً يا ${lead.name}، شوفنا مشاركتك الجميلة في تحدّي منصة د. محمود المهدي! لو حابب تشترك وتفتح المنهج كله والألعاب بدون حدود، ابعتلنا هنا.`;
+                  return (
+                    <div
+                      key={lead.studentId}
+                      className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-black text-foreground">{lead.name}</span>
+                          <span className="rounded-md bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 px-1.5 py-0.5 text-[10px] font-extrabold">
+                            {lead.track === "en" ? "لغات" : "عام"}
+                          </span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                              lead.trialsUsed >= lead.maxTrials
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
+                                : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                            }`}
+                          >
+                            {lead.trialsUsed} / {lead.maxTrials} تجارب
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 font-semibold">
+                          موبايل: <span dir="ltr" className="font-bold text-foreground">{lead.phone || "—"}</span>
+                          {lead.referredByName ? ` · بدعوة من: ${lead.referredByName}` : ""}
+                          {` · أفضل نتيجة: ${lead.bestScore} نقطة`}
+                        </p>
+                      </div>
+
+                      {waFormatted.length >= 10 && (
+                        <a
+                          href={`https://wa.me/${waFormatted}?text=${encodeURIComponent(waMsg)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold transition-colors"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          تواصل واتساب
+                        </a>
+                      )}
                     </div>
                   );
                 })}

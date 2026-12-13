@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "crypto";
 import { Router, type IRouter, type Request } from "express";
 import { and, asc, desc, eq, gt, gte, inArray, ne, or, sql } from "drizzle-orm";
 import {
@@ -13,6 +14,7 @@ import {
   siteSettingsTable,
   studentMistakesTable,
   studentNotificationsTable,
+  studentSessionsTable,
   studentsTable,
   type DuelParticipantOrderMap,
   type DuelQuestionSnapshotItem,
@@ -1037,8 +1039,14 @@ async function finalizeDuelIfReady(duelId: number) {
       }
     }
 
-    // Winner unlocks the next lesson in sequence (only for single-lesson duels)
-    if (won && duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge" && !isSyntheticMultiScope) {
+    // Winner unlocks the next lesson in sequence (only for single-lesson duels, never definitions)
+    if (
+      won &&
+      duel.mode !== "unit_blitz" &&
+      duel.mode !== "daily_challenge" &&
+      duel.mode !== "definitions" &&
+      !isSyntheticMultiScope
+    ) {
       const [studentRow] = await db
         .select()
         .from(studentsTable)
@@ -2089,12 +2097,7 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
         return;
       }
 
-      const meta = groupBattleMeta.get(duel.id) ?? {
-        roomCode: rawCode || String(1000 + (duel.id % 9000)),
-        perQuestionSec: 20,
-        maxPlayers: 30,
-        scopeLabel: duel.lesson,
-      };
+      const meta = await resolveGroupBattleMeta(duel);
 
       const existingParticipants = await db
         .select({ studentId: duelParticipantsTable.studentId })
@@ -2282,11 +2285,22 @@ async function creditGroupParticipantPointsOnce(
   now: Date,
 ) {
   if (existingOrderMap.pointsCredited) return;
-  const nextOrderMap: DuelParticipantOrderMap = { ...existingOrderMap, pointsCredited: true };
-  await db
+  // Atomic DB claim so concurrent finish + finalizeGroupBattleIfReady can NEVER double-credit points!
+  const claimed = await db
     .update(duelParticipantsTable)
-    .set({ orderMap: nextOrderMap, updatedAt: now })
-    .where(eq(duelParticipantsTable.id, participantId));
+    .set({
+      orderMap: sql`jsonb_set(COALESCE(${duelParticipantsTable.orderMap}, '{}'::jsonb), '{pointsCredited}', 'true'::jsonb, true)`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(duelParticipantsTable.id, participantId),
+        sql`COALESCE((${duelParticipantsTable.orderMap}->>'pointsCredited')::boolean, false) = false`,
+      ),
+    )
+    .returning({ id: duelParticipantsTable.id });
+
+  if (claimed.length === 0) return;
 
   const weekKey = getCairoWeekKey(now);
   const todayKey = getCairoDayKey(now);
@@ -2306,7 +2320,7 @@ async function creditGroupParticipantPointsOnce(
   await db
     .update(duelProfilesTable)
     .set({
-      totalPoints: profile.totalPoints + score,
+      totalPoints: sql`${duelProfilesTable.totalPoints} + ${score}`,
       weeklyPoints: baseWeekly + score,
       weekKey,
       currentStreak: nextStreak,
@@ -2566,8 +2580,8 @@ router.post("/learning/duels/group/:id/start", requireStudent, requireDuelsAcces
 
     const now = new Date();
     const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
-    const meta = groupBattleMeta.get(duel.id);
-    const maxDurationMs = Math.max(10 * 60 * 1000, duel.totalQuestions * ((meta?.perQuestionSec ?? 20) + 12) * 1000);
+    const meta = await resolveGroupBattleMeta(duel);
+    const maxDurationMs = Math.max(10 * 60 * 1000, duel.totalQuestions * ((meta.perQuestionSec ?? 20) + 12) * 1000);
     const activeExpiresAt = new Date(matchStartsAt.getTime() + maxDurationMs);
 
     await db
@@ -2657,12 +2671,7 @@ router.post("/learning/duels/group/:id/rematch", requireStudent, requireDuelsAcc
       return;
     }
 
-    const prevMeta = groupBattleMeta.get(prevDuel.id) ?? {
-      roomCode: String(1000 + (prevDuel.id % 9000)),
-      perQuestionSec: 20,
-      maxPlayers: 30,
-      scopeLabel: prevDuel.lesson,
-    };
+    const prevMeta = await resolveGroupBattleMeta(prevDuel);
 
     // If host already created a rematch for this round, return it idempotently
     if (prevMeta.rematchDuelId) {
@@ -2722,10 +2731,36 @@ router.post("/learning/duels/group/:id/rematch", requireStudent, requireDuelsAcc
       .from(duelParticipantsTable)
       .where(eq(duelParticipantsTable.duelId, prevDuel.id));
 
-    const uniqueStudentIds = Array.from(new Set([student.id, ...prevParticipants.map((p) => p.studentId)]));
+    const roomCode = allocateRoomCode(newDuel.id, expiresAt.getTime());
+    const rawStudentIds = Array.from(new Set([student.id, ...prevParticipants.map((p) => p.studentId)]));
+    // Filter out any guest_trial participant who has already used their 3 free trials
+    const prevStudentStatuses = await db
+      .select({ id: studentsTable.id, status: studentsTable.status })
+      .from(studentsTable)
+      .where(inArray(studentsTable.id, rawStudentIds));
+    const statusMap = new Map(prevStudentStatuses.map((s) => [s.id, s.status]));
+    const uniqueStudentIds: number[] = [];
+    for (const sId of rawStudentIds) {
+      if (statusMap.get(sId) === "guest_trial") {
+        const [{ cnt }] = await db
+          .select({ cnt: sql<number>`count(*)::int` })
+          .from(duelParticipantsTable)
+          .where(eq(duelParticipantsTable.studentId, sId));
+        if ((cnt ?? 0) >= GUEST_TRIAL_MAX_ROUNDS) continue;
+      }
+      uniqueStudentIds.push(sId);
+    }
     for (const sId of uniqueStudentIds) {
       const orderMap = buildOrderMap(questions);
       orderMap.questionOrder = Array.from({ length: questions.length }, (_, i) => i);
+      if (sId === student.id) {
+        orderMap.roomMeta = {
+          roomCode,
+          perQuestionSec: prevMeta.perQuestionSec,
+          maxPlayers: prevMeta.maxPlayers,
+          scopeLabel: prevMeta.scopeLabel,
+        };
+      }
       await db
         .insert(duelParticipantsTable)
         .values({
@@ -2736,7 +2771,6 @@ router.post("/learning/duels/group/:id/rematch", requireStudent, requireDuelsAcc
         .onConflictDoNothing();
     }
 
-    const roomCode = allocateRoomCode(newDuel.id, expiresAt.getTime());
     groupBattleMeta.set(newDuel.id, {
       roomCode,
       perQuestionSec: prevMeta.perQuestionSec,
@@ -2744,6 +2778,19 @@ router.post("/learning/duels/group/:id/rematch", requireStudent, requireDuelsAcc
       scopeLabel: prevMeta.scopeLabel,
     });
     groupBattleMeta.set(prevDuel.id, { ...prevMeta, rematchDuelId: newDuel.id });
+    // Persist rematchDuelId onto prevDuel's host orderMap.roomMeta as well
+    await db
+      .update(duelParticipantsTable)
+      .set({
+        orderMap: sql`jsonb_set(COALESCE(${duelParticipantsTable.orderMap}, '{}'::jsonb), '{roomMeta,rematchDuelId}', to_jsonb(${newDuel.id}::int), true)`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(duelParticipantsTable.duelId, prevDuel.id),
+          eq(duelParticipantsTable.studentId, prevDuel.challengerId),
+        ),
+      );
     if (scope) {
       roomScopeMeta.set(newDuel.id, { ...scope, questionCount: questions.length });
     }
@@ -2952,10 +2999,10 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
         let correctAnswerText = "—";
         if (q?.questionType === "matching" && q.matchingPairs) {
           correctAnswerText = q.matchingPairs.map((pair) => `${pair.left} ← ${pair.right}`).join(" | ");
-          const sel = ans.submittedAnswer?.matchingSelection;
-          if (Array.isArray(sel) && sel.length === q.matchingPairs.length) {
+          const canonical = ans.submittedAnswer?.matchingCanonical ?? ans.submittedAnswer?.matchingSelection;
+          if (Array.isArray(canonical) && canonical.length === q.matchingPairs.length) {
             yourAnswerText = q.matchingPairs
-              .map((pair, idx) => `${pair.left} ← ${q.matchingPairs?.[sel[idx]]?.right ?? "؟"}`)
+              .map((pair, idx) => `${pair.left} ← ${q.matchingPairs?.[canonical[idx]]?.right ?? "؟"}`)
               .join(" | ");
           }
         } else {
@@ -3371,14 +3418,16 @@ router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess,
       })
       .returning();
 
+    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+    const schedOrderMap = buildOrderMap(questions);
+    schedOrderMap.roomMeta = { roomCode, scopeLabel: lesson };
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
-      orderMap: buildOrderMap(questions),
+      orderMap: schedOrderMap,
       questionStartedAt: null,
     });
 
-    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     roomHostLastSeen.set(duel.id, Date.now());
     roomScopeMeta.set(duel.id, {
       selectedUnits: [],
@@ -3527,7 +3576,7 @@ router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async 
 
     const filteredItems = mapped.filter((it) => {
       if (filter === "1v1") return it.isHeadToHead;
-      if (filter === "solo") return !it.isHeadToHead;
+      if (filter === "solo") return !it.isHeadToHead && !it.isGroupBattle;
       return true;
     });
 
@@ -3610,6 +3659,43 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
+    const now = new Date();
+
+    // Prevent duplicate pending invites when a student taps "Challenge" multiple times while waiting for friend to accept
+    if (!isDemoOpponent) {
+      const [existingPending] = await db
+        .select({
+          id: duelsTable.id,
+          lesson: duelsTable.lesson,
+          expiresAt: duelsTable.expiresAt,
+        })
+        .from(duelsTable)
+        .where(
+          and(
+            eq(duelsTable.mode, "live_1v1"),
+            eq(duelsTable.status, "pending"),
+            eq(duelsTable.challengerId, student.id),
+            eq(duelsTable.opponentId, opponent.id),
+            gt(duelsTable.expiresAt, now),
+          ),
+        )
+        .orderBy(desc(duelsTable.createdAt))
+        .limit(1);
+
+      if (existingPending) {
+        res.status(200).json({
+          duelId: existingPending.id,
+          status: "pending",
+          autoStarted: false,
+          alreadyPending: true,
+          opponentName: opponent.name,
+          lesson: existingPending.lesson,
+          expiresAt: existingPending.expiresAt?.toISOString() ?? null,
+        });
+        return;
+      }
+    }
+
     // Unlimited friendly matches allowed; competitive points are smartly capped after 3 completed matches/day vs same opponent.
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
@@ -3621,7 +3707,6 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
-    const now = new Date();
     const initialStatus = isDemoOpponent ? "active" : "pending";
 
     const [duel] = await db
@@ -3706,6 +3791,10 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       duelId: duel.id,
       status: duel.status,
       autoStarted: isDemoOpponent,
+      alreadyPending: false,
+      opponentName: opponent.name,
+      lesson,
+      expiresAt: duel.expiresAt?.toISOString() ?? null,
     });
   } catch (err) {
     next(err);
@@ -5090,7 +5179,8 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
     if (duel.mode === "sprint60") {
       const elapsedMs = duel.startedAt ? Math.max(0, Date.now() - duel.startedAt.getTime()) : 0;
       computedSprintRemainingMs = Math.max(0, 60_000 - elapsedMs);
-      if (computedSprintRemainingMs <= 0 && !meRow.participant.finishedAt) {
+      // Only force-finish if beyond the 115s hard cap (allowing earned +3s / 8s freeze bonuses to survive refresh)
+      if (elapsedMs >= 115_000 && !meRow.participant.finishedAt) {
         const nowFinish = new Date();
         await db
           .update(duelParticipantsTable)
@@ -5717,6 +5807,7 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
         outcome === "win" &&
         duel.mode !== "unit_blitz" &&
         duel.mode !== "daily_challenge" &&
+        duel.mode !== "definitions" &&
         !duel.lesson.includes(" + ") &&
         !duel.lesson.startsWith("مختار:"),
       accuracyPercent,
@@ -6202,6 +6293,66 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       topArabic,
       topLanguages,
       recentChallenges,
+      guestLeads: await (async () => {
+        const guestRows = await db
+          .select({
+            id: studentsTable.id,
+            name: studentsTable.name,
+            phone: studentsTable.phone,
+            languageTrack: studentsTable.languageTrack,
+            grade: studentsTable.grade,
+            otherGradeDetail: studentsTable.otherGradeDetail,
+            createdAt: studentsTable.createdAt,
+            lastActiveAt: studentsTable.lastActiveAt,
+          })
+          .from(studentsTable)
+          .where(eq(studentsTable.status, "guest_trial"))
+          .orderBy(desc(studentsTable.createdAt))
+          .limit(100);
+
+        if (guestRows.length === 0) return [];
+        const gIds = guestRows.map((g) => g.id);
+        const gStats = await db
+          .select({
+            studentId: duelParticipantsTable.studentId,
+            trialsUsed: sql<number>`count(*)::int`,
+            bestScore: sql<number>`coalesce(max(${duelParticipantsTable.score}), 0)::int`,
+            totalCorrect: sql<number>`coalesce(sum(${duelParticipantsTable.correctCount}), 0)::int`,
+            lastPlayedAt: sql<Date | null>`max(${duelParticipantsTable.createdAt})`,
+          })
+          .from(duelParticipantsTable)
+          .where(inArray(duelParticipantsTable.studentId, gIds))
+          .groupBy(duelParticipantsTable.studentId);
+
+        const statByGuest = new Map(gStats.map((s) => [s.studentId, s]));
+        return guestRows.map((g) => {
+          const st = statByGuest.get(g.id);
+          let referredByName: string | null = null;
+          if (g.otherGradeDetail) {
+            try {
+              const parsed = JSON.parse(g.otherGradeDetail);
+              referredByName = typeof parsed?.referredByName === "string" ? parsed.referredByName : null;
+            } catch {
+              referredByName = g.otherGradeDetail;
+            }
+          }
+          const track =
+            g.languageTrack === "en" || String(g.grade || "").includes("لغات") ? "en" : "ar";
+          return {
+            studentId: g.id,
+            name: g.name,
+            phone: g.phone,
+            track,
+            referredByName,
+            trialsUsed: st?.trialsUsed ?? 0,
+            maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+            bestScore: st?.bestScore ?? 0,
+            totalCorrect: st?.totalCorrect ?? 0,
+            lastPlayedAt: st?.lastPlayedAt ?? g.lastActiveAt ?? g.createdAt,
+            createdAt: g.createdAt,
+          };
+        });
+      })(),
       liveSessions: filteredLive.map((r) => ({
         duelId: r.duelId,
         studentId: r.studentId,
@@ -6245,6 +6396,475 @@ router.post("/admin/duels/toggle-public", requireAdmin, async (req, res, next) =
       });
     cachedDuelsPublic = { value: enabled, fetchedAt: Date.now() };
     res.json({ duelsPublicEnabled: enabled });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 12. Guest Trial Challenge Invites (Non-Subscribers: Up to 3 Free Trials) ─
+const GUEST_TRIAL_MAX_ROUNDS = 3;
+const guestIpDailyCounter = new Map<string, { dayKey: string; count: number }>();
+
+function normalizeEgyptianPhone(raw: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("20") && digits.length === 12) return `0${digits.slice(2)}`;
+  if (digits.startsWith("0020") && digits.length === 14) return `0${digits.slice(4)}`;
+  return digits;
+}
+
+async function findRoomDuelByCode(rawCode: string) {
+  const clean = String(rawCode || "").replace(/\D/g, "").trim();
+  if (clean.length !== 4) return null;
+
+  let duelId: number | null = null;
+  const entry = privateLiveRooms.get(clean);
+  if (entry && entry.expiresAt > Date.now()) {
+    duelId = entry.duelId;
+  } else {
+    const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000);
+    const pendingRooms = await db
+      .select({
+        duelId: duelsTable.id,
+        expiresAt: duelsTable.expiresAt,
+        orderMap: duelParticipantsTable.orderMap,
+      })
+      .from(duelsTable)
+      .innerJoin(
+        duelParticipantsTable,
+        and(
+          eq(duelParticipantsTable.duelId, duelsTable.id),
+          eq(duelParticipantsTable.studentId, duelsTable.challengerId),
+        ),
+      )
+      .where(
+        and(
+          or(eq(duelsTable.status, "pending"), eq(duelsTable.status, "active")),
+          gte(duelsTable.createdAt, cutoff),
+          or(sql`${duelsTable.expiresAt} IS NULL`, gt(duelsTable.expiresAt, new Date())),
+        ),
+      )
+      .orderBy(desc(duelsTable.createdAt))
+      .limit(50);
+
+    const matched = pendingRooms.find((r) => r.orderMap?.roomMeta?.roomCode === clean);
+    if (matched) {
+      duelId = matched.duelId;
+      privateLiveRooms.set(clean, {
+        duelId: matched.duelId,
+        expiresAt: matched.expiresAt?.getTime() ?? Date.now() + 30 * 60 * 1000,
+      });
+    }
+  }
+
+  if (!duelId) return null;
+  const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+  return duel ?? null;
+}
+
+async function getPlatformWhatsappNumber(): Promise<string> {
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(or(eq(siteSettingsTable.key, "whatsapp_number"), eq(siteSettingsTable.key, "phone")))
+      .limit(1);
+    const digits = String(row?.value || "").replace(/\D/g, "");
+    if (digits.length >= 10) return digits.startsWith("0") ? `2${digits}` : digits;
+  } catch {
+    // fallback
+  }
+  return "201020064667";
+}
+
+async function countGuestTrialsUsed(studentId: number | null, deviceId: string, excludeDuelId?: number): Promise<number> {
+  const candidateIds = new Set<number>();
+  if (studentId) candidateIds.add(studentId);
+
+  if (deviceId && deviceId.length >= 8) {
+    const devGuests = await db
+      .select({ id: studentsTable.id, deviceId: studentsTable.deviceId, boundDevices: studentsTable.boundDevices })
+      .from(studentsTable)
+      .where(eq(studentsTable.status, "guest_trial"));
+    for (const g of devGuests) {
+      const bound = Array.isArray(g.boundDevices) ? g.boundDevices : [];
+      if (g.deviceId === deviceId || bound.includes(deviceId)) {
+        candidateIds.add(g.id);
+      }
+    }
+  }
+
+  if (candidateIds.size === 0) return 0;
+  const idsArr = Array.from(candidateIds);
+  const rows = await db
+    .select({ duelId: duelParticipantsTable.duelId })
+    .from(duelParticipantsTable)
+    .where(inArray(duelParticipantsTable.studentId, idsArr));
+
+  const distinctDuels = new Set<number>();
+  for (const r of rows) {
+    if (excludeDuelId && r.duelId === excludeDuelId) continue;
+    distinctDuels.add(r.duelId);
+  }
+  return distinctDuels.size;
+}
+
+// Public room preview for Guest Invite Page (/play/:code)
+router.get("/learning/duels/guest/room/:code", async (req, res, next) => {
+  try {
+    const code = String(req.params.code || "").replace(/\D/g, "").trim();
+    const whatsappNumber = await getPlatformWhatsappNumber();
+    if (code.length !== 4) {
+      res.status(400).json({ error: "كود الغرفة لازم يكون 4 أرقام.", whatsappNumber });
+      return;
+    }
+
+    const duel = await findRoomDuelByCode(code);
+    if (!duel || duel.status === "cancelled" || duel.status === "expired") {
+      res.status(404).json({
+        error: "كود الغرفة غير صحيح أو انتهت مدته — اطلب من صاحبك يبعتلك كود جديد!",
+        whatsappNumber,
+      });
+      return;
+    }
+    if (duel.status === "pending" && duel.expiresAt && duel.expiresAt.getTime() < Date.now()) {
+      res.status(410).json({
+        error: "انتهت مدة انتظار الغرفة — اطلب من صاحبك يعمل غرفة جديدة.",
+        whatsappNumber,
+      });
+      return;
+    }
+
+    const [inviter] = await db
+      .select({ name: studentsTable.name })
+      .from(studentsTable)
+      .where(eq(studentsTable.id, duel.challengerId))
+      .limit(1);
+
+    const participants = await db
+      .select({ studentId: duelParticipantsTable.studentId })
+      .from(duelParticipantsTable)
+      .where(eq(duelParticipantsTable.duelId, duel.id));
+
+    const isGroupBattle = duel.mode === "group_battle";
+    const meta = isGroupBattle ? await resolveGroupBattleMeta(duel) : null;
+
+    res.json({
+      ok: true,
+      duelId: duel.id,
+      roomCode: code,
+      isGroupBattle,
+      status: duel.status,
+      inviterName: inviter?.name ?? "صاحبك",
+      scopeLabel: meta?.scopeLabel || duel.lesson,
+      track: duel.track,
+      totalQuestions: duel.totalQuestions,
+      perQuestionSec: meta?.perQuestionSec ?? 20,
+      playerCount: participants.length,
+      maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+      whatsappNumber,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Public Guest Trial join (validates Name + Phone + 3-layer anti-abuse, creates sandboxed session, joins room)
+router.post("/learning/duels/guest/join", async (req, res, next) => {
+  try {
+    const rawCode = String(req.body?.roomCode || "").replace(/\D/g, "").trim();
+    const rawName = String(req.body?.name || "").trim().replace(/\s+/g, " ");
+    const phone = normalizeEgyptianPhone(String(req.body?.phone || ""));
+    const deviceId = String(req.body?.deviceId || req.headers["x-device-id"] || "").trim().slice(0, 80);
+    const whatsappNumber = await getPlatformWhatsappNumber();
+
+    if (rawCode.length !== 4) {
+      res.status(400).json({ error: "اكتب كود الغرفة المكون من 4 أرقام." });
+      return;
+    }
+    if (rawName.length < 2 || rawName.length > 60) {
+      res.status(400).json({ error: "اكتب اسمك الحقيقي (حرفين على الأقل)." });
+      return;
+    }
+    if (!/^01[0125]\d{8}$/.test(phone)) {
+      res.status(400).json({ error: "اكتب رقم موبايل مصري صحيح (11 رقم يبدأ بـ 01)." });
+      return;
+    }
+
+    const duel = await findRoomDuelByCode(rawCode);
+    if (!duel || duel.status === "cancelled" || duel.status === "expired") {
+      res.status(404).json({ error: "كود الغرفة غير صحيح أو انتهت مدته." });
+      return;
+    }
+    if (duel.status === "pending" && duel.expiresAt && duel.expiresAt.getTime() < Date.now()) {
+      res.status(410).json({ error: "انتهت مدة الغرفة — اطلب من صاحبك يعمل غرفة جديدة." });
+      return;
+    }
+
+    // Check existing student with this phone
+    const [existingByPhone] = await db
+      .select()
+      .from(studentsTable)
+      .where(eq(studentsTable.phone, phone))
+      .limit(1);
+
+    if (existingByPhone && existingByPhone.status !== "guest_trial") {
+      if (existingByPhone.status === "suspended") {
+        res.status(403).json({
+          code: "ACCOUNT_SUSPENDED",
+          error: "الحساب ده موقوف حالياً — تواصل مع إدارة المنصة لتفعيله.",
+          whatsappNumber,
+        });
+        return;
+      }
+      res.status(409).json({
+        code: "ALREADY_SUBSCRIBED",
+        error: "الرقم ده مشترك بالفعل في المنصة! سجّل دخولك بكودك وادخل الغرفة مباشرة.",
+        roomCode: rawCode,
+      });
+      return;
+    }
+
+    // 3-Layer Anti-Abuse Check: Phone + Device Fingerprint + IP Daily Cap
+    const trialsUsed = await countGuestTrialsUsed(existingByPhone?.id ?? null, deviceId, duel.id);
+    if (trialsUsed >= GUEST_TRIAL_MAX_ROUNDS) {
+      res.status(403).json({
+        code: "GUEST_TRIAL_EXHAUSTED",
+        trialsUsed: GUEST_TRIAL_MAX_ROUNDS,
+        maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+        whatsappNumber,
+        error: "خلصت الـ 3 تجارب المجانية! اشترك في المنصة عشان تكمل تحدي صحابك وتفتح كل الدروس والألعاب.",
+      });
+      return;
+    }
+
+    const clientIp = String(req.headers["x-forwarded-for"] || req.ip || "unknown").split(",")[0].trim();
+    const todayKey = getCairoDayKey();
+    const ipEntry = guestIpDailyCounter.get(clientIp);
+    if (ipEntry && ipEntry.dayKey === todayKey && ipEntry.count >= 8 && !existingByPhone) {
+      res.status(429).json({
+        code: "GUEST_TRIAL_EXHAUSTED",
+        trialsUsed: GUEST_TRIAL_MAX_ROUNDS,
+        maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+        whatsappNumber,
+        error: "تم الوصول للحد اليومي للتجارب المجانية من هذا الاتصال — اشترك في المنصة للاستمتاع الكامل!",
+      });
+      return;
+    }
+
+    const [inviter] = await db
+      .select({ name: studentsTable.name })
+      .from(studentsTable)
+      .where(eq(studentsTable.id, duel.challengerId))
+      .limit(1);
+
+    const now = new Date();
+    const gradeLabel = duel.track === "en" ? "الصف الأول الثانوي (لغات)" : "الصف الأول الثانوي (عام)";
+    let guestStudent = existingByPhone ?? null;
+
+    if (!guestStudent) {
+      const guestCode = `GUEST-${randomBytes(4).toString("hex").toUpperCase()}`;
+      const [created] = await db
+        .insert(studentsTable)
+        .values({
+          name: rawName,
+          phone,
+          status: "guest_trial",
+          paymentStatus: "unpaid",
+          accessCode: guestCode,
+          grade: gradeLabel,
+          languageTrack: duel.track,
+          otherGradeDetail: JSON.stringify({
+            referredByStudentId: duel.challengerId,
+            referredByName: inviter?.name ?? "طالب بالمنصة",
+          }),
+          deviceId: deviceId || null,
+          boundDevices: deviceId ? [deviceId] : [],
+          lastLoginAt: now,
+          lastActiveAt: now,
+        })
+        .returning();
+      guestStudent = created;
+      guestIpDailyCounter.set(clientIp, {
+        dayKey: todayKey,
+        count: ipEntry && ipEntry.dayKey === todayKey ? ipEntry.count + 1 : 1,
+      });
+    } else {
+      const bound = Array.isArray(guestStudent.boundDevices) ? [...guestStudent.boundDevices] : [];
+      if (deviceId && !bound.includes(deviceId)) bound.push(deviceId);
+      const [updated] = await db
+        .update(studentsTable)
+        .set({
+          name: rawName,
+          grade: gradeLabel,
+          languageTrack: duel.track,
+          deviceId: guestStudent.deviceId || deviceId || null,
+          boundDevices: bound,
+          lastLoginAt: now,
+          lastActiveAt: now,
+          updatedAt: now,
+        })
+        .where(eq(studentsTable.id, guestStudent.id))
+        .returning();
+      guestStudent = updated ?? guestStudent;
+    }
+
+    // Issue sandboxed 24h session token + HttpOnly cookie
+    const rawToken = randomBytes(32).toString("hex");
+    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+    const sessionExpiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    await db.insert(studentSessionsTable).values({
+      studentId: guestStudent.id,
+      tokenHash,
+      expiresAt: sessionExpiresAt,
+    });
+    res.cookie("student_session", rawToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+
+    // Enroll guest into the room (Group Battle OR 1v1!)
+    if (duel.mode === "group_battle") {
+      const meta = await resolveGroupBattleMeta(duel);
+      const existingParticipants = await db
+        .select({ studentId: duelParticipantsTable.studentId })
+        .from(duelParticipantsTable)
+        .where(eq(duelParticipantsTable.duelId, duel.id));
+
+      const alreadyIn = existingParticipants.some((p) => p.studentId === guestStudent!.id);
+      if (!alreadyIn) {
+        if (duel.status !== "pending") {
+          res.status(409).json({ error: "البطولة بدأت بالفعل — اطلب من صاحبك يفتح جولة جديدة!" });
+          return;
+        }
+        if (existingParticipants.length >= meta.maxPlayers) {
+          res.status(409).json({ error: `الغرفة وصلت للحد الأقصى (${meta.maxPlayers} طالب).` });
+          return;
+        }
+        const orderMap = buildOrderMap(duel.questionSnapshot);
+        orderMap.questionOrder = Array.from({ length: duel.questionSnapshot.length }, (_, i) => i);
+        await db
+          .insert(duelParticipantsTable)
+          .values({
+            duelId: duel.id,
+            studentId: guestStudent.id,
+            orderMap,
+          })
+          .onConflictDoNothing();
+
+        const notifyIds = [...existingParticipants.map((p) => p.studentId), guestStudent.id];
+        emitDuelEventToStudents(notifyIds, {
+          type: "duel:lobby_update",
+          payload: { isGroupBattle: true, duelId: duel.id, playerCount: existingParticipants.length + 1 },
+        });
+      }
+
+      const nextTrialsUsed = alreadyIn ? trialsUsed : trialsUsed + 1;
+      res.json({
+        ok: true,
+        token: rawToken,
+        studentId: guestStudent.id,
+        name: guestStudent.name,
+        isGroupBattle: true,
+        duelId: duel.id,
+        roomCode: meta.roomCode,
+        scopeLabel: meta.scopeLabel,
+        track: duel.track,
+        trialsUsed: Math.min(GUEST_TRIAL_MAX_ROUNDS, nextTrialsUsed),
+        maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+        remainingTrials: Math.max(0, GUEST_TRIAL_MAX_ROUNDS - nextTrialsUsed),
+        whatsappNumber,
+      });
+      return;
+    }
+
+    // Live 1v1 room join for Guest
+    if (duel.status !== "pending" || (duel.opponentId !== null && duel.opponentId !== guestStudent.id)) {
+      res.status(409).json({ error: "غرفة الـ 1 ضد 1 دي بدأت بالفعل أو اتقفلت." });
+      return;
+    }
+
+    const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
+    if (duel.opponentId === null) {
+      const [updatedDuel] = await db
+        .update(duelsTable)
+        .set({
+          opponentId: guestStudent.id,
+          status: "active",
+          startedAt: matchStartsAt,
+          expiresAt: new Date(matchStartsAt.getTime() + 10 * 60 * 1000),
+          updatedAt: now,
+        })
+        .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "pending"), sql`${duelsTable.opponentId} IS NULL`))
+        .returning();
+
+      if (!updatedDuel) {
+        res.status(409).json({ error: "حد تاني دخل الغرفة قبلك بلحظة." });
+        return;
+      }
+
+      await db
+        .insert(duelParticipantsTable)
+        .values({
+          duelId: duel.id,
+          studentId: guestStudent.id,
+          orderMap: buildOrderMap(duel.questionSnapshot),
+          questionStartedAt: matchStartsAt,
+        })
+        .onConflictDoNothing();
+
+      await db
+        .update(duelParticipantsTable)
+        .set({ questionStartedAt: matchStartsAt, updatedAt: now })
+        .where(and(eq(duelParticipantsTable.duelId, duel.id), eq(duelParticipantsTable.studentId, duel.challengerId)));
+
+      emitDuelEventToStudents([duel.challengerId, guestStudent.id], {
+        type: "duel:started",
+        payload: { duelId: duel.id },
+      });
+    }
+
+    const nextTrialsUsed = trialsUsed + 1;
+    res.json({
+      ok: true,
+      token: rawToken,
+      studentId: guestStudent.id,
+      name: guestStudent.name,
+      isGroupBattle: false,
+      duelId: duel.id,
+      roomCode: rawCode,
+      scopeLabel: duel.lesson,
+      track: duel.track,
+      trialsUsed: Math.min(GUEST_TRIAL_MAX_ROUNDS, nextTrialsUsed),
+      maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+      remainingTrials: Math.max(0, GUEST_TRIAL_MAX_ROUNDS - nextTrialsUsed),
+      whatsappNumber,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Guest status endpoint (so the Guest page always knows exact remaining trials)
+router.get("/learning/duels/guest/me", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const isGuestTrial = student.status === "guest_trial";
+    const deviceId = String(req.headers["x-device-id"] || student.deviceId || "").trim();
+    const trialsUsed = isGuestTrial ? await countGuestTrialsUsed(student.id, deviceId) : 0;
+    const whatsappNumber = await getPlatformWhatsappNumber();
+    res.json({
+      isGuestTrial,
+      studentId: student.id,
+      name: student.name,
+      phone: student.phone,
+      trialsUsed,
+      maxTrials: GUEST_TRIAL_MAX_ROUNDS,
+      remainingTrials: Math.max(0, GUEST_TRIAL_MAX_ROUNDS - trialsUsed),
+      whatsappNumber,
+    });
   } catch (err) {
     next(err);
   }

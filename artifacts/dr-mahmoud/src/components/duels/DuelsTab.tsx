@@ -261,6 +261,7 @@ export function DuelsTab({
   const [roomBuilderMode, setRoomBuilderMode] = useState<"1v1" | "group">("1v1");
   const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 30>(20);
   const [activeGroupDuelId, setActiveGroupDuelId] = useState<number | null>(null);
+  const [activeGroupFromHistory, setActiveGroupFromHistory] = useState<boolean>(false);
   const [groupWsSignal, setGroupWsSignal] = useState<number>(0);
   const [roomSelectedUnits, setRoomSelectedUnits] = useState<string[]>([]);
   const [roomSelectedLessons, setRoomSelectedLessons] = useState<Array<{ unit: string; lesson: string }>>([]);
@@ -284,6 +285,13 @@ export function DuelsTab({
     challengerName: string;
     unit: string;
     lesson: string;
+  } | null>(null);
+  const [outgoingChallenge, setOutgoingChallenge] = useState<{
+    duelId: number;
+    opponentId: number;
+    opponentName: string;
+    lesson: string;
+    expiresAt: string | null;
   } | null>(null);
 
   // Active arena state
@@ -504,6 +512,7 @@ export function DuelsTab({
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
         setIncomingChallenge(null);
+        setOutgoingChallenge(null);
         setActiveRoom(null);
         void loadDuel(dId);
       } else if (evt.type === "duel:progress" && evt.payload?.duelId) {
@@ -533,6 +542,7 @@ export function DuelsTab({
           void loadOverview(selectedSubject || undefined);
         }
       } else if (evt.type === "duel:declined") {
+        setOutgoingChallenge(null);
         toast({ title: "تم إلغاء التحدي من قبل المنافس" });
       }
     },
@@ -1012,10 +1022,10 @@ export function DuelsTab({
   const handleSharePrivateRoomWhatsApp = () => {
     if (!activeRoom) return;
     const scopeName = activeRoom.scopeLabel || selectedLesson?.lesson || "مراجعة المنهج";
-    const url = `${window.location.origin}/platform/duels?room=${activeRoom.roomCode}&rid=${activeRoom.duelId}`;
+    const guestUrl = `${window.location.origin}/play/${activeRoom.roomCode}`;
     const msg = activeRoom.scheduledTimeLabel
-      ? `يلا نتفق على مبارزة لايف على "${scopeName}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط:\n${url}`
-      : `يلا نلعب مبارزة لايف دلوقتي على "${scopeName}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
+      ? `يلا نتفق على مبارزة لايف على "${scopeName}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط (ولو مش مشترك في المنصة ليك 3 تجارب مجانية!):\n${guestUrl}`
+      : `يلا نلعب مبارزة لايف دلوقتي على "${scopeName}"!\nكود الغرفة: ${activeRoom.roomCode}\nادخل مباشرة من الرابط (حتى لو مش مشترك في المنصة — ليك 3 تجارب مجانية!):\n${guestUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {});
@@ -1053,28 +1063,49 @@ export function DuelsTab({
 
   const handleChallengeOpponent = async (opponentId: number) => {
     if (!selectedLesson || !activeSubject) return;
+    if (outgoingChallenge?.opponentId === opponentId) {
+      toast({
+        title: "دعوتك وصلت بالفعل!",
+        description: `مستنيين ${outgoingChallenge.opponentName.split(" ")[0]} يقبل التحدي عشان تبدأوا فورًا.`,
+      });
+      return;
+    }
     setChallengingId(opponentId);
     try {
-      const res = await studentApi<{ duelId: number; status: string; autoStarted: boolean }>(
-        "/api/learning/duels/challenge",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            subject: activeSubject,
-            unit: selectedLesson.unit,
-            lesson: selectedLesson.lesson,
-            opponentId,
-            questionCount: selectedQuestionCount,
-            questionFilter: selectedQuestionFilter,
-          }),
-        },
-      );
+      const res = await studentApi<{
+        duelId: number;
+        status: string;
+        autoStarted: boolean;
+        alreadyPending?: boolean;
+        opponentName?: string;
+        lesson?: string;
+        expiresAt?: string | null;
+      }>("/api/learning/duels/challenge", {
+        method: "POST",
+        body: JSON.stringify({
+          subject: activeSubject,
+          unit: selectedLesson.unit,
+          lesson: selectedLesson.lesson,
+          opponentId,
+          questionCount: selectedQuestionCount,
+          questionFilter: selectedQuestionFilter,
+        }),
+      });
       if (res.autoStarted || res.status === "active") {
+        setOutgoingChallenge(null);
         await loadDuel(res.duelId);
       } else {
+        const oppName = res.opponentName || "زميلك";
+        setOutgoingChallenge({
+          duelId: res.duelId,
+          opponentId,
+          opponentName: oppName,
+          lesson: res.lesson || selectedLesson.lesson,
+          expiresAt: res.expiresAt ?? null,
+        });
         toast({
-          title: "تم إرسال التحدي",
-          description: "بانتظار قبول المنافس لبدء المبارزة.",
+          title: res.alreadyPending ? "دعوتك وصلت بالفعل!" : `تم إرسال التحدي لـ ${oppName.split(" ")[0]}`,
+          description: "أول ما يضغط قبول هتبدأ المبارزة عندكم تلقائيًا بالعد التنازلي.",
         });
       }
     } catch (err) {
@@ -1982,40 +2013,73 @@ export function DuelsTab({
     </div>
   ) : null;
 
-  const incomingBanner = incomingChallenge ? (
-    <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
-          <Swords className="h-5 w-5" />
+  const incomingBanner = (
+    <>
+      {incomingChallenge && (
+        <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
+              <Swords className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate">
+                تحدي مباشر من {incomingChallenge.challengerName}
+              </p>
+              <p className="text-xs text-muted-foreground truncate mt-0.5">
+                {incomingChallenge.lesson}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl"
+              onClick={() => void handleAcceptChallenge(incomingChallenge.duelId)}
+            >
+              اقبل التحدي وابدأ فورًا!
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl font-semibold"
+              onClick={() => void handleDeclineChallenge(incomingChallenge.duelId)}
+            >
+              رفض
+            </Button>
+          </div>
         </div>
-        <div className="min-w-0">
-          <p className="text-sm font-bold truncate">
-            تحدي مباشر من {incomingChallenge.challengerName}
-          </p>
-          <p className="text-xs text-muted-foreground truncate mt-0.5">
-            {incomingChallenge.lesson}
-          </p>
+      )}
+      {outgoingChallenge && (
+        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/15 p-4 flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-amber-500 text-white grid place-items-center shrink-0">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-foreground truncate">
+                دعوتك وصلت لـ {outgoingChallenge.opponentName} — بانتظار قبوله...
+              </p>
+              <p className="text-xs text-muted-foreground truncate mt-0.5">
+                {outgoingChallenge.lesson} · أول ما يضغط قبول هتبدأ الجولة تلقائيًا!
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0 rounded-xl font-bold text-xs border-amber-400/70"
+            onClick={() => {
+              const idToCancel = outgoingChallenge.duelId;
+              setOutgoingChallenge(null);
+              void handleDeclineChallenge(idToCancel);
+            }}
+          >
+            إلغاء الدعوة
+          </Button>
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button
-          size="sm"
-          className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl"
-          onClick={() => void handleAcceptChallenge(incomingChallenge.duelId)}
-        >
-          اقبل التحدي وابدأ فورًا!
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="rounded-xl font-semibold"
-          onClick={() => void handleDeclineChallenge(incomingChallenge.duelId)}
-        >
-          رفض
-        </Button>
-      </div>
-    </div>
-  ) : null;
+      )}
+    </>
+  );
 
   if (loadingOverview && !overview) {
     return (
@@ -2036,8 +2100,13 @@ export function DuelsTab({
       <GroupBattleView
         duelId={activeGroupDuelId}
         wsSignal={groupWsSignal}
-        onSwitchDuel={(newId) => setActiveGroupDuelId(newId)}
+        readOnlyHistory={activeGroupFromHistory}
+        onSwitchDuel={(newId) => {
+          setActiveGroupFromHistory(false);
+          setActiveGroupDuelId(newId);
+        }}
         onExit={() => {
+          setActiveGroupFromHistory(false);
           setActiveGroupDuelId(null);
           void loadOverview(activeSubject || undefined);
         }}
@@ -3698,12 +3767,18 @@ export function DuelsTab({
                     {fr.isOnline ? (
                       <Button
                         size="sm"
-                        disabled={challengingId === fr.studentId}
+                        disabled={challengingId === fr.studentId || outgoingChallenge?.opponentId === fr.studentId}
                         onClick={() => void handleChallengeOpponent(fr.studentId)}
-                        className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 h-8"
+                        className={`shrink-0 rounded-xl text-white font-bold text-xs px-3 h-8 ${
+                          outgoingChallenge?.opponentId === fr.studentId
+                            ? "bg-amber-500 hover:bg-amber-500"
+                            : "bg-emerald-600 hover:bg-emerald-700"
+                        }`}
                       >
                         {challengingId === fr.studentId ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : outgoingChallenge?.opponentId === fr.studentId ? (
+                          "تم الإرسال..."
                         ) : (
                           "تحدّ لايف الآن"
                         )}
@@ -3775,12 +3850,22 @@ export function DuelsTab({
                   </div>
                   <Button
                     size="sm"
-                    disabled={!opp.canChallenge || challengingId === opp.studentId}
+                    disabled={
+                      !opp.canChallenge ||
+                      challengingId === opp.studentId ||
+                      outgoingChallenge?.opponentId === opp.studentId
+                    }
                     onClick={() => void handleChallengeOpponent(opp.studentId)}
-                    className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold px-3.5"
+                    className={`shrink-0 rounded-xl text-white font-bold px-3.5 ${
+                      outgoingChallenge?.opponentId === opp.studentId
+                        ? "bg-amber-500 hover:bg-amber-500"
+                        : "bg-[#2563EB] hover:bg-[#1D4ED8]"
+                    }`}
                   >
                     {challengingId === opp.studentId ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : outgoingChallenge?.opponentId === opp.studentId ? (
+                      "تم الإرسال..."
                     ) : opp.canChallenge ? (
                       "تحدّ الآن"
                     ) : (
@@ -4107,6 +4192,8 @@ export function DuelsTab({
           return "تحدّي النهارده";
         case "unit_blitz":
           return "لمّ الوحدة";
+        case "group_battle":
+          return "بطولة جماعية لايف";
         default:
           return "تحدّي الـ 3 نجوم";
       }
@@ -4260,6 +4347,7 @@ export function DuelsTab({
                     type="button"
                     onClick={() => {
                       if (item.isGroupBattle || item.mode === "group_battle") {
+                        setActiveGroupFromHistory(true);
                         setActiveGroupDuelId(item.duelId);
                       } else {
                         void loadResult(item.duelId);
