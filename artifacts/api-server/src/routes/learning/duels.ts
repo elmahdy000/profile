@@ -870,19 +870,20 @@ async function finalizeDuelIfReady(duelId: number) {
   if (duel.mode === "solo_trial" && participants.length === 1) {
     const p0 = participants[0];
     const minCorrect = Math.ceil(duel.totalQuestions * SOLO_TRIAL_PASS_RATIO);
-    const maxTimeMs = duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION;
-    const passed = p0.correctCount >= minCorrect && p0.totalTimeMs <= maxTimeMs;
-    winnerId = passed ? p0.studentId : null;
+    // Win strictly on accuracy (>= 70%) so a 10/10 student never gets a surprise "loss" from a hidden timer!
+    winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
   } else if (duel.mode === "unit_blitz" && participants.length === 1) {
     const p0 = participants[0];
     const minCorrect = Math.ceil(duel.totalQuestions * 0.6);
     winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
   } else if ((duel.mode === "survival" || duel.mode === "sprint60") && participants.length === 1) {
     const p0 = participants[0];
-    winnerId = p0.correctCount >= 5 ? p0.studentId : null;
+    const minCorrect = Math.min(5, Math.max(2, Math.ceil(duel.totalQuestions * 0.4)));
+    winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
   } else if (duel.mode === "millionaire" && participants.length === 1) {
     const p0 = participants[0];
-    winnerId = p0.correctCount >= 7 ? p0.studentId : null;
+    const minCorrect = Math.min(7, Math.ceil(duel.totalQuestions * 0.7));
+    winnerId = p0.correctCount >= minCorrect ? p0.studentId : null;
   } else if (duel.mode === "daily_challenge" && participants.length === 1) {
     const p0 = participants[0];
     winnerId = p0.correctCount >= 3 ? p0.studentId : null;
@@ -974,8 +975,13 @@ async function finalizeDuelIfReady(duelId: number) {
       duel.unit.includes("وحدات مختارة") ||
       duel.unit.includes("دروس مختارة");
 
-    // Update current lesson progress (ONLY for actual single-lesson modes, never for unit_blitz, daily_challenge, or multi-scope rooms!)
-    if (duel.mode !== "unit_blitz" && duel.mode !== "daily_challenge" && !isSyntheticMultiScope) {
+    // Update current lesson progress (ONLY for actual single-lesson modes, never for unit_blitz, daily_challenge, definitions, or multi-scope rooms!)
+    if (
+      duel.mode !== "unit_blitz" &&
+      duel.mode !== "daily_challenge" &&
+      duel.mode !== "definitions" &&
+      !isSyntheticMultiScope
+    ) {
       const [existingProg] = await db
         .select()
         .from(duelLessonProgressTable)
@@ -1304,13 +1310,17 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
 
     const starsMap = new Map<string, number>();
     for (const run of completedRuns) {
-      if (run.mode === "unit_blitz") continue;
+      if (run.mode === "unit_blitz" || run.mode === "daily_challenge" || run.mode === "definitions" || run.mode === "group_battle") continue;
       const key = `${run.unit}|||${run.lesson}`;
       let earned = 0;
       if (run.mode === "survival" || run.mode === "sprint60") {
-        if (run.correctCount >= 12) earned = 3;
-        else if (run.correctCount >= 8) earned = 2;
-        else if (run.correctCount >= 5) earned = 1;
+        const denom = Math.max(1, run.totalQuestions);
+        const s3 = Math.min(12, Math.max(3, Math.ceil(denom * 0.85)));
+        const s2 = Math.min(8, Math.max(2, Math.ceil(denom * 0.6)));
+        const s1 = Math.min(5, Math.max(1, Math.ceil(denom * 0.35)));
+        if (run.correctCount >= s3) earned = 3;
+        else if (run.correctCount >= s2) earned = 2;
+        else if (run.correctCount >= s1) earned = 1;
       } else {
         const denom = Math.max(1, run.totalQuestions);
         const pct = Math.round((run.correctCount / denom) * 100);
@@ -1525,8 +1535,8 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
     const levelProgressPercent =
       totalLevels > 0 ? Math.round((totalCompleted / totalLevels) * 100) : 0;
 
-    // Pending incoming challenges or active duel for this student (exclude unjoined private rooms where opponentId is null)
-    const activeDuels = await db
+    // Pending incoming challenges, active duels, AND unfinished Group Battles (for BOTH host & guests!)
+    const directActiveDuels = await db
       .select({
         id: duelsTable.id,
         mode: duelsTable.mode,
@@ -1549,6 +1559,37 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       )
       .orderBy(desc(duelsTable.createdAt))
       .limit(5);
+
+    const groupActiveDuels = await db
+      .select({
+        id: duelsTable.id,
+        mode: duelsTable.mode,
+        status: duelsTable.status,
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        challengerId: duelsTable.challengerId,
+        opponentId: duelsTable.opponentId,
+        createdAt: duelsTable.createdAt,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(
+        and(
+          eq(duelParticipantsTable.studentId, student.id),
+          eq(duelsTable.mode, "group_battle"),
+          or(eq(duelsTable.status, "pending"), eq(duelsTable.status, "active")),
+          sql`${duelParticipantsTable.finishedAt} IS NULL`,
+          or(sql`${duelsTable.expiresAt} IS NULL`, gt(duelsTable.expiresAt, now)),
+        ),
+      )
+      .orderBy(desc(duelsTable.createdAt))
+      .limit(3);
+
+    const activeDuelsMap = new Map<number, (typeof directActiveDuels)[number]>();
+    for (const d of [...groupActiveDuels, ...directActiveDuels]) {
+      if (!activeDuelsMap.has(d.id)) activeDuelsMap.set(d.id, d);
+    }
+    const activeDuels = Array.from(activeDuelsMap.values()).slice(0, 5);
 
     const [unresolvedMistakeRow] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -1941,14 +1982,17 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
       })
       .returning();
 
+    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
+    const hostOrderMap = buildOrderMap(questions);
+    hostOrderMap.roomMeta = { roomCode, scopeLabel: lessonLabel };
+
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
-      orderMap: buildOrderMap(questions),
+      orderMap: hostOrderMap,
       questionStartedAt: null,
     });
 
-    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     roomHostLastSeen.set(duel.id, Date.now());
     roomScopeMeta.set(duel.id, {
       selectedUnits,
@@ -1982,6 +2026,41 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
       const entry = privateLiveRooms.get(rawCode);
       if (entry && entry.expiresAt > Date.now()) {
         duelId = entry.duelId;
+      } else {
+        // Restart-safe DB fallback: look up recent pending rooms persisted in host's orderMap.roomMeta
+        const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000);
+        const pendingRooms = await db
+          .select({
+            duelId: duelsTable.id,
+            expiresAt: duelsTable.expiresAt,
+            orderMap: duelParticipantsTable.orderMap,
+          })
+          .from(duelsTable)
+          .innerJoin(
+            duelParticipantsTable,
+            and(
+              eq(duelParticipantsTable.duelId, duelsTable.id),
+              eq(duelParticipantsTable.studentId, duelsTable.challengerId),
+            ),
+          )
+          .where(
+            and(
+              eq(duelsTable.status, "pending"),
+              gte(duelsTable.createdAt, cutoff),
+              or(sql`${duelsTable.expiresAt} IS NULL`, gt(duelsTable.expiresAt, new Date())),
+            ),
+          )
+          .orderBy(desc(duelsTable.createdAt))
+          .limit(50);
+
+        const matched = pendingRooms.find((r) => r.orderMap?.roomMeta?.roomCode === rawCode);
+        if (matched) {
+          duelId = matched.duelId;
+          privateLiveRooms.set(rawCode, {
+            duelId: matched.duelId,
+            expiresAt: matched.expiresAt?.getTime() ?? Date.now() + 30 * 60 * 1000,
+          });
+        }
       }
     }
     if (!duelId && Number.isInteger(rawRoomId) && rawRoomId > 0) {
@@ -2193,6 +2272,76 @@ async function buildGroupStandings(duelId: number, myStudentId: number, hostStud
   }));
 }
 
+async function creditGroupParticipantPointsOnce(
+  duel: typeof duelsTable.$inferSelect,
+  participantId: number,
+  studentId: number,
+  score: number,
+  hasAnswered: boolean,
+  existingOrderMap: DuelParticipantOrderMap,
+  now: Date,
+) {
+  if (existingOrderMap.pointsCredited) return;
+  const nextOrderMap: DuelParticipantOrderMap = { ...existingOrderMap, pointsCredited: true };
+  await db
+    .update(duelParticipantsTable)
+    .set({ orderMap: nextOrderMap, updatedAt: now })
+    .where(eq(duelParticipantsTable.id, participantId));
+
+  const weekKey = getCairoWeekKey(now);
+  const todayKey = getCairoDayKey(now);
+  const yesterdayKey = getPreviousCairoDayKey(todayKey);
+
+  const profile = await ensureDuelProfile(studentId, duel.subject, duel.track as "ar" | "en");
+  let nextStreak = profile.currentStreak;
+  let nextLastActiveDate = profile.lastActiveDate;
+  if (hasAnswered) {
+    if (profile.lastActiveDate !== todayKey) {
+      nextStreak = profile.lastActiveDate === yesterdayKey ? profile.currentStreak + 1 : 1;
+    }
+    nextLastActiveDate = todayKey;
+  }
+  const baseWeekly = profile.weekKey === weekKey ? profile.weeklyPoints : 0;
+
+  await db
+    .update(duelProfilesTable)
+    .set({
+      totalPoints: profile.totalPoints + score,
+      weeklyPoints: baseWeekly + score,
+      weekKey,
+      currentStreak: nextStreak,
+      bestStreak: Math.max(profile.bestStreak, nextStreak),
+      lastActiveDate: nextLastActiveDate,
+      updatedAt: now,
+    })
+    .where(eq(duelProfilesTable.id, profile.id));
+}
+
+async function resolveGroupBattleMeta(duel: typeof duelsTable.$inferSelect) {
+  const cached = groupBattleMeta.get(duel.id);
+  if (cached) return cached;
+  const [hostRow] = await db
+    .select({ orderMap: duelParticipantsTable.orderMap })
+    .from(duelParticipantsTable)
+    .where(
+      and(
+        eq(duelParticipantsTable.duelId, duel.id),
+        eq(duelParticipantsTable.studentId, duel.challengerId),
+      ),
+    )
+    .limit(1);
+  const rm = hostRow?.orderMap?.roomMeta;
+  const resolved = {
+    roomCode: rm?.roomCode || String(1000 + (duel.id % 9000)),
+    perQuestionSec: rm?.perQuestionSec || 20,
+    maxPlayers: rm?.maxPlayers || 30,
+    scopeLabel: rm?.scopeLabel || duel.lesson,
+    rematchDuelId: rm?.rematchDuelId,
+  };
+  groupBattleMeta.set(duel.id, resolved);
+  return resolved;
+}
+
 async function finalizeGroupBattleIfReady(duelId: number, force = false) {
   const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
   if (!duel || duel.mode !== "group_battle" || duel.status !== "active") return duel ?? null;
@@ -2205,8 +2354,14 @@ async function finalizeGroupBattleIfReady(duelId: number, force = false) {
   const now = new Date();
   const expired = duel.expiresAt !== null && duel.expiresAt.getTime() <= now.getTime();
   const allFinished = participants.length > 0 && participants.every((p) => p.finishedAt !== null);
+  const firstFinishedMs = participants
+    .map((p) => (p.finishedAt ? new Date(p.finishedAt).getTime() : null))
+    .filter((t): t is number => t !== null)
+    .sort((a, b) => a - b)[0];
+  // If at least 1 player finished and >2 minutes passed, finalize so stalled players never hold the room hostage
+  const stalledGraceElapsed = typeof firstFinishedMs === "number" && now.getTime() - firstFinishedMs >= 120_000;
 
-  if (!force && !expired && !allFinished) return duel;
+  if (!force && !expired && !allFinished && !stalledGraceElapsed) return duel;
 
   const sorted = [...participants].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
@@ -2228,10 +2383,6 @@ async function finalizeGroupBattleIfReady(duelId: number, force = false) {
 
   if (transitioned.length === 0) return duel;
 
-  const weekKey = getCairoWeekKey(now);
-  const todayKey = getCairoDayKey(now);
-  const yesterdayKey = getCairoDayKey(new Date(now.getTime() - 86_400_000));
-
   for (const p of participants) {
     const won = winnerId !== null && p.studentId === winnerId;
     await db
@@ -2243,31 +2394,16 @@ async function finalizeGroupBattleIfReady(duelId: number, force = false) {
       })
       .where(eq(duelParticipantsTable.id, p.id));
 
-    const profile = await ensureDuelProfile(p.studentId, duel.subject, duel.track as "ar" | "en");
-    const hasAnswered = p.currentIndex > 0;
-    let nextStreak = profile.currentStreak;
-    let nextLastActiveDate = profile.lastActiveDate;
-    if (hasAnswered) {
-      if (profile.lastActiveDate !== todayKey) {
-        nextStreak = profile.lastActiveDate === yesterdayKey ? profile.currentStreak + 1 : 1;
-      }
-      nextLastActiveDate = todayKey;
-    }
-    const baseWeekly = profile.weekKey === weekKey ? profile.weeklyPoints : 0;
+    // Credit points/streak if not already credited when they finished their last question
+    await creditGroupParticipantPointsOnce(duel, p.id, p.studentId, p.score, p.currentIndex > 0, p.orderMap, now);
 
-    await db
-      .update(duelProfilesTable)
-      .set({
-        totalPoints: profile.totalPoints + p.score,
-        weeklyPoints: baseWeekly + p.score,
-        weekKey,
-        currentStreak: nextStreak,
-        bestStreak: Math.max(profile.bestStreak, nextStreak),
-        lastActiveDate: nextLastActiveDate,
-        wins: profile.wins + (won ? 1 : 0),
-        updatedAt: now,
-      })
-      .where(eq(duelProfilesTable.id, profile.id));
+    if (won) {
+      const profile = await ensureDuelProfile(p.studentId, duel.subject, duel.track as "ar" | "en");
+      await db
+        .update(duelProfilesTable)
+        .set({ wins: profile.wins + 1, updatedAt: now })
+        .where(eq(duelProfilesTable.id, profile.id));
+    }
   }
 
   emitDuelEventToStudents(
@@ -2361,15 +2497,16 @@ router.post("/learning/duels/group/create", requireStudent, requireDuelsAccess, 
       })
       .returning();
 
+    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     const hostOrderMap = buildOrderMap(questions);
     hostOrderMap.questionOrder = Array.from({ length: questions.length }, (_, i) => i);
+    hostOrderMap.roomMeta = { roomCode, perQuestionSec, maxPlayers, scopeLabel };
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
       orderMap: hostOrderMap,
     });
 
-    const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     groupBattleMeta.set(duel.id, { roomCode, perQuestionSec, maxPlayers, scopeLabel });
     roomScopeMeta.set(duel.id, {
       selectedUnits,
@@ -2750,8 +2887,16 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
       return;
     }
 
-    if (duel.status === "active" && duel.expiresAt && duel.expiresAt.getTime() <= Date.now()) {
-      await finalizeGroupBattleIfReady(duel.id, true);
+    if (duel.status === "pending" && duel.expiresAt && duel.expiresAt.getTime() <= Date.now()) {
+      await db
+        .update(duelsTable)
+        .set({ status: "expired", updatedAt: new Date() })
+        .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "pending")));
+      duel = { ...duel, status: "expired" };
+    }
+
+    if (duel.status === "active") {
+      await finalizeGroupBattleIfReady(duel.id);
       const [refetched] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
       if (refetched) duel = refetched;
     }
@@ -2772,12 +2917,7 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
       return;
     }
 
-    const meta = groupBattleMeta.get(duel.id) ?? {
-      roomCode: String(1000 + (duel.id % 9000)),
-      perQuestionSec: 20,
-      maxPlayers: 30,
-      scopeLabel: duel.lesson,
-    };
+    const meta = await resolveGroupBattleMeta(duel);
 
     const standings = await buildGroupStandings(duel.id, student.id, duel.challengerId);
     const questions =
@@ -2863,6 +3003,7 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
         correctCount: meParticipant.correctCount,
         totalTimeMs: meParticipant.totalTimeMs,
         finished: meParticipant.finishedAt !== null,
+        questionStartedAt: meParticipant.questionStartedAt?.toISOString() ?? null,
       },
       standings,
       questions,
@@ -2920,8 +3061,8 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
     }
 
     const now = new Date();
-    const meta = groupBattleMeta.get(duel.id);
-    const perQuestionMs = (meta?.perQuestionSec ?? 20) * 1000;
+    const meta = await resolveGroupBattleMeta(duel);
+    const perQuestionMs = (meta.perQuestionSec ?? 20) * 1000;
     const startedMs = participant.questionStartedAt
       ? new Date(participant.questionStartedAt).getTime()
       : now.getTime();
@@ -2993,7 +3134,7 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
       return;
     }
 
-    if (!isCorrect && !timedOut && q.questionType !== "matching") {
+    if (!isCorrect && q.questionType !== "matching") {
       try {
         await recordSubmissionMistakes({
           studentId: student.id,
@@ -3030,6 +3171,9 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
     const nextTotalTime = participant.totalTimeMs + timeMs;
     const finished = nextIndex >= duel.totalQuestions;
 
+    // Offset next questionStartedAt by 2.6s so the live standings interstitial never steals speed bonus!
+    const nextQuestionStartedAt = finished ? participant.questionStartedAt : new Date(now.getTime() + 2600);
+
     await db
       .update(duelParticipantsTable)
       .set({
@@ -3037,7 +3181,7 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
         correctCount: nextCorrect,
         score: nextScore,
         totalTimeMs: nextTotalTime,
-        questionStartedAt: finished ? participant.questionStartedAt : now,
+        questionStartedAt: nextQuestionStartedAt,
         finishedAt: finished ? now : null,
         updatedAt: now,
       })
@@ -3049,6 +3193,8 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
       );
 
     if (finished) {
+      // Credit this student's points & streak immediately so a stalled/disconnected player NEVER blocks their points!
+      await creditGroupParticipantPointsOnce(duel, participant.id, student.id, nextScore, true, participant.orderMap, now);
       await finalizeGroupBattleIfReady(duel.id);
     }
 
@@ -3312,6 +3458,7 @@ router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async 
       { studentId: number; name: string; avatarUrl: string | null; correctCount: number; score: number }
     >();
 
+    const groupCountMap = new Map<number, number>();
     if (duelIds.length > 0) {
       const oppRows = await db
         .select({
@@ -3331,6 +3478,7 @@ router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async 
           ),
         );
       for (const o of oppRows) {
+        groupCountMap.set(o.duelId, (groupCountMap.get(o.duelId) ?? 1) + 1);
         opponentMap.set(o.duelId, {
           studentId: o.studentId,
           name: o.name,
@@ -3342,10 +3490,13 @@ router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async 
     }
 
     const mapped = myRows.map((r) => {
-      const opp = opponentMap.get(r.duelId) ?? null;
-      const isHeadToHead = Boolean(opp) || r.mode === "live_1v1" || r.mode === "deferred";
+      const isGroupBattle = r.mode === "group_battle";
+      const opp = isGroupBattle ? null : (opponentMap.get(r.duelId) ?? null);
+      const isHeadToHead = !isGroupBattle && (Boolean(opp) || r.mode === "live_1v1" || r.mode === "deferred");
       let outcome: "win" | "loss" | "draw" | "completed" = "completed";
-      if (isHeadToHead && opp) {
+      if (isGroupBattle) {
+        outcome = r.winnerId === student.id ? "win" : "completed";
+      } else if (isHeadToHead && opp) {
         if (r.winnerId === null) outcome = "draw";
         else if (r.winnerId === student.id) outcome = "win";
         else outcome = "loss";
@@ -3359,6 +3510,8 @@ router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async 
         duelId: r.duelId,
         mode: r.mode,
         isHeadToHead,
+        isGroupBattle,
+        playerCount: isGroupBattle ? (groupCountMap.get(r.duelId) ?? 2) : undefined,
         unit: r.unit,
         lesson: r.lesson,
         totalQuestions: r.totalQuestions,
@@ -4736,9 +4889,11 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
           cnt: sql<number>`count(*)::int`,
         })
         .from(duelAnswersTable)
+        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
         .where(
           and(
             inArray(duelAnswersTable.studentId, trackStudentIds),
+            eq(duelsTable.subject, subject),
             eq(duelAnswersTable.isCorrect, true),
             gte(duelAnswersTable.answeredAt, sevenDaysAgo),
           ),
@@ -4934,7 +5089,16 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
     let computedSprintRemainingMs: number | null = null;
     if (duel.mode === "sprint60") {
       const elapsedMs = duel.startedAt ? Math.max(0, Date.now() - duel.startedAt.getTime()) : 0;
-      computedSprintRemainingMs = Math.max(5_000, 60_000 - elapsedMs);
+      computedSprintRemainingMs = Math.max(0, 60_000 - elapsedMs);
+      if (computedSprintRemainingMs <= 0 && !meRow.participant.finishedAt) {
+        const nowFinish = new Date();
+        await db
+          .update(duelParticipantsTable)
+          .set({ finishedAt: nowFinish, updatedAt: nowFinish })
+          .where(eq(duelParticipantsTable.id, meRow.participant.id));
+        meRow.participant.finishedAt = nowFinish;
+        await finalizeDuelIfReady(duel.id);
+      }
     }
 
     res.json({
@@ -5106,7 +5270,18 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       isFirstTimeCorrect = !prevCorrect;
     }
 
-    const basePoints = isCorrect ? (isFirstTimeCorrect ? 15 : 10) : 0;
+    // Enforce hard server-side cap for Sprint 60s (60s base + generous allowance for earned +3s & 8s freeze bonuses)
+    if (duel.mode === "sprint60" && duel.startedAt && now.getTime() - duel.startedAt.getTime() > 115_000) {
+      await db
+        .update(duelParticipantsTable)
+        .set({ finishedAt: now, updatedAt: now })
+        .where(eq(duelParticipantsTable.id, participant.id));
+      await finalizeDuelIfReady(duel.id);
+      res.status(409).json({ error: "انتهى وقت سباق الـ 60 ثانية!" });
+      return;
+    }
+
+    const basePoints = isCorrect ? (isFirstTimeCorrect || duel.mode === "definitions" ? 15 : 10) : 0;
     const speedBonus = isCorrect ? computeSpeedBonus(timeMs) : 0;
     const pointsAwarded = basePoints + speedBonus;
 
@@ -5400,7 +5575,7 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
           ? Math.min(...allAnswerTimes)
           : 0;
     const accuracyDenominator =
-      duel.mode === "sprint60" || duel.mode === "survival" || duel.mode === "millionaire"
+      duel.mode === "sprint60" || duel.mode === "survival"
         ? myAnswers.length
         : duel.totalQuestions;
     const accuracyPercent =

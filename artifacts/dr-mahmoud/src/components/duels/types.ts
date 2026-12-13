@@ -303,6 +303,8 @@ export interface DuelHistoryItem {
   duelId: number;
   mode: string;
   isHeadToHead: boolean;
+  isGroupBattle?: boolean;
+  playerCount?: number;
   unit: string;
   lesson: string;
   totalQuestions: number;

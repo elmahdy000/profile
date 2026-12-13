@@ -48,6 +48,16 @@ export interface DuelParticipantOrderMap {
     hint?: boolean;
     skip?: boolean;
   };
+  /** Persisted room metadata on host participant so 4-digit codes & settings survive server restarts */
+  roomMeta?: {
+    roomCode?: string;
+    perQuestionSec?: number;
+    maxPlayers?: number;
+    scopeLabel?: string;
+    rematchDuelId?: number;
+  };
+  /** Tracks whether individual points/streak were already credited upon finishing a Group Battle */
+  pointsCredited?: boolean;
 }
 
 export interface DuelSubmittedAnswer {

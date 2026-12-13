@@ -70,6 +70,7 @@ interface GroupBattleStateResponse {
     correctCount: number;
     totalTimeMs: number;
     finished: boolean;
+    questionStartedAt?: string | null;
   };
   standings: GroupStandingItem[];
   questions: SanitizedDuelQuestion[];
@@ -250,10 +251,18 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel }: Grou
       ? state.questions[state.me.currentIndex] ?? null
       : null;
 
-  // Reset per-question countdown when question changes
+  // Sync per-question countdown from server questionStartedAt so mid-question refresh NEVER resets the clock!
   useEffect(() => {
     if (!state || !currentQuestion || countdownSec > 0 || interstitial) return;
-    setQSecondsLeft(state.perQuestionSec || 20);
+    const perSec = state.perQuestionSec || 20;
+    let remaining = perSec;
+    if (state.me.questionStartedAt) {
+      const serverNowMs = new Date(state.serverNow).getTime();
+      const qStartMs = new Date(state.me.questionStartedAt).getTime();
+      const elapsedSec = Math.max(0, Math.floor((serverNowMs - qStartMs) / 1000));
+      remaining = Math.max(1, perSec - elapsedSec);
+    }
+    setQSecondsLeft(remaining);
     setActiveLeftIdx(null);
     setMatchingMap({});
     autoTimedOutIndexRef.current = null;

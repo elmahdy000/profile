@@ -1119,6 +1119,10 @@ export function DuelsTab({
   };
 
   const handleStartSurvival = async (lessonOverride?: DuelLessonCard) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     const target = lessonOverride ?? selectedLesson;
     if (!target || !activeSubject || startingFallback) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
@@ -1146,6 +1150,10 @@ export function DuelsTab({
   };
 
   const handleStartSprint60 = async (lessonOverride?: DuelLessonCard) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     const target = lessonOverride ?? selectedLesson;
     if (!target || !activeSubject || startingFallback) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
@@ -1194,6 +1202,10 @@ export function DuelsTab({
   };
 
   const handleStartMillionaire = async (lessonOverride?: DuelLessonCard) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     const target = lessonOverride ?? selectedLesson;
     if (!target || !activeSubject || startingFallback) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
@@ -1220,6 +1232,10 @@ export function DuelsTab({
   };
 
   const handleStartDefinitions = async (lessonOverride?: DuelLessonCard) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     const target = lessonOverride ?? selectedLesson;
     if (!target || !activeSubject || startingFallback) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
@@ -1345,6 +1361,10 @@ export function DuelsTab({
   };
 
   const handleRematchOpponent = async (res: DuelResultResponse) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     if (!res.opponent) return;
     try {
       const rematchRes = await studentApi<{ duelId: number; status: string }>(
@@ -1460,6 +1480,10 @@ export function DuelsTab({
   };
 
   const handleAcceptChallenge = async (duelId: number) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
     try {
       await studentApi(`/api/learning/duels/${duelId}/accept`, { method: "POST" });
       setIncomingChallenge(null);
@@ -2282,7 +2306,7 @@ export function DuelsTab({
                 className="rounded-xl text-xs font-bold gap-1.5 h-9"
               >
                 <SkipForward className="h-3.5 w-3.5 text-emerald-600" />
-                تبديل السؤال
+                تخطي السؤال
               </Button>
             </div>
             {activeHintText && (
@@ -3477,7 +3501,7 @@ export function DuelsTab({
             <div>
               <h2 className="text-base font-extrabold text-foreground">سُلّم المليون</h2>
               <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                10 أسئلة ورا بعض ومعاك حذف إجابتين، تلميح، وتبديل السؤال!
+                10 أسئلة ورا بعض ومعاك حذف إجابتين، تلميح، وتخطي السؤال!
               </p>
             </div>
           </button>
@@ -4210,11 +4234,15 @@ export function DuelsTab({
                       </span>
                     </div>
                     <p className="text-sm font-bold text-foreground truncate">{item.lesson}</p>
-                    {item.opponent && (
+                    {item.isGroupBattle ? (
+                      <p className="text-xs text-violet-600 dark:text-violet-300 font-bold">
+                        بطولة جماعية لايف ({item.playerCount ?? 2} لاعبين)
+                      </p>
+                    ) : item.opponent ? (
                       <p className="text-xs text-muted-foreground font-semibold">
                         ضد <strong className="text-foreground">{item.opponent.name}</strong> ({item.myCorrect} - {item.opponent.correctCount})
                       </p>
-                    )}
+                    ) : null}
                   </div>
                   <div className="shrink-0 text-left">
                     <p className="text-sm font-black text-[#2563EB] tabular-nums">+{item.myScore} نقطة</p>
@@ -4230,7 +4258,13 @@ export function DuelsTab({
                   </span>
                   <button
                     type="button"
-                    onClick={() => void loadResult(item.duelId)}
+                    onClick={() => {
+                      if (item.isGroupBattle || item.mode === "group_battle") {
+                        setActiveGroupDuelId(item.duelId);
+                      } else {
+                        void loadResult(item.duelId);
+                      }
+                    }}
                     className="font-extrabold text-[#2563EB] hover:underline flex items-center gap-1"
                   >
                     شوف نتيجتك وغلطاتك
