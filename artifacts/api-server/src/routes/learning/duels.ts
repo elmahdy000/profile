@@ -2355,6 +2355,44 @@ async function creditGroupParticipantPointsOnce(
     .where(eq(duelProfilesTable.id, profile.id));
 }
 
+function extractDuelScopeDetails(duel: typeof duelsTable.$inferSelect): {
+  scopeDetails: Array<{ unit: string; lessons: string[] }>;
+  questionTypesSummary: string;
+} {
+  const byUnit = new Map<string, Set<string>>();
+  const types = new Set<string>();
+  const snap = Array.isArray(duel.questionSnapshot) ? duel.questionSnapshot : [];
+
+  for (const q of snap) {
+    const u = String(q?.unit || "").trim();
+    const l = String(q?.lesson || "").trim();
+    if (u || l) {
+      const unitKey = u || duel.unit || "المنهج";
+      if (!byUnit.has(unitKey)) byUnit.set(unitKey, new Set());
+      if (l) byUnit.get(unitKey)!.add(l);
+    }
+    if (q?.questionType === "mcq") types.add("اختياري");
+    else if (q?.questionType === "true_false") types.add("صح وغلط");
+    else if (q?.questionType === "matching") types.add("توصيل");
+  }
+
+  let scopeDetails: Array<{ unit: string; lessons: string[] }> = Array.from(byUnit.entries())
+    .sort((a, b) => parseUnitSortOrder(a[0]) - parseUnitSortOrder(b[0]))
+    .map(([unit, lessonSet]) => ({
+      unit,
+      lessons: Array.from(lessonSet).sort((a, b) => parseLessonSortOrder(a) - parseLessonSortOrder(b)),
+    }));
+
+  if (scopeDetails.length === 0) {
+    scopeDetails = [{ unit: duel.unit || "المنهج", lessons: duel.lesson ? [duel.lesson] : [] }];
+  }
+
+  const orderedTypes = ["اختياري", "صح وغلط", "توصيل"].filter((t) => types.has(t));
+  const questionTypesSummary = orderedTypes.length > 0 ? orderedTypes.join(" + ") : "أسئلة متنوعة";
+
+  return { scopeDetails, questionTypesSummary };
+}
+
 async function resolveGroupBattleMeta(duel: typeof duelsTable.$inferSelect) {
   const cached = groupBattleMeta.get(duel.id);
   if (cached) return cached;
@@ -3068,11 +3106,15 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
       if (!inRematch) safeRematchDuelId = null;
     }
 
+    const { scopeDetails, questionTypesSummary } = extractDuelScopeDetails(duel);
+
     res.json({
       duelId: duel.id,
       status: duel.status,
       roomCode: meta.roomCode,
       scopeLabel: meta.scopeLabel,
+      scopeDetails,
+      questionTypesSummary,
       subject: duel.subject,
       track: duel.track,
       unit: duel.unit,
@@ -6598,6 +6640,7 @@ router.get("/learning/duels/guest/room/:code", async (req, res, next) => {
 
     const isGroupBattle = duel.mode === "group_battle";
     const meta = isGroupBattle ? await resolveGroupBattleMeta(duel) : null;
+    const { scopeDetails, questionTypesSummary } = extractDuelScopeDetails(duel);
 
     res.json({
       ok: true,
@@ -6607,6 +6650,8 @@ router.get("/learning/duels/guest/room/:code", async (req, res, next) => {
       status: duel.status,
       inviterName: inviter?.name ?? "صاحبك",
       scopeLabel: meta?.scopeLabel || duel.lesson,
+      scopeDetails,
+      questionTypesSummary,
       track: duel.track,
       totalQuestions: duel.totalQuestions,
       perQuestionSec: meta?.perQuestionSec ?? 20,

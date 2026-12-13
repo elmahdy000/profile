@@ -86,6 +86,8 @@ interface RoomPreview {
   status: string;
   inviterName: string;
   scopeLabel: string;
+  scopeDetails?: Array<{ unit: string; lessons: string[] }>;
+  questionTypesSummary?: string;
   track: "ar" | "en";
   totalQuestions: number;
   perQuestionSec: number;
@@ -844,13 +846,57 @@ export default function GuestPlayPage() {
                   <p className="text-base font-black">
                     صاحبك «{preview.inviterName}» بيتحداك دلوقتي!
                   </p>
-                  <p className="text-xs text-blue-100 font-semibold mt-0.5 truncate">{preview.scopeLabel}</p>
                 </div>
+
+                {/* Clear Breakdown of Exact Units & Lessons Included in the Challenge */}
+                <div className="rounded-xl bg-white/12 border border-white/20 p-3 space-y-2 text-right">
+                  <p className="text-[11px] font-black text-blue-100">
+                    التحدّي على المحتوى ده بالتحديد:
+                  </p>
+                  {preview.scopeDetails && preview.scopeDetails.length > 0 ? (
+                    <div className="space-y-2">
+                      {preview.scopeDetails.map((item, uIdx) => (
+                        <div key={uIdx} className="space-y-1">
+                          <p
+                            className="text-xs font-extrabold text-white"
+                            dir={isPrimarilyEnglish(item.unit) ? "ltr" : "rtl"}
+                          >
+                            <BidiStatement text={item.unit} />
+                          </p>
+                          {item.lessons.length > 0 && (
+                            <ul className="space-y-1 pr-2">
+                              {item.lessons.map((lName, lIdx) => (
+                                <li
+                                  key={lIdx}
+                                  className="text-[11px] font-semibold text-blue-50 flex items-start gap-1.5"
+                                  dir={isPrimarilyEnglish(lName) ? "ltr" : "rtl"}
+                                >
+                                  <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-amber-300 shrink-0" />
+                                  <span className="leading-snug">
+                                    <BidiStatement text={lName} />
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-white">
+                      <BidiStatement text={preview.scopeLabel} />
+                    </p>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-blue-100">
                   <span className="rounded-lg bg-white/15 px-2 py-0.5">
                     {preview.track === "en" ? "مسار اللغات" : "المسار العام"}
                   </span>
                   <span className="rounded-lg bg-white/15 px-2 py-0.5">{preview.totalQuestions} سؤال</span>
+                  {preview.questionTypesSummary && (
+                    <span className="rounded-lg bg-white/15 px-2 py-0.5">{preview.questionTypesSummary}</span>
+                  )}
                   {preview.isGroupBattle && (
                     <span className="rounded-lg bg-white/15 px-2 py-0.5 flex items-center gap-1">
                       <Clock className="h-3 w-3" />

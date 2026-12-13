@@ -50,6 +50,8 @@ interface GroupBattleStateResponse {
   status: "pending" | "active" | "completed" | "cancelled" | "expired";
   roomCode: string;
   scopeLabel: string;
+  scopeDetails?: Array<{ unit: string; lessons: string[] }>;
+  questionTypesSummary?: string;
   subject: string;
   track: "ar" | "en";
   unit: string;
@@ -504,9 +506,43 @@ export function GroupBattleView({
           <p className="text-5xl font-black tracking-[0.25em] tabular-nums">{state.roomCode}</p>
           <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-blue-100">
             <span className="rounded-full bg-white/15 px-3 py-1">{state.totalQuestions} سؤال</span>
+            {state.questionTypesSummary && (
+              <span className="rounded-full bg-white/15 px-3 py-1">{state.questionTypesSummary}</span>
+            )}
             <span className="rounded-full bg-white/15 px-3 py-1">{state.perQuestionSec} ثانية / سؤال</span>
             <span className="rounded-full bg-white/15 px-3 py-1">{state.standings.length} طالب دخلوا</span>
           </div>
+          {state.scopeDetails && state.scopeDetails.length > 0 && (
+            <div className="rounded-2xl bg-white/12 border border-white/20 p-3 text-right space-y-1.5">
+              <p className="text-[11px] font-black text-blue-100">محتوى البطولة بالتحديد:</p>
+              {state.scopeDetails.map((item, uIdx) => (
+                <div key={uIdx} className="space-y-0.5">
+                  <p
+                    className="text-xs font-extrabold text-white"
+                    dir={isPrimarilyEnglish(item.unit) ? "ltr" : "rtl"}
+                  >
+                    <BidiStatement text={item.unit} />
+                  </p>
+                  {item.lessons.length > 0 && (
+                    <ul className="space-y-0.5 pr-2">
+                      {item.lessons.map((lName, lIdx) => (
+                        <li
+                          key={lIdx}
+                          className="text-[11px] font-semibold text-blue-50 flex items-start gap-1.5"
+                          dir={isPrimarilyEnglish(lName) ? "ltr" : "rtl"}
+                        >
+                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-amber-300 shrink-0" />
+                          <span>
+                            <BidiStatement text={lName} />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Button
               size="sm"
