@@ -2460,7 +2460,7 @@ export function DuelsTab({
         {/* Clean Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-extrabold">نتيجة المبارزة</h1>
+            <h1 className="text-lg font-extrabold">نتيجة الجولة</h1>
             <p className="text-xs text-muted-foreground truncate mt-0.5">{result.lesson}</p>
           </div>
           <button
@@ -4125,13 +4125,15 @@ export function DuelsTab({
       {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
         <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-bold text-[#1D4ED8] dark:text-blue-300">
+            <p className="text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300">
               {overview.activeDuels[0].status === "active"
-                ? "لديك مبارزة نشطة لم تكتمل"
-                : "لديك تحدي بانتظار الرد"}
+                ? "عندك جولة لسه ما خلصتش"
+                : "عندك تحدي مستني ردك"}
             </p>
             <p className="text-sm font-bold text-foreground truncate mt-0.5">
-              {overview.activeDuels[0].lesson}
+              {/^\d{4}-\d{2}-\d{2}$/.test(overview.activeDuels[0].lesson)
+                ? `تحدّي النهارده (${overview.activeDuels[0].lesson})`
+                : overview.activeDuels[0].lesson}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -4141,7 +4143,7 @@ export function DuelsTab({
                 className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
                 onClick={() => void loadDuel(overview.activeDuels[0].id)}
               >
-                استكمل
+                كمّل الجولة
               </Button>
             ) : (
               <>
@@ -4150,7 +4152,7 @@ export function DuelsTab({
                   className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
                   onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
                 >
-                  قبول
+                  اقبل التحدي
                 </Button>
                 <Button
                   size="sm"
@@ -4538,7 +4540,7 @@ export function DuelsTab({
       {!overview || overview.units.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
           <Sparkles className="h-7 w-7 mx-auto text-muted-foreground/60" />
-          <p className="text-sm font-bold">لا توجد دروس متاحة للتنافس حاليًا</p>
+          <p className="text-sm font-bold">مفيش دروس متاحة للعب دلوقتي</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -4705,16 +4707,22 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Single Primary CTA at Bottom */}
+      {/* Single Primary CTA at Bottom — Full Lesson Title without Cutting */}
       {nextActiveLesson && (
         <div className="space-y-1.5 pt-1">
           <Button
             onClick={() => handleOpenLessonLobby(nextActiveLesson)}
-            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm sm:text-base gap-2 px-4 overflow-hidden min-w-0"
+            className="w-full min-h-[56px] h-auto py-2.5 px-4 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] border-b-2 border-[#1E40AF] text-white font-bold whitespace-normal flex flex-col items-center justify-center gap-0.5 text-center shadow-sm"
           >
-            <Play className="h-4 w-4 fill-white shrink-0" />
-            <span className="truncate min-w-0">
-              العب الآن — {nextActiveLesson.lesson}
+            <span className="inline-flex items-center gap-1.5 text-sm sm:text-base font-black">
+              <Play className="h-4 w-4 fill-white shrink-0" />
+              العب دلوقتي
+            </span>
+            <span
+              dir="auto"
+              className="text-xs font-semibold text-blue-100 leading-snug break-words max-w-full"
+            >
+              {nextActiveLesson.lesson}
             </span>
           </Button>
           <p className="text-center text-xs text-muted-foreground">
