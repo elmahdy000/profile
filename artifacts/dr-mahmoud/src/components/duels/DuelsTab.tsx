@@ -1050,16 +1050,18 @@ export function DuelsTab({
     }
   };
 
-  const handleStartSurvival = async () => {
-    if (!selectedLesson || !activeSubject || startingFallback) return;
+  const handleStartSurvival = async (lessonOverride?: DuelLessonCard) => {
+    const target = lessonOverride ?? selectedLesson;
+    if (!target || !activeSubject || startingFallback) return;
+    if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("survival");
     try {
       const res = await studentApi<{ duelId: number }>("/api/learning/duels/survival", {
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: target.unit,
+          lesson: target.lesson,
           questionFilter: selectedQuestionFilter,
         }),
       });
@@ -1075,16 +1077,18 @@ export function DuelsTab({
     }
   };
 
-  const handleStartSprint60 = async () => {
-    if (!selectedLesson || !activeSubject || startingFallback) return;
+  const handleStartSprint60 = async (lessonOverride?: DuelLessonCard) => {
+    const target = lessonOverride ?? selectedLesson;
+    if (!target || !activeSubject || startingFallback) return;
+    if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("sprint60");
     try {
       const res = await studentApi<{ duelId: number }>("/api/learning/duels/sprint60", {
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: target.unit,
+          lesson: target.lesson,
           questionFilter: selectedQuestionFilter,
         }),
       });
@@ -1121,16 +1125,18 @@ export function DuelsTab({
     }
   };
 
-  const handleStartMillionaire = async () => {
-    if (!selectedLesson || !activeSubject || startingFallback) return;
+  const handleStartMillionaire = async (lessonOverride?: DuelLessonCard) => {
+    const target = lessonOverride ?? selectedLesson;
+    if (!target || !activeSubject || startingFallback) return;
+    if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("millionaire");
     try {
       const res = await studentApi<{ duelId: number }>("/api/learning/duels/millionaire", {
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: target.unit,
+          lesson: target.lesson,
         }),
       });
       await loadDuel(res.duelId);
@@ -1145,16 +1151,18 @@ export function DuelsTab({
     }
   };
 
-  const handleStartDefinitions = async () => {
-    if (!selectedLesson || !activeSubject || startingFallback) return;
+  const handleStartDefinitions = async (lessonOverride?: DuelLessonCard) => {
+    const target = lessonOverride ?? selectedLesson;
+    if (!target || !activeSubject || startingFallback) return;
+    if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("definitions");
     try {
       const res = await studentApi<{ duelId: number }>("/api/learning/duels/definitions", {
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: target.unit,
+          lesson: target.lesson,
           questionCount: selectedQuestionCount,
         }),
       });
@@ -1945,100 +1953,128 @@ export function DuelsTab({
           </div>
         </div>
 
-        {/* Dynamic Live Scoreboard (Hearts / 60s Countdown / Live 1v1) */}
-        <div className="rounded-2xl border border-border/70 bg-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <PlayerBadgeAvatar
-              name={duel.me.name}
-              avatarUrl={duel.me.avatarUrl}
-              id={duel.me.studentId}
-              size="sm"
-            />
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground font-semibold">إجاباتك الصح</p>
-              <p className="text-xl font-extrabold text-[#2563EB] tabular-nums leading-tight">
-                {duel.me.correctCount}
-              </p>
-            </div>
-          </div>
-
-          {duel.mode === "sprint60" ? (
-            <div
-              className={`shrink-0 px-3.5 py-1.5 rounded-xl text-center transition-colors relative ${
-                freezeSecondsLeft > 0
-                  ? "bg-sky-500 text-white"
-                  : sprintSecondsLeft <= 10
-                    ? "bg-rose-500 text-white animate-pulse"
-                    : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300"
-              }`}
-            >
-              <span className="text-base font-black tabular-nums flex items-center gap-1">
-                {freezeSecondsLeft > 0 ? <Snowflake className="h-4 w-4" /> : <Timer className="h-4 w-4" />}
-                {formatClockMMSS(sprintSecondsLeft * 1000)}
-              </span>
-              {sprintBonusFlash && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 shadow">
-                  +3 ث!
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="shrink-0 px-3.5 py-1.5 rounded-xl bg-muted/70 text-center">
-              <span className="text-sm font-bold text-foreground tabular-nums">
-                {formatClockMMSS(questionElapsedSec * 1000)}
-              </span>
-            </div>
-          )}
-
-          {duel.opponent ? (
-            <div className="flex items-center justify-end gap-2.5 min-w-0 flex-1 text-left">
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground font-semibold truncate">
-                  {duel.opponent.name.split(" ")[0]}
-                </p>
-                <p className="text-xl font-extrabold text-foreground tabular-nums leading-tight">
-                  {duel.opponent.correctCount}
-                </p>
-              </div>
+        {/* Stitch Esports-Lite Unified HUD Card (Scores + Timer/Hearts + Progress) */}
+        <div className="rounded-2xl border border-border/80 bg-card p-3.5 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            {/* Player 1 Pill */}
+            <div className="flex items-center gap-2 rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 border border-blue-200/80 dark:border-blue-500/30 pl-3 pr-1.5 py-1 min-w-0">
               <PlayerBadgeAvatar
-                name={duel.opponent.name}
-                avatarUrl={duel.opponent.avatarUrl}
-                id={duel.opponent.studentId + 2}
+                name={duel.me.name}
+                avatarUrl={duel.me.avatarUrl}
+                id={duel.me.studentId}
                 size="sm"
               />
+              <div className="leading-none">
+                <p className="text-[10px] font-bold text-[#1D4ED8] dark:text-blue-300">أنت</p>
+                <p className="text-sm font-black text-[#2563EB] dark:text-blue-200 tabular-nums mt-0.5">
+                  {duel.me.score}
+                </p>
+              </div>
             </div>
-          ) : duel.mode === "survival" ? (
-            <div className="flex-1 flex items-center justify-end gap-1" aria-label={`متبقي ${heartsLeft} قلوب`}>
-              {[0, 1, 2].map((h) => (
-                <Heart
-                  key={h}
-                  className={`h-6 w-6 transition-all duration-300 ${
-                    h < heartsLeft
-                      ? "text-rose-500 fill-rose-500 scale-100"
-                      : "text-muted-foreground/30 scale-90"
-                  }`}
+
+            {/* Center Timer Pill */}
+            {duel.mode === "sprint60" ? (
+              <div
+                className={`shrink-0 px-3 py-1.5 rounded-full text-center transition-colors relative ${
+                  freezeSecondsLeft > 0
+                    ? "bg-sky-500 text-white"
+                    : sprintSecondsLeft <= 10
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : "bg-[#FFF7ED] dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-[#C2410C] dark:text-orange-300"
+                }`}
+              >
+                <span className="text-sm font-black tabular-nums flex items-center gap-1">
+                  {freezeSecondsLeft > 0 ? <Snowflake className="h-3.5 w-3.5" /> : <Timer className="h-3.5 w-3.5" />}
+                  {formatClockMMSS(sprintSecondsLeft * 1000)}
+                </span>
+                {sprintBonusFlash && (
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 shadow">
+                    +3 ث!
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="shrink-0 px-3 py-1.5 rounded-full bg-[#FFF7ED] dark:bg-orange-500/15 border border-orange-200/80 dark:border-orange-500/30 text-[#C2410C] dark:text-orange-300 flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" />
+                <span className="text-xs font-black tabular-nums">
+                  {formatClockMMSS(questionElapsedSec * 1000)}
+                </span>
+              </div>
+            )}
+
+            {/* Right: Opponent Pill OR Hearts OR Mode Badge */}
+            {duel.opponent ? (
+              <div className="flex items-center gap-2 rounded-full bg-muted/70 border border-border/70 pr-3 pl-1.5 py-1 min-w-0">
+                <div className="leading-none text-left min-w-0">
+                  <p className="text-[10px] font-bold text-muted-foreground truncate max-w-[64px]">
+                    {duel.opponent.name.split(" ")[0]}
+                  </p>
+                  <p className="text-sm font-black text-foreground tabular-nums mt-0.5">
+                    {duel.opponent.score}
+                  </p>
+                </div>
+                <PlayerBadgeAvatar
+                  name={duel.opponent.name}
+                  avatarUrl={duel.opponent.avatarUrl}
+                  id={duel.opponent.studentId + 2}
+                  size="sm"
                 />
-              ))}
-            </div>
-          ) : (
-            <div className="flex-1 text-left">
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-bold">
+              </div>
+            ) : duel.mode === "survival" ? (
+              <div className="flex items-center justify-end gap-1" aria-label={`متبقي ${heartsLeft} قلوب`}>
+                {[0, 1, 2].map((h) => (
+                  <Heart
+                    key={h}
+                    className={`h-5 w-5 transition-all duration-300 ${
+                      h < heartsLeft
+                        ? "text-rose-500 fill-rose-500 scale-100"
+                        : "text-muted-foreground/30 scale-90"
+                    }`}
+                  />
+                ))}
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-[11px] font-extrabold shrink-0">
                 {duel.mode === "unit_blitz"
                   ? "لمّ الوحدة"
                   : duel.mode === "sprint60"
-                    ? "سباق 60 ثانية"
+                    ? "سباق 60 ث"
                     : duel.mode === "millionaire"
                       ? "سُلّم المليون"
                       : duel.mode === "definitions"
-                        ? "لعبة التعريفات"
+                        ? "التعريفات"
                         : duel.mode === "daily_challenge"
-                          ? "تحدّي النهارده"
+                          ? "تحدّي اليوم"
                           : duel.mode === "solo_trial"
-                            ? "تحدّي الـ 3 نجوم"
-                            : "تحدّي صاحبك"}
+                            ? "3 نجوم"
+                            : "تحدّي"}
               </span>
+            )}
+          </div>
+
+          {/* Progress Meta & Bar */}
+          <div className="space-y-1.5 pt-1 border-t border-border/50">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="text-foreground tabular-nums">
+                سؤال {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} من {duel.totalQuestions}
+              </span>
+              {currentQuestion && (
+                <span className="rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/15 text-[#1D4ED8] dark:text-blue-300 px-2.5 py-0.5 text-[10px] font-extrabold">
+                  {currentQuestion.questionType === "mcq"
+                    ? "اختيار من متعدد"
+                    : currentQuestion.questionType === "true_false"
+                      ? "صح أو خطأ"
+                      : "توصيل"}
+                </span>
+              )}
             </div>
-          )}
+            <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
+                style={{ width: `${Math.max(5, progressPct)}%` }}
+              />
+            </div>
+          </div>
         </div>
 
         {/* Live Combo Streak Pill */}
@@ -2053,30 +2089,6 @@ export function DuelsTab({
             </div>
           );
         })()}
-
-        {/* Single Clean Progress Bar + Question Number */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-            <span>
-              سؤال {Math.min(duel.me.currentIndex + 1, duel.totalQuestions)} من {duel.totalQuestions}
-            </span>
-            {currentQuestion && (
-              <span>
-                {currentQuestion.questionType === "mcq"
-                  ? "اختيار من متعدد"
-                  : currentQuestion.questionType === "true_false"
-                    ? "صح أو خطأ"
-                    : "توصيل"}
-              </span>
-            )}
-          </div>
-          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
-              style={{ width: `${Math.max(5, progressPct)}%` }}
-            />
-          </div>
-        </div>
 
         {/* Millionaire Ladder + 3 Lifelines Bar */}
         {duel.mode === "millionaire" && (
@@ -2643,6 +2655,57 @@ export function DuelsTab({
             </div>
           )}
         </motion.div>
+
+        {/* Stitch Head-to-Head Scoreboard Card (for 1v1 Matches) */}
+        {result.opponent && (
+          <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <div
+                className={`rounded-2xl p-3.5 text-center space-y-1.5 ${
+                  isWin
+                    ? "bg-[#EFF6FF] dark:bg-[#2563EB]/15 border-2 border-[#2563EB]"
+                    : "bg-muted/40 border border-border/70"
+                }`}
+              >
+                <div className="flex justify-center">
+                  <PlayerBadgeAvatar name={result.me.name} avatarUrl={result.me.avatarUrl} id={result.me.studentId} size="sm" />
+                </div>
+                <p className="text-xs font-extrabold text-foreground truncate">أنت ({result.me.name.split(" ")[0]})</p>
+                <p className="text-2xl font-black text-[#2563EB] tabular-nums">{result.me.score}</p>
+                <p className="text-[11px] font-bold text-muted-foreground">
+                  {isWin ? "نقطة · الفائز" : `نقطة · ${result.me.correctCount} صح`}
+                </p>
+              </div>
+              <div
+                className={`rounded-2xl p-3.5 text-center space-y-1.5 ${
+                  isLoss
+                    ? "bg-[#EFF6FF] dark:bg-[#2563EB]/15 border-2 border-[#2563EB]"
+                    : "bg-muted/40 border border-border/70"
+                }`}
+              >
+                <div className="flex justify-center">
+                  <PlayerBadgeAvatar
+                    name={result.opponent.name}
+                    avatarUrl={result.opponent.avatarUrl}
+                    id={result.opponent.studentId + 2}
+                    size="sm"
+                  />
+                </div>
+                <p className="text-xs font-extrabold text-foreground truncate">{result.opponent.name}</p>
+                <p className="text-2xl font-black text-foreground tabular-nums">
+                  {result.opponent.finished ? result.opponent.score : "…"}
+                </p>
+                <p className="text-[11px] font-bold text-muted-foreground">
+                  {result.opponent.finished
+                    ? isLoss
+                      ? "نقطة · الفائز"
+                      : `نقطة · ${result.opponent.correctCount} صح`
+                    : "لسه بيلعب..."}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 3 Clean Metrics */}
         <div className="grid grid-cols-3 gap-3">
@@ -3497,8 +3560,8 @@ export function DuelsTab({
               <Trophy className="h-5 w-5 text-amber-500" />
               لوحة الأبطال
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {activeSubject} · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
+            <p className="text-xs text-muted-foreground mt-0.5 font-semibold">
+              أفضل 50 طالب · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -3523,7 +3586,7 @@ export function DuelsTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-card border border-border/80 p-1 shadow-xs">
           <button
             type="button"
             onClick={() => {
@@ -3532,11 +3595,11 @@ export function DuelsTab({
             }}
             className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
               leaderboardPeriod === "weekly"
-                ? "bg-card text-[#2563EB] shadow-xs"
+                ? "bg-[#2563EB] text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            أبطال الأسبوع
+            الأسبوع ده
           </button>
           <button
             type="button"
@@ -3546,11 +3609,11 @@ export function DuelsTab({
             }}
             className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
               leaderboardPeriod === "all_time"
-                ? "bg-card text-[#2563EB] shadow-xs"
+                ? "bg-[#2563EB] text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            أبطال المنصة
+            كل الأوقات
           </button>
         </div>
 
@@ -3737,9 +3800,9 @@ export function DuelsTab({
               })}
             </div>
 
-            {/* Friendly My Rank Summary Card */}
+            {/* Friendly My Rank Summary Card (Sticky Bottom like Stitch Screen 4) */}
             {leaderboard.myRank && (
-              <div className="rounded-2xl border-2 border-[#2563EB]/35 bg-gradient-to-bl from-[#EFF6FF] to-white dark:from-[#2563EB]/15 dark:to-card p-4 flex items-center justify-between gap-3 shadow-xs">
+              <div className="sticky bottom-3 z-20 rounded-2xl border-2 border-[#2563EB]/40 bg-card/95 backdrop-blur-xs p-4 flex items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="h-11 w-11 shrink-0 rounded-xl bg-[#2563EB] text-white font-black text-base grid place-items-center shadow-xs">
                     #{leaderboard.myRank.rank}
@@ -4013,43 +4076,47 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Mandatory Mistake Hub Reminder Banner */}
+      {/* Mandatory Mistake Hub Banner (Stitch Rose Design) */}
       {isMistakeGateActive && (
-        <div className="rounded-2xl border border-amber-300/80 bg-amber-50/90 dark:bg-amber-500/15 p-4 space-y-3">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-sm font-extrabold text-foreground">
-                عندك {unresolvedMistakesCount} غلطات في «ركن غلطاتي» لازم تتقفل الأول!
-              </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                راجع الغلطات واعرف الإجابة الصح وليه قبل ما تبدأ جولة جديدة.
-              </p>
+        <div className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-[#FFF1F2] dark:bg-rose-500/15 p-3.5 space-y-2.5 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-9 w-9 rounded-xl bg-white dark:bg-rose-500/20 text-[#BE123C] dark:text-rose-300 grid place-items-center shrink-0 shadow-xs">
+                <ShieldCheck className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-black text-[#BE123C] dark:text-rose-200">ركن غلطاتي</p>
+                <p className="text-xs font-semibold text-rose-700/90 dark:text-rose-300/90 truncate">
+                  عندك {unresolvedMistakesCount} غلطات محتاجة تتقفل
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               onClick={handleGoToMistakeHub}
-              className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
+              className="shrink-0 rounded-full bg-white hover:bg-rose-50 dark:bg-rose-950/60 dark:hover:bg-rose-950 text-[#BE123C] dark:text-rose-200 border border-rose-200 dark:border-rose-500/30 font-extrabold text-xs px-3.5 h-8 shadow-xs"
             >
-              قفلها في «ركن غلطاتي»
+              اقفلهم دلوقتي
             </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-200/60 dark:border-rose-500/20">
             {canPostponeMistakes ? (
-              <Button
-                size="sm"
-                variant="outline"
+              <button
+                type="button"
                 onClick={handlePostponeMistakes}
-                className="rounded-xl font-bold text-xs gap-1"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:underline"
               >
-                <CalendarClock className="h-3.5 w-3.5 text-amber-600" />
-                تأجيل ليوم تاني (مرة واحدة)
-              </Button>
+                <CalendarClock className="h-3.5 w-3.5" />
+                تأجيل لبكره (مرة واحدة)
+              </button>
             ) : (
-              <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
                 أجّلتها قبل كده — لازم تقفلها الأول
               </span>
             )}
+            <span className="text-[11px] text-rose-600/80 dark:text-rose-300/80 font-semibold">
+              راجع الصح وليه
+            </span>
           </div>
         </div>
       )}
@@ -4099,89 +4166,320 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Clean Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-extrabold">ساحة الألعاب والتحدي</h1>
-          <p className="text-xs text-muted-foreground truncate mt-0.5">
-            {activeSubject} · كل الدروس مفتوحة للعب فورًا!
-          </p>
+      {/* Stitch Top Profile & Navigation Card */}
+      <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <PlayerBadgeAvatar name={studentName} avatarUrl={studentAvatar} id={1} size="md" />
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-black text-foreground truncate">ساحة التنافس والألعاب</h1>
+              <p className="text-xs font-semibold text-muted-foreground truncate">
+                {studentName} · {overview?.track === "en" ? "مسار لغات" : "مسار عربي"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={soundMuted ? "تشغيل الصوت" : "كتم الصوت"}
+              className="h-9 w-9 rounded-full bg-muted/70 hover:bg-muted border border-border/60 grid place-items-center text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-[#2563EB]" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRulesModalOpen(true)}
+              aria-label="قواعد النقط والنجوم"
+              title="قواعد النقط"
+              className="h-9 w-9 rounded-full bg-muted/70 hover:bg-muted border border-border/60 grid place-items-center text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <HelpCircle className="h-4 w-4 text-[#2563EB]" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+
+        {/* Stat Pills Row */}
+        {prof && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBEB] dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[#B45309] dark:text-amber-300 px-3 py-1 text-xs font-extrabold tabular-nums">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+              {prof.totalPoints.toLocaleString("en-US")} نقطة
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF7ED] dark:bg-orange-500/15 border border-orange-200/80 dark:border-orange-500/30 text-[#C2410C] dark:text-orange-300 px-3 py-1 text-xs font-extrabold tabular-nums">
+              <Flame className="h-3.5 w-3.5 text-orange-500" />
+              {prof.currentStreak} أيام حماس
+            </span>
+            {myWeeklyRank && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] dark:bg-blue-500/15 border border-blue-200/80 dark:border-blue-500/30 text-[#1D4ED8] dark:text-blue-300 px-2.5 py-1 text-xs font-extrabold tabular-nums">
+                #{myWeeklyRank} أسبوعياً
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Quick Nav Pills Row */}
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={handleOpenLeaderboard}
+            className="h-10 rounded-xl bg-[#EFF6FF] hover:bg-blue-100/80 dark:bg-[#2563EB]/15 dark:hover:bg-[#2563EB]/25 border border-blue-200/80 dark:border-blue-500/30 text-[#1D4ED8] dark:text-blue-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Trophy className="h-4 w-4 text-amber-500" />
+            لوحة الأبطال
+          </button>
           <button
             type="button"
             onClick={handleOpenHistory}
-            aria-label="تاريخ تنافساتك السابقة"
-            title="سجل تنافساتك"
-            className="h-9 px-2.5 rounded-xl bg-card border border-border/70 flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground"
+            className="h-10 rounded-xl bg-muted/60 hover:bg-muted border border-border/70 text-foreground font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
           >
             <History className="h-4 w-4 text-[#2563EB]" />
-            <span className="hidden sm:inline">سجلي</span>
+            سجلي
           </button>
-          <button
-            type="button"
-            onClick={() => setRulesModalOpen(true)}
-            aria-label="قواعد النقط والنجوم"
-            title="إزاي بتتحسب النقط؟"
-            className="h-9 px-2.5 rounded-xl bg-card border border-border/70 flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground"
-          >
-            <HelpCircle className="h-4 w-4 text-[#2563EB]" />
-            <span className="hidden sm:inline">النقط</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleSound}
-            aria-label={soundMuted ? "تشغيل الصوت" : "كتم الصوت"}
-            className="h-9 w-9 rounded-xl bg-card border border-border/70 grid place-items-center text-muted-foreground hover:text-foreground"
-          >
-            {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-[#2563EB]" />}
-          </button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleOpenLeaderboard}
-            className="rounded-xl font-bold gap-1.5 shrink-0"
-          >
-            <Trophy className="h-4 w-4 text-amber-500" />
-            الأبطال
-          </Button>
         </div>
       </div>
 
-      {/* Fun, Simple Student Stars Card (Zero XP Jargon) */}
-      {lp && prof && (
-        <div className="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
+      {/* Stitch Hero 1v1 Live Duel Card */}
+      <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-md">
+        <div className="bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] p-4 text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-white/15 border border-white/20 grid place-items-center shrink-0">
+              <Swords className="h-5 w-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-black truncate">تحدّي مباشر 1 ضد 1</h2>
+              <p className="text-xs text-blue-100 font-semibold truncate">
+                نافس زميلك أونلاين في نفس اللحظة
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-white text-[#1D4ED8] px-2.5 py-1 text-[11px] font-black shadow-xs">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            لايف
+          </span>
+        </div>
+
+        <div className="p-4 space-y-3">
+          {/* Primary Room Actions */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Button
+              disabled={creatingRoom}
+              onClick={handleOpenRoomBuilder}
+              className="h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] border-b-2 border-[#1E40AF] text-white font-extrabold text-xs gap-1.5 shadow-xs"
+            >
+              {creatingRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : <Swords className="h-4 w-4" />}
+              اعمل غرفة (اختار الدروس)
+            </Button>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={roomCodeInput}
+                onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="كود 4 أرقام"
+                className="flex-1 min-w-0 h-11 rounded-xl border border-border bg-muted/40 px-3 text-center text-sm font-black tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB] focus:bg-background"
+              />
+              <Button
+                disabled={joiningRoom || roomCodeInput.length !== 4}
+                onClick={() => void handleJoinPrivateRoomByCode()}
+                className="shrink-0 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 border-b-2 border-emerald-800 text-white font-extrabold text-xs px-4"
+              >
+                {joiningRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : "ادخل"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+            <span className="text-[11px] font-bold text-muted-foreground">عدد أسئلة الغرفة:</span>
+            <div className="flex items-center gap-1.5">
+              {[5, 10, 15, 20].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setSelectedQuestionCount(cnt)}
+                  className={`h-7 min-w-[32px] px-2.5 rounded-lg text-[11px] font-extrabold tabular-nums transition-all ${
+                    selectedQuestionCount === cnt
+                      ? "bg-[#2563EB] text-white shadow-xs"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {cnt}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Stitch Quick Challenge Modes Section */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-sm font-black text-foreground">أوضاع التحدّي السريعة</h2>
+          <span className="text-[11px] font-bold text-muted-foreground">5 أوضاع متاحة</span>
+        </div>
+
+        {/* Full-Width Daily Challenge Gradient Banner */}
+        {overview?.dailyChallenge && (
+          <button
+            type="button"
+            disabled={startingFallback === "daily"}
+            onClick={() => void handleStartDailyChallenge()}
+            className="w-full text-right rounded-2xl bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] hover:brightness-105 p-4 text-white flex items-center justify-between gap-3 shadow-md transition-all active:scale-[0.99]"
+          >
             <div className="flex items-center gap-3 min-w-0">
-              <PlayerBadgeAvatar name={studentName} avatarUrl={studentAvatar} id={1} size="md" />
+              <div className="h-11 w-11 rounded-xl bg-white/15 border border-white/20 grid place-items-center shrink-0">
+                {startingFallback === "daily" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-5 w-5 text-white" />
+                )}
+              </div>
               <div className="min-w-0">
-                <h2 className="text-base font-bold truncate">{studentName}</h2>
-                <p className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />
-                  جمّعت {lp.totalStarsEarned ?? 0} من {lp.maxStars ?? lp.totalLevels * 3} نجمة
+                <div className="flex items-center gap-2">
+                  <span className="text-sm sm:text-base font-black">تحدّي النهارده</span>
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-extrabold">
+                    {overview.dailyChallenge.completed ? "مكتمل" : "جديد اليوم"}
+                  </span>
+                </div>
+                <p className="text-xs text-blue-100 font-semibold truncate mt-0.5">
+                  {overview.dailyChallenge.completed
+                    ? `جبت ${overview.dailyChallenge.correctCount} من ${overview.dailyChallenge.totalQuestions} النهارده — اضغط للمراجعة`
+                    : "حافظ على حماس الأيام · نفس الـ 5 أسئلة لكل زمايلك"}
                 </p>
               </div>
             </div>
-            <span className="shrink-0 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 px-3 py-1.5 text-xs font-extrabold tabular-nums">
-              {prof.totalPoints.toLocaleString("en-US")} نقطة
+            <ChevronLeft className="h-5 w-5 text-white/80 shrink-0" />
+          </button>
+        )}
+
+        {/* 2x2 Quick Modes Grid */}
+        {nextActiveLesson && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* Millionaire Ladder */}
+            <button
+              type="button"
+              disabled={Boolean(startingFallback)}
+              onClick={() => void handleStartMillionaire(nextActiveLesson)}
+              className="text-right rounded-2xl border border-border/80 bg-card hover:border-indigo-300 dark:hover:border-indigo-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-9 w-9 rounded-xl bg-[#EEF2FF] dark:bg-indigo-500/15 text-[#4F46E5] dark:text-indigo-300 grid place-items-center">
+                  {startingFallback === "millionaire" ? (
+                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                  ) : (
+                    <Crown className="h-4.5 w-4.5" />
+                  )}
+                </div>
+                <span className="rounded-full bg-[#EEF2FF] dark:bg-indigo-500/15 text-[#4338CA] dark:text-indigo-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  3 مساعدات
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">سُلّم المليون</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">تدرّج في الصعوبة</p>
+              </div>
+            </button>
+
+            {/* 60-Second Sprint */}
+            <button
+              type="button"
+              disabled={Boolean(startingFallback)}
+              onClick={() => void handleStartSprint60(nextActiveLesson)}
+              className="text-right rounded-2xl border border-border/80 bg-card hover:border-orange-300 dark:hover:border-orange-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-9 w-9 rounded-xl bg-[#FFF7ED] dark:bg-orange-500/15 text-[#F97316] dark:text-orange-300 grid place-items-center">
+                  {startingFallback === "sprint60" ? (
+                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                  ) : (
+                    <Zap className="h-4.5 w-4.5" />
+                  )}
+                </div>
+                <span className="rounded-full bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-orange-300 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
+                  60 ث
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">سباق 60 ثانية</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">جاوب بأقصى سرعة</p>
+              </div>
+            </button>
+
+            {/* 3-Hearts Survival */}
+            <button
+              type="button"
+              disabled={Boolean(startingFallback)}
+              onClick={() => void handleStartSurvival(nextActiveLesson)}
+              className="text-right rounded-2xl border border-border/80 bg-card hover:border-rose-300 dark:hover:border-rose-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-9 w-9 rounded-xl bg-[#FFF1F2] dark:bg-rose-500/15 text-[#F43F5E] dark:text-rose-300 grid place-items-center">
+                  {startingFallback === "survival" ? (
+                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                  ) : (
+                    <Heart className="h-4.5 w-4.5" />
+                  )}
+                </div>
+                <span className="rounded-full bg-[#FFF1F2] dark:bg-rose-500/15 text-[#BE123C] dark:text-rose-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  3 قلوب
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">تحدّي الـ 3 قلوب</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">5 صح يرجّعوا قلب</p>
+              </div>
+            </button>
+
+            {/* Definitions Challenge */}
+            <button
+              type="button"
+              disabled={Boolean(startingFallback)}
+              onClick={() => void handleStartDefinitions(nextActiveLesson)}
+              className="text-right rounded-2xl border border-border/80 bg-card hover:border-sky-300 dark:hover:border-sky-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-9 w-9 rounded-xl bg-[#F0F9FF] dark:bg-sky-500/15 text-[#0EA5E9] dark:text-sky-300 grid place-items-center">
+                  {startingFallback === "definitions" ? (
+                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                  ) : (
+                    <BookOpen className="h-4.5 w-4.5" />
+                  )}
+                </div>
+                <span className="rounded-full bg-[#F0F9FF] dark:bg-sky-500/15 text-[#0369A1] dark:text-sky-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  سريع
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">لعبة التعريفات</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">مصطلحات الكتاب الرسمي</p>
+              </div>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Solo Curriculum Section Header + Coverage Card */}
+      {lp && (
+        <div className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-sm font-black text-foreground">لعب فردي على الدروس</h2>
+            <span className="rounded-full bg-[#ECFDF5] dark:bg-emerald-500/15 text-[#047857] dark:text-emerald-300 px-2.5 py-0.5 text-[10px] font-extrabold">
+              كل الدروس مفتوحة
             </span>
           </div>
 
-          {/* Curriculum Question Coverage Bar (Shows exact solved & remaining questions!) */}
           {(() => {
             const totalQ = lp.totalCurriculumQuestions ?? 0;
             const solvedQ = lp.solvedCurriculumQuestions ?? 0;
             const remainingQ = lp.remainingCurriculumQuestions ?? Math.max(0, totalQ - solvedQ);
             const covPct = lp.curriculumCoveragePercent ?? (totalQ > 0 ? Math.round((solvedQ / totalQ) * 100) : 0);
-            const remainingLessons = Math.max(0, lp.totalLevels - lp.completedLevels);
             return (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
-                  <span className="text-foreground font-bold">
-                    تقدّمك في المنهج: حلّيت {solvedQ} من {totalQ} سؤال
-                  </span>
-                  <span className="font-extrabold text-[#2563EB] tabular-nums">
-                    {remainingQ === 0 ? "مقفّل المنهج 100%" : `فاضلك ${remainingQ} سؤال (${covPct}%)`}
+              <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-2.5 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-foreground">تغطية المنهج الكاملة</span>
+                  <span className="rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-2.5 py-0.5 text-xs font-black tabular-nums">
+                    {covPct}%
                   </span>
                 </div>
                 <div
@@ -4190,152 +4488,28 @@ export function DuelsTab({
                   aria-valuenow={covPct}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label="عداد تقدمك في أسئلة المنهج"
                 >
                   <div
                     className="h-full rounded-full bg-gradient-to-l from-emerald-500 to-[#2563EB] transition-all duration-500"
                     style={{ width: `${Math.max(4, covPct)}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {remainingLessons === 0
-                    ? "عاش! خلّصت كل دروس المنهج في ساحة الألعاب."
-                    : `خلصت ${lp.completedLevels} من ${lp.totalLevels} دروس · فاضلك ${remainingLessons} ${remainingLessons === 1 ? "درس" : "دروس"}`}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-muted-foreground">
+                  <span>
+                    حلّيت <strong className="text-foreground tabular-nums">{solvedQ}</strong> من أصل{" "}
+                    <strong className="text-foreground tabular-nums">{totalQ}</strong> سؤال في {lp.totalLevels} درس
+                  </span>
+                  <span>
+                    {remainingQ === 0
+                      ? "مقفّل المنهج 100%"
+                      : `جمّعت ${lp.totalStarsEarned ?? 0}/${lp.maxStars ?? lp.totalLevels * 3} نجمة`}
+                  </span>
+                </div>
               </div>
             );
           })()}
-
-          {/* 3 Simple Motivational Stats */}
-          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-border/60 pt-1 text-center">
-            <div className="px-2">
-              <p className="text-sm font-bold flex items-center justify-center gap-1">
-                <Flame className="h-3.5 w-3.5 text-orange-500" /> {prof.currentStreak} أيام
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">حماسك اليومي</p>
-            </div>
-            <div className="px-2">
-              <p className="text-sm font-bold flex items-center justify-center gap-1 tabular-nums">
-                <Trophy className="h-3.5 w-3.5 text-amber-500" />{" "}
-                {myWeeklyRank ? `#${myWeeklyRank}` : "—"}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">ترتيبك الأسبوعي</p>
-            </div>
-            <div className="px-2">
-              <p className="text-sm font-bold flex items-center justify-center gap-1 tabular-nums">
-                <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />
-                {lp.totalStarsEarned ?? 0}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">نجومك</p>
-            </div>
-          </div>
         </div>
       )}
-
-      {/* Daily Challenge Hero Card (Same 5 Questions for Everyone Today!) */}
-      {overview?.dailyChallenge && (
-        <div className="rounded-2xl border-2 border-[#2563EB]/30 bg-gradient-to-bl from-[#EFF6FF] to-white dark:from-[#2563EB]/15 dark:to-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-11 w-11 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
-              <Calendar className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm sm:text-base font-extrabold text-foreground">تحدّي النهارده</h3>
-                <span className="rounded-full bg-[#2563EB]/10 text-[#2563EB] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
-                  محاولة واحدة يوميًا
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                {overview.dailyChallenge.completed
-                  ? `جبت ${overview.dailyChallenge.correctCount} من ${overview.dailyChallenge.totalQuestions} النهارده`
-                  : "نفس الـ 5 أسئلة لكل زمايلك — شوف هتطلع بكام!"}
-              </p>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            disabled={startingFallback === "daily"}
-            onClick={() => void handleStartDailyChallenge()}
-            className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs px-3.5 h-9 gap-1.5"
-          >
-            {startingFallback === "daily" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : overview.dailyChallenge.completed ? (
-              "شوف نتيجتك"
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5 fill-white" />
-                ابدأ
-              </>
-            )}
-          </Button>
-        </div>
-      )}
-
-      {/* Quick Private Live Room Card (Create OR Join by 4-Digit Code right from Home!) */}
-      <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 grid place-items-center shrink-0">
-              <KeyRound className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold text-foreground">غرفة خاصة لايف مع صاحبك</p>
-              <p className="text-[11px] text-muted-foreground">اختار الوحدات أو الدروس واعمل غرفة بكود 4 أرقام</p>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            disabled={creatingRoom}
-            onClick={handleOpenRoomBuilder}
-            className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3 gap-1.5"
-          >
-            {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-            اعمل غرفة
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-bold text-muted-foreground">عدد الأسئلة:</span>
-            {[5, 10, 15, 20].map((cnt) => (
-              <button
-                key={cnt}
-                type="button"
-                onClick={() => setSelectedQuestionCount(cnt)}
-                className={`h-7 min-w-[30px] px-2 rounded-lg text-[11px] font-extrabold tabular-nums transition-all ${
-                  selectedQuestionCount === cnt
-                    ? "bg-[#2563EB] text-white"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {cnt}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <span className="text-xs font-bold text-muted-foreground shrink-0">معاك كود؟</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={roomCodeInput}
-              onChange={(e) => setRoomCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              placeholder="4 أرقام"
-              className="w-24 h-9 rounded-xl border border-border bg-background px-2.5 text-center text-sm font-extrabold tracking-widest tabular-nums focus:outline-none focus:border-[#2563EB]"
-            />
-            <Button
-              size="sm"
-              disabled={joiningRoom || roomCodeInput.length !== 4}
-              onClick={() => void handleJoinPrivateRoomByCode()}
-              className="flex-1 sm:flex-none rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-3.5"
-            >
-              {joiningRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ادخل الغرفة"}
-            </Button>
-          </div>
-        </div>
-      </div>
 
       {/* Subject Switcher if multiple subjects exist */}
       {overview && overview.subjects.length > 1 && (
@@ -4492,7 +4666,13 @@ export function DuelsTab({
                             </div>
                           </div>
 
-                          <span className="shrink-0 rounded-xl bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-3 py-1.5 text-xs font-extrabold flex items-center gap-1">
+                          <span
+                            className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center gap-1 shadow-xs ${
+                              isMastered
+                                ? "bg-[#047857] text-white border-b-2 border-emerald-900"
+                                : "bg-[#2563EB] text-white border-b-2 border-[#1E40AF]"
+                            }`}
+                          >
                             <Play className="h-3 w-3 fill-current" />
                             العب
                           </span>
