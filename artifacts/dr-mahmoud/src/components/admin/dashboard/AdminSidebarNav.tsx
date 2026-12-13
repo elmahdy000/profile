@@ -39,6 +39,7 @@ import {
   Bot,
   Presentation,
   Swords,
+  UserPlus,
 } from "lucide-react";
 
 interface AdminSidebarNavProps {
@@ -198,10 +199,17 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
         },
         {
           id: "duels-analytics",
-          label: "تحليلات التنافس (1 ضد 1)",
+          label: "تحليلات التنافس والألعاب",
           icon: Swords,
           onClick: () => setActiveTab("duels-analytics"),
           active: activeTab === "duels-analytics",
+        },
+        {
+          id: "guest-challengers",
+          label: "المتحدّين من برا المنصة",
+          icon: UserPlus,
+          onClick: () => setActiveTab("guest-challengers"),
+          active: activeTab === "guest-challengers",
         },
         {
           id: "quizzes",
