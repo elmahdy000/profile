@@ -283,3 +283,37 @@ export interface DuelLeaderboardResponse {
     starCollector: { studentId: number; name: string; avatarUrl: string | null; valueLabel: string } | null;
   };
 }
+
+export interface DuelHistoryItem {
+  duelId: number;
+  mode: string;
+  isHeadToHead: boolean;
+  unit: string;
+  lesson: string;
+  totalQuestions: number;
+  myCorrect: number;
+  myScore: number;
+  myTimeMs: number;
+  accuracyPercent: number;
+  outcome: "win" | "loss" | "draw" | "completed";
+  opponent: {
+    studentId: number;
+    name: string;
+    avatarUrl: string | null;
+    correctCount: number;
+    score: number;
+  } | null;
+  playedAt: string;
+}
+
+export interface DuelHistoryResponse {
+  summary: {
+    totalPlayed: number;
+    total1v1: number;
+    totalWins: number;
+    totalLosses: number;
+    totalDraws: number;
+    avgAccuracy: number;
+  };
+  items: DuelHistoryItem[];
+}

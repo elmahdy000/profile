@@ -17,6 +17,7 @@ import {
   Flame,
   Heart,
   HelpCircle,
+  History,
   KeyRound,
   Lightbulb,
   Link2,
@@ -62,6 +63,7 @@ import {
 import type {
   ActiveDuelResponse,
   DuelAnswerFeedback,
+  DuelHistoryResponse,
   DuelLeaderboardResponse,
   DuelLessonCard,
   DuelLobbyResponse,
@@ -69,7 +71,7 @@ import type {
   DuelResultResponse,
 } from "./types";
 
-type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard";
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -241,8 +243,15 @@ export function DuelsTab({
     duelId: number;
     roomCode: string;
     scheduledTimeLabel?: string;
+    scopeLabel?: string;
   } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  const [roomBuilderOpen, setRoomBuilderOpen] = useState<boolean>(false);
+  const [roomSelectedUnits, setRoomSelectedUnits] = useState<string[]>([]);
+  const [roomSelectedLessons, setRoomSelectedLessons] = useState<Array<{ unit: string; lesson: string }>>([]);
+  const [historyData, setHistoryData] = useState<DuelHistoryResponse | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [historyFilter, setHistoryFilter] = useState<"all" | "1v1" | "solo">("all");
   const [selectedScheduleTime, setSelectedScheduleTime] = useState<string>("بعد 15 دقيقة");
   const [schedulingRoom, setSchedulingRoom] = useState<boolean>(false);
   const [selectedQuestionCount, setSelectedQuestionCount] = useState<number>(10);
@@ -559,9 +568,9 @@ export function DuelsTab({
     }
   }, [loadDuel, toast]);
 
-  // Backup 3s poll while waiting in a Private Live Room (in case mobile browser sleeps WebSocket)
+  // Backup 3s poll while waiting in a Private Live Room (works on BOTH Hub and Lobby screens!)
   useEffect(() => {
-    if (!activeRoom || view !== "lobby") return;
+    if (!activeRoom || (view !== "lobby" && view !== "map")) return;
     const t = window.setInterval(() => {
       void studentApi<ActiveDuelResponse>(`/api/learning/duels/${activeRoom.duelId}`)
         .then((d) => {
@@ -877,12 +886,88 @@ export function DuelsTab({
     }
   };
 
+  const loadHistory = useCallback(
+    async (filterVal: "all" | "1v1" | "solo" = "all") => {
+      setLoadingHistory(true);
+      try {
+        const res = await studentApi<DuelHistoryResponse>(
+          `/api/learning/duels/history?filter=${encodeURIComponent(filterVal)}`,
+        );
+        setHistoryData(res);
+      } catch (err) {
+        toast({
+          title: "تعذر تحميل سجل التنافسات",
+          description: err instanceof Error ? err.message : "حاول مرة تانية",
+          variant: "destructive",
+        });
+      } finally {
+        setLoadingHistory(false);
+      }
+    },
+    [toast],
+  );
+
+  const handleOpenHistory = () => {
+    setView("history");
+    void loadHistory(historyFilter);
+  };
+
+  const handleOpenRoomBuilder = () => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    if (roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0 && nextActiveLesson) {
+      setRoomSelectedLessons([{ unit: nextActiveLesson.unit, lesson: nextActiveLesson.lesson }]);
+    }
+    setRoomBuilderOpen(true);
+  };
+
+  const handleCreateCustomScopeRoom = async () => {
+    if (!activeSubject || creatingRoom) return;
+    if (roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0) {
+      toast({ title: "اختار وحدة أو درس واحد على الأقل" });
+      return;
+    }
+    setCreatingRoom(true);
+    try {
+      const res = await studentApi<{ duelId: number; roomCode: string; scopeLabel?: string }>(
+        "/api/learning/duels/room/create",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            subject: activeSubject,
+            selectedUnits: roomSelectedUnits,
+            selectedLessons: roomSelectedLessons,
+            questionCount: selectedQuestionCount,
+            questionFilter: selectedQuestionFilter,
+          }),
+        },
+      );
+      setRoomBuilderOpen(false);
+      setActiveRoom({
+        duelId: res.duelId,
+        roomCode: res.roomCode,
+        scopeLabel: res.scopeLabel,
+      });
+    } catch (err) {
+      toast({
+        title: "تعذر إنشاء الغرفة الخاصة",
+        description: err instanceof Error ? err.message : "حاول مرة تانية",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingRoom(false);
+    }
+  };
+
   const handleSharePrivateRoomWhatsApp = () => {
-    if (!activeRoom || !selectedLesson) return;
+    if (!activeRoom) return;
+    const scopeName = activeRoom.scopeLabel || selectedLesson?.lesson || "مراجعة المنهج";
     const url = `${window.location.origin}/platform/duels?room=${activeRoom.roomCode}&rid=${activeRoom.duelId}`;
     const msg = activeRoom.scheduledTimeLabel
-      ? `يلا نتفق على مبارزة لايف في درس "${selectedLesson.lesson}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط:\n${url}`
-      : `يلا نلعب مبارزة لايف دلوقتي في درس "${selectedLesson.lesson}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
+      ? `يلا نتفق على مبارزة لايف على "${scopeName}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط:\n${url}`
+      : `يلا نلعب مبارزة لايف دلوقتي على "${scopeName}"!\nكود الغرفة: ${activeRoom.roomCode}\nأو ادخل مباشرة من الرابط:\n${url}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {});
@@ -1424,6 +1509,172 @@ export function DuelsTab({
       void loadLeaderboard(activeSubject, leaderboardPeriod);
     }
   };
+
+  const roomBuilderModal = roomBuilderOpen && overview ? (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs grid place-items-center p-4"
+      dir="rtl"
+      onClick={() => setRoomBuilderOpen(false)}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4 max-h-[88vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div>
+            <h2 className="text-base font-extrabold text-foreground flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-[#2563EB]" />
+              اختار الوحدات أو الدروس للغرفة الخاصة
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              تقدر تختار وحدة كاملة، أكتر من وحدة، أو دروس محددة تتنافسوا عليها
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRoomBuilderOpen(false)}
+            aria-label="إغلاق"
+            className="h-8 w-8 rounded-lg border border-border grid place-items-center text-muted-foreground hover:text-foreground shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Units & Lessons Multi-Select */}
+        <div className="space-y-2.5 overflow-y-auto flex-1 pr-1">
+          {overview.units.map((u, uIdx) => {
+            const unitSelected = roomSelectedUnits.includes(u.unit);
+            return (
+              <div key={u.unit} className="rounded-xl border border-border/70 bg-muted/25 p-3 space-y-2">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={unitSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setRoomSelectedUnits((prev) => Array.from(new Set([...prev, u.unit])));
+                          setRoomSelectedLessons((prev) => prev.filter((l) => l.unit !== u.unit));
+                        } else {
+                          setRoomSelectedUnits((prev) => prev.filter((x) => x !== u.unit));
+                        }
+                      }}
+                      className="h-4 w-4 accent-[#2563EB] rounded"
+                    />
+                    <span className="text-xs font-extrabold text-foreground truncate">
+                      الوحدة {uIdx + 1}: {u.unit} (كل الدروس)
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-bold text-[#2563EB] shrink-0">
+                    {u.totalQuestionsCount ?? u.lessons.reduce((s, l) => s + l.questionCount, 0)} سؤال
+                  </span>
+                </label>
+
+                {!unitSelected && (
+                  <div className="grid grid-cols-1 gap-1.5 pr-6 pt-1 border-t border-border/40">
+                    {u.lessons.map((l) => {
+                      const isLessonPicked = roomSelectedLessons.some(
+                        (x) => x.unit === u.unit && x.lesson === l.lesson,
+                      );
+                      return (
+                        <label
+                          key={l.lesson}
+                          className="flex items-center justify-between gap-2 text-xs cursor-pointer hover:text-[#2563EB]"
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isLessonPicked}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setRoomSelectedLessons((prev) => [
+                                    ...prev,
+                                    { unit: u.unit, lesson: l.lesson },
+                                  ]);
+                                } else {
+                                  setRoomSelectedLessons((prev) =>
+                                    prev.filter((x) => !(x.unit === u.unit && x.lesson === l.lesson)),
+                                  );
+                                }
+                              }}
+                              className="h-3.5 w-3.5 accent-[#2563EB] rounded"
+                            />
+                            <span className="truncate font-semibold">{l.lesson}</span>
+                          </span>
+                          <span className="text-[10px] text-muted-foreground shrink-0">{l.questionCount} سؤال</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Question Count + Type inside Modal */}
+        <div className="rounded-xl bg-muted/40 p-3 space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold">عدد الأسئلة:</span>
+            <div className="flex items-center gap-1.5">
+              {[5, 10, 15, 20, 25].map((cnt) => (
+                <button
+                  key={cnt}
+                  type="button"
+                  onClick={() => setSelectedQuestionCount(cnt)}
+                  className={`h-7 min-w-[34px] px-2 rounded-lg text-xs font-extrabold tabular-nums ${
+                    selectedQuestionCount === cnt
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-card border border-border/70 text-muted-foreground"
+                  }`}
+                >
+                  {cnt}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold">النوع:</span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ["all", "الكل"],
+                  ["mcq", "اختياري بس"],
+                  ["true_false", "صح وغلط بس"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setSelectedQuestionFilter(val)}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-bold ${
+                    selectedQuestionFilter === val
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-card border border-border/70 text-muted-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <Button
+          disabled={creatingRoom || (roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0)}
+          onClick={() => void handleCreateCustomScopeRoom()}
+          className="w-full h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm gap-2 shrink-0"
+        >
+          {creatingRoom ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+          اعمل الغرفة وطلّع الكود (
+          {roomSelectedUnits.length > 0 && `${roomSelectedUnits.length} وحدة`}
+          {roomSelectedUnits.length > 0 && roomSelectedLessons.length > 0 && " + "}
+          {roomSelectedLessons.length > 0 && `${roomSelectedLessons.length} درس`}
+          {roomSelectedUnits.length === 0 && roomSelectedLessons.length === 0 && "اختار أولًا"})
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
   const rulesModal = rulesModalOpen ? (
     <div
@@ -3506,6 +3757,190 @@ export function DuelsTab({
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
+  // VIEW 6: STUDENT PAST COMPETITIONS HISTORY (تاريخ تنافساتك السابقة)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (view === "history") {
+    const modeTitle = (mode: string) => {
+      switch (mode) {
+        case "live_1v1":
+          return "مبارزة 1 ضد 1 لايف";
+        case "deferred":
+          return "تحدّي 1 ضد 1";
+        case "survival":
+          return "تحدّي الـ 3 قلوب";
+        case "sprint60":
+          return "سباق 60 ثانية";
+        case "millionaire":
+          return "سُلّم المليون";
+        case "definitions":
+          return "لعبة التعريفات";
+        case "daily_challenge":
+          return "تحدّي النهارده";
+        case "unit_blitz":
+          return "لمّ الوحدة";
+        default:
+          return "تحدّي الـ 3 نجوم";
+      }
+    };
+
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold flex items-center gap-2">
+              <History className="h-5 w-5 text-[#2563EB]" />
+              تاريخ تنافساتك السابقة
+            </h1>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              كل الجولات والمبارزات اللي لعبتها وتقدر تراجع أي واحدة منها
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="rounded-xl font-bold gap-1.5 text-xs"
+            onClick={() => setView("map")}
+          >
+            <ArrowRight className="h-4 w-4" />
+            الألعاب
+          </Button>
+        </div>
+
+        {/* Summary Strip */}
+        {historyData && (
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
+              <p className="text-lg font-black text-foreground tabular-nums">{historyData.summary.totalPlayed}</p>
+              <p className="text-[11px] text-muted-foreground font-semibold">إجمالي الجولات</p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
+              <p className="text-lg font-black text-emerald-600 tabular-nums">{historyData.summary.totalWins}</p>
+              <p className="text-[11px] text-muted-foreground font-semibold">انتصارات 1 ضد 1</p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
+              <p className="text-lg font-black text-[#2563EB] tabular-nums">{historyData.summary.avgAccuracy}%</p>
+              <p className="text-[11px] text-muted-foreground font-semibold">متوسط الدقة</p>
+            </div>
+          </div>
+        )}
+
+        {/* Filter Tabs */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-muted p-1">
+          {(
+            [
+              ["all", "الكل"],
+              ["1v1", "1 ضد 1"],
+              ["solo", "فردي"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => {
+                setHistoryFilter(val);
+                void loadHistory(val);
+              }}
+              className={`rounded-xl py-2 text-xs font-extrabold transition-all ${
+                historyFilter === val
+                  ? "bg-card text-[#2563EB] shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {loadingHistory ? (
+          <div className="py-16 grid place-items-center">
+            <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
+          </div>
+        ) : !historyData || historyData.items.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center space-y-2">
+            <History className="h-7 w-7 mx-auto text-muted-foreground/50" />
+            <p className="text-sm font-bold">مفيش تنافسات مسجلة في القسم ده لسه</p>
+            <p className="text-xs text-muted-foreground">ابدأ أول جولة وهتتسجل هنا تلقائيًا!</p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {historyData.items.map((item) => (
+              <div
+                key={item.duelId}
+                className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-2.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-lg bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
+                        {modeTitle(item.mode)}
+                      </span>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
+                          item.outcome === "win"
+                            ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : item.outcome === "loss"
+                              ? "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                              : item.outcome === "draw"
+                                ? "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {item.outcome === "win"
+                          ? item.isHeadToHead
+                            ? "كسبت"
+                            : "ناجح"
+                          : item.outcome === "loss"
+                            ? "خسارة"
+                            : item.outcome === "draw"
+                              ? "تعادل"
+                              : "مكتملة"}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground font-semibold">
+                        {new Date(item.playedAt).toLocaleDateString("ar-EG", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-foreground truncate">{item.lesson}</p>
+                    {item.opponent && (
+                      <p className="text-xs text-muted-foreground font-semibold">
+                        ضد <strong className="text-foreground">{item.opponent.name}</strong> ({item.myCorrect} - {item.opponent.correctCount})
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-left">
+                    <p className="text-sm font-black text-[#2563EB] tabular-nums">+{item.myScore} نقطة</p>
+                    <p className="text-[11px] text-muted-foreground font-semibold tabular-nums">
+                      {item.myCorrect}/{item.totalQuestions} ({item.accuracyPercent}%)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-border/50 text-xs">
+                  <span className="text-muted-foreground font-semibold">
+                    الوقت: {formatClockMMSS(item.myTimeMs)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void loadResult(item.duelId)}
+                    className="font-extrabold text-[#2563EB] hover:underline flex items-center gap-1"
+                  >
+                    التفاصيل والمراجعة
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
   // VIEW 1: CALM, SCANNABLE LEVELS MAP (المستويات)
   // ═══════════════════════════════════════════════════════════════════════════
   const lp = overview?.levelProgress;
@@ -3513,9 +3948,60 @@ export function DuelsTab({
 
   return (
     <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+      {roomBuilderModal}
       {rulesModal}
       {mistakeGateModal}
       {incomingBanner}
+
+      {/* Active Custom-Scope Private Room Card right on Home Screen */}
+      {activeRoom && (
+        <div className="rounded-2xl border-2 border-dashed border-[#2563EB]/60 bg-[#EFF6FF]/85 dark:bg-[#2563EB]/15 p-4 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-muted-foreground truncate">
+                {activeRoom.scopeLabel ? `غرفة على: ${activeRoom.scopeLabel}` : "غرفتك الخاصة جاهزة!"}
+              </p>
+              <p className="text-3xl font-black tracking-[0.22em] text-[#2563EB] tabular-nums mt-0.5">
+                {activeRoom.roomCode}
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB] shrink-0">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              في انتظار صاحبك...
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleSharePrivateRoomWhatsApp}
+              className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 h-9"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              ابعت الرابط على واتساب
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void navigator.clipboard?.writeText(activeRoom.roomCode).catch(() => {});
+                toast({ title: `تم نسخ الكود: ${activeRoom.roomCode}` });
+              }}
+              className="rounded-xl font-bold text-xs gap-1.5 h-9"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              نسخ الكود
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void handleCancelPrivateRoom()}
+              className="rounded-xl font-bold text-xs h-9 text-muted-foreground"
+            >
+              إلغاء
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Mandatory Mistake Hub Reminder Banner */}
       {isMistakeGateActive && (
@@ -3611,7 +4097,17 @@ export function DuelsTab({
             {activeSubject} · كل الدروس مفتوحة للعب فورًا!
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleOpenHistory}
+            aria-label="تاريخ تنافساتك السابقة"
+            title="سجل تنافساتك"
+            className="h-9 px-2.5 rounded-xl bg-card border border-border/70 flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground"
+          >
+            <History className="h-4 w-4 text-[#2563EB]" />
+            <span className="hidden sm:inline">سجلي</span>
+          </button>
           <button
             type="button"
             onClick={() => setRulesModalOpen(true)}
@@ -3776,20 +4272,18 @@ export function DuelsTab({
             </div>
             <div className="min-w-0">
               <p className="text-sm font-extrabold text-foreground">غرفة خاصة لايف مع صاحبك</p>
-              <p className="text-[11px] text-muted-foreground">اعمل غرفة بكود 4 أرقام أو ادخل كود صاحبك</p>
+              <p className="text-[11px] text-muted-foreground">اختار الوحدات أو الدروس واعمل غرفة بكود 4 أرقام</p>
             </div>
           </div>
-          {nextActiveLesson && (
-            <Button
-              size="sm"
-              disabled={creatingRoom}
-              onClick={() => void handleCreatePrivateRoom(nextActiveLesson)}
-              className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3 gap-1.5"
-            >
-              {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-              اعمل غرفة
-            </Button>
-          )}
+          <Button
+            size="sm"
+            disabled={creatingRoom}
+            onClick={handleOpenRoomBuilder}
+            className="shrink-0 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs h-9 px-3 gap-1.5"
+          >
+            {creatingRoom ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+            اعمل غرفة
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">

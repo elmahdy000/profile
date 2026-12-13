@@ -650,6 +650,125 @@ async function selectDuelQuestions(
   });
 }
 
+async function selectDuelQuestionsMultiScope(
+  student: ApprovedStudent,
+  subject: string,
+  selectedUnits: string[],
+  selectedLessons: Array<{ unit: string; lesson: string }>,
+  limit = DUEL_QUESTION_COUNT,
+  questionFilter: DuelQuestionFilter = "all",
+): Promise<DuelQuestionSnapshotItem[]> {
+  const track = getStudentTrack(student);
+  const unitSet = new Set(selectedUnits.map((u) => u.trim()).filter(Boolean));
+  const lessonKeySet = new Set(
+    selectedLessons
+      .map((l) => `${String(l.unit || "").trim()}|||${String(l.lesson || "").trim()}`)
+      .filter((k) => !k.startsWith("|||") && !k.endsWith("|||")),
+  );
+
+  if (unitSet.size === 0 && lessonKeySet.size === 0) return [];
+
+  const allRows = await db.select().from(questionBankTable);
+  const eligible = allRows.filter((row) => {
+    if (!isRowForStudentTrack(row, student)) return false;
+    if (normalizeSubjectForTrack(row.subject, track) !== subject) return false;
+    const qType = resolveQuestionType(row.question);
+    if (!qType) return false;
+    if (questionFilter !== "all" && qType !== questionFilter) return false;
+    const rowUnit = String(row.unit || row.question?.unit || "").trim();
+    const rowLesson = String(row.lesson || row.question?.lesson || "").trim();
+    return unitSet.has(rowUnit) || lessonKeySet.has(`${rowUnit}|||${rowLesson}`);
+  });
+
+  if (eligible.length === 0) return [];
+
+  const priorRows = await db
+    .select({
+      questionBankId: duelAnswersTable.questionBankId,
+      isCorrect: duelAnswersTable.isCorrect,
+    })
+    .from(duelAnswersTable)
+    .where(
+      and(
+        eq(duelAnswersTable.studentId, student.id),
+        sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
+      ),
+    );
+
+  const seenSet = new Set<number>();
+  const masteredSet = new Set<number>();
+  for (const pr of priorRows) {
+    if (pr.questionBankId) {
+      seenSet.add(pr.questionBankId);
+      if (pr.isCorrect) masteredSet.add(pr.questionBankId);
+    }
+  }
+
+  const shuffleArr = <T,>(arr: T[]) => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  const unseen = shuffleArr(eligible.filter((r) => !seenSet.has(r.id)));
+  const missed = shuffleArr(eligible.filter((r) => seenSet.has(r.id) && !masteredSet.has(r.id)));
+  const mastered = shuffleArr(eligible.filter((r) => masteredSet.has(r.id)));
+
+  const picked = [...unseen, ...missed, ...mastered].slice(0, limit);
+  return picked.map((row, idx) => {
+    const q = row.question;
+    const qType = resolveQuestionType(q)!;
+    const correctIndex = qType === "matching" ? undefined : resolveCorrectOptionIndex(q);
+    return {
+      questionBankId: row.id,
+      questionIndex: idx,
+      questionType: qType,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl ?? null,
+      translation: q.translation ?? row.translation ?? null,
+      explanation: q.explanation ?? null,
+      unit: row.unit ?? q.unit ?? "مراجعة شاملة",
+      lesson: row.lesson ?? q.lesson ?? "دروس مختارة",
+      options: qType === "matching" ? undefined : q.options,
+      correctIndex,
+      matchingPairs: qType === "matching" ? q.matchingPairs : undefined,
+    };
+  });
+}
+
+function summarizeRoomScope(
+  selectedUnits: string[],
+  selectedLessons: Array<{ unit: string; lesson: string }>,
+  fallbackUnit: string,
+  fallbackLesson: string,
+): { unitLabel: string; lessonLabel: string } {
+  const cleanUnits = Array.from(new Set(selectedUnits.map((u) => u.trim()).filter(Boolean)));
+  const cleanLessons = selectedLessons.filter((l) => l.unit?.trim() && l.lesson?.trim());
+
+  if (cleanUnits.length === 0 && cleanLessons.length === 0) {
+    return { unitLabel: fallbackUnit, lessonLabel: fallbackLesson };
+  }
+  if (cleanUnits.length === 1 && cleanLessons.length === 0) {
+    return { unitLabel: cleanUnits[0], lessonLabel: `الوحدة كاملة: ${cleanUnits[0]}` };
+  }
+  if (cleanUnits.length > 1 && cleanLessons.length === 0) {
+    return { unitLabel: `${cleanUnits.length} وحدات مختارة`, lessonLabel: cleanUnits.join(" + ") };
+  }
+  if (cleanUnits.length === 0 && cleanLessons.length === 1) {
+    return { unitLabel: cleanLessons[0].unit, lessonLabel: cleanLessons[0].lesson };
+  }
+  const parts: string[] = [];
+  if (cleanUnits.length > 0) parts.push(`${cleanUnits.length} ${cleanUnits.length === 1 ? "وحدة" : "وحدات"}`);
+  if (cleanLessons.length > 0) parts.push(`${cleanLessons.length} ${cleanLessons.length === 1 ? "درس" : "دروس"}`);
+  return {
+    unitLabel: cleanUnits[0] || cleanLessons[0]?.unit || fallbackUnit || "محتوى مختار",
+    lessonLabel: `مختار: ${parts.join(" و ")}`,
+  };
+}
+
 async function isLessonUnlockedForStudent(
   student: ApprovedStudent,
   subject: string,
@@ -1693,7 +1812,7 @@ router.post("/learning/duels/queue/leave", requireStudent, requireDuelsAccess, a
   }
 });
 
-// ── 4a. Private Live Room (4-digit code + direct WhatsApp link) ──────────────
+// ── 4a. Private Live Room (4-digit code + Multi-Unit/Lesson Scope) ───────────
 router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
@@ -1701,20 +1820,32 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
+    const selectedUnits: string[] = Array.isArray(req.body?.selectedUnits)
+      ? (req.body.selectedUnits as unknown[]).map((u) => String(u || "").trim()).filter(Boolean)
+      : [];
+    const selectedLessons: Array<{ unit: string; lesson: string }> = Array.isArray(req.body?.selectedLessons)
+      ? (req.body.selectedLessons as Array<{ unit?: string; lesson?: string }>)
+          .map((l) => ({ unit: String(l?.unit || "").trim(), lesson: String(l?.lesson || "").trim() }))
+          .filter((l) => l.unit && l.lesson)
+      : [];
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
 
-    if (!unit || !lesson) {
-      res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
+    const hasMultiScope = selectedUnits.length > 0 || selectedLessons.length > 0;
+    if (!hasMultiScope && (!unit || !lesson)) {
+      res.status(400).json({ error: "اختار وحدة أو درس على الأقل قبل إنشاء الغرفة." });
       return;
     }
 
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
+    const questions = hasMultiScope
+      ? await selectDuelQuestionsMultiScope(student, subject, selectedUnits, selectedLessons, questionCount, questionFilter)
+      : await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
-      res.status(400).json({ error: "لا توجد أسئلة كافية لهذا الدرس حاليًا." });
+      res.status(400).json({ error: "لا توجد أسئلة كافية في المحتوى المختار حاليًا." });
       return;
     }
 
+    const { unitLabel, lessonLabel } = summarizeRoomScope(selectedUnits, selectedLessons, unit, lesson);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + PRIVATE_ROOM_TTL_MS);
 
@@ -1724,8 +1855,8 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
         mode: "live_1v1",
         subject,
         track,
-        unit,
-        lesson,
+        unit: unitLabel,
+        lesson: lessonLabel,
         challengerId: student.id,
         opponentId: null,
         status: "pending",
@@ -1749,6 +1880,8 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
     res.status(201).json({
       duelId: duel.id,
       roomCode,
+      scopeLabel: lessonLabel,
+      totalQuestions: questions.length,
       expiresAt: expiresAt.toISOString(),
     });
   } catch (err) {
@@ -2048,6 +2181,137 @@ router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess,
       scheduledTimeLabel,
       notifiedFriendName,
       expiresAt: expiresAt.toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 4d. Student Competition History ("تاريخ تنافساتك السابقة") ───────────────
+router.get("/learning/duels/history", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const filter = String(req.query.filter || "all").trim(); // all | 1v1 | solo
+
+    const myRows = await db
+      .select({
+        duelId: duelsTable.id,
+        mode: duelsTable.mode,
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        totalQuestions: duelsTable.totalQuestions,
+        winnerId: duelsTable.winnerId,
+        challengerId: duelsTable.challengerId,
+        opponentId: duelsTable.opponentId,
+        finishedAt: duelsTable.finishedAt,
+        createdAt: duelsTable.createdAt,
+        myCorrect: duelParticipantsTable.correctCount,
+        myScore: duelParticipantsTable.score,
+        myTimeMs: duelParticipantsTable.totalTimeMs,
+        myIsWinner: duelParticipantsTable.isWinner,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(
+        and(
+          eq(duelParticipantsTable.studentId, student.id),
+          eq(duelsTable.status, "completed"),
+        ),
+      )
+      .orderBy(desc(duelsTable.finishedAt), desc(duelsTable.createdAt))
+      .limit(50);
+
+    const duelIds = myRows.map((r) => r.duelId);
+    const opponentMap = new Map<
+      number,
+      { studentId: number; name: string; avatarUrl: string | null; correctCount: number; score: number }
+    >();
+
+    if (duelIds.length > 0) {
+      const oppRows = await db
+        .select({
+          duelId: duelParticipantsTable.duelId,
+          studentId: duelParticipantsTable.studentId,
+          name: studentsTable.name,
+          avatarUrl: studentsTable.avatarUrl,
+          correctCount: duelParticipantsTable.correctCount,
+          score: duelParticipantsTable.score,
+        })
+        .from(duelParticipantsTable)
+        .innerJoin(studentsTable, eq(duelParticipantsTable.studentId, studentsTable.id))
+        .where(
+          and(
+            inArray(duelParticipantsTable.duelId, duelIds),
+            ne(duelParticipantsTable.studentId, student.id),
+          ),
+        );
+      for (const o of oppRows) {
+        opponentMap.set(o.duelId, {
+          studentId: o.studentId,
+          name: o.name,
+          avatarUrl: o.avatarUrl,
+          correctCount: o.correctCount,
+          score: o.score,
+        });
+      }
+    }
+
+    const mapped = myRows.map((r) => {
+      const opp = opponentMap.get(r.duelId) ?? null;
+      const isHeadToHead = Boolean(opp) || r.mode === "live_1v1" || r.mode === "deferred";
+      let outcome: "win" | "loss" | "draw" | "completed" = "completed";
+      if (isHeadToHead && opp) {
+        if (r.winnerId === null) outcome = "draw";
+        else if (r.winnerId === student.id) outcome = "win";
+        else outcome = "loss";
+      } else {
+        outcome = r.myIsWinner ? "win" : "completed";
+      }
+      const accuracyPercent =
+        r.totalQuestions > 0 ? Math.min(100, Math.round((r.myCorrect / r.totalQuestions) * 100)) : 0;
+
+      return {
+        duelId: r.duelId,
+        mode: r.mode,
+        isHeadToHead,
+        unit: r.unit,
+        lesson: r.lesson,
+        totalQuestions: r.totalQuestions,
+        myCorrect: r.myCorrect,
+        myScore: r.myScore,
+        myTimeMs: r.myTimeMs,
+        accuracyPercent,
+        outcome,
+        opponent: opp,
+        playedAt: (r.finishedAt ?? r.createdAt).toISOString(),
+      };
+    });
+
+    const filteredItems = mapped.filter((it) => {
+      if (filter === "1v1") return it.isHeadToHead;
+      if (filter === "solo") return !it.isHeadToHead;
+      return true;
+    });
+
+    const h2h = mapped.filter((it) => it.isHeadToHead && it.opponent);
+    const totalWins = h2h.filter((it) => it.outcome === "win").length;
+    const totalLosses = h2h.filter((it) => it.outcome === "loss").length;
+    const totalDraws = h2h.filter((it) => it.outcome === "draw").length;
+    const avgAccuracy =
+      mapped.length > 0
+        ? Math.round(mapped.reduce((acc, it) => acc + it.accuracyPercent, 0) / mapped.length)
+        : 0;
+
+    res.json({
+      summary: {
+        totalPlayed: mapped.length,
+        total1v1: h2h.length,
+        totalWins,
+        totalLosses,
+        totalDraws,
+        avgAccuracy,
+      },
+      items: filteredItems,
     });
   } catch (err) {
     next(err);
