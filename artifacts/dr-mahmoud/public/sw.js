@@ -1,6 +1,6 @@
 // Service Worker for Dr. Mahmoud Elmahdy PWA
 // Version — bump this to force cache refresh
-const CACHE_VERSION = "drelmahdy-v5-safe-refresh";
+const CACHE_VERSION = "drelmahdy-v6-no-stale-html";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
@@ -73,10 +73,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // HTML navigation: network-first, fallback to cached index.html (SPA)
+  // HTML navigation: network-first (no HTTP cache), fallback to cached index.html (SPA)
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(() =>
+      fetch(request, { cache: "no-store" }).catch(() =>
         caches.match("/").then((cached) => cached || Response.error()),
       ),
     );

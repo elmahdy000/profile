@@ -22,6 +22,15 @@ function handleChunkError(error: unknown) {
     }
   }
 }
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  const key = "last_chunk_reload";
+  const lastReload = Number(sessionStorage.getItem(key) || 0);
+  if (Date.now() - lastReload > 5000) {
+    sessionStorage.setItem(key, String(Date.now()));
+    window.location.reload();
+  }
+});
 window.addEventListener("error", (event) => {
   const msg = String(event.error?.message || event.message || "");
   if (msg.includes("M_ID")) return;
@@ -46,7 +55,7 @@ if ("serviceWorker" in navigator) {
   });
   window.addEventListener("load", () => {
     navigator.serviceWorker
-      .register("/sw.js?v=5-safe-refresh", { scope: "/", updateViaCache: "none" })
+      .register("/sw.js?v=6-no-stale-html", { scope: "/", updateViaCache: "none" })
       .then((registration) => {
         // Check for updates every time the page loads
         registration.update().catch(() => {});
