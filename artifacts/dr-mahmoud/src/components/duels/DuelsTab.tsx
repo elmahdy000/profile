@@ -1852,7 +1852,7 @@ export function DuelsTab({
           className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold rounded-xl"
           onClick={() => void handleAcceptChallenge(incomingChallenge.duelId)}
         >
-          قبول وبدء المبارزة
+          اقبل التحدي وابدأ فورًا!
         </Button>
         <Button
           size="sm"
@@ -1871,7 +1871,7 @@ export function DuelsTab({
       <div className="grid place-items-center py-20" dir="rtl">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
           <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
-          <span className="text-sm font-semibold">جارٍ تجهيز ساحة التنافس...</span>
+          <span className="text-sm font-semibold">بنجهزلك ساحة اللعب...</span>
         </div>
       </div>
     );
@@ -1924,7 +1924,7 @@ export function DuelsTab({
               </motion.div>
 
               <p className="text-xs font-semibold text-muted-foreground">
-                المبارزة بتبدأ عندكم الاتنين في نفس الثانية...
+                التحدي هيبدأ عندكم الاتنين في نفس الثانية — استعد!
               </p>
             </motion.div>
           </div>
@@ -2539,8 +2539,8 @@ export function DuelsTab({
                   {result.unitBlitzEvaluation
                     ? result.unitBlitzEvaluation.tierLabel
                     : isDeferredWaiting
-                      ? "ستصلك النتيجة بإشعار فور انتهاء المنافس"
-                      : `حصلت على ${result.me.score} نقطة`}
+                      ? "أول ما صاحبك يخلّص هيبعتلك إشعار بالنتيجة!"
+                      : `كسبت ${result.me.score} نقطة!`}
                 </p>
               </div>
             </div>
@@ -2558,7 +2558,7 @@ export function DuelsTab({
             <div className="text-xl font-bold text-white/40">—</div>
             <div>
               <p className="text-xs text-white/80 truncate">
-                {result.opponent?.name.split(" ")[0] ?? (result.mode === "unit_blitz" ? "من أصل" : "المنافس")}
+                {result.opponent?.name.split(" ")[0] ?? (result.mode === "unit_blitz" ? "من أصل" : "صاحبك")}
               </p>
               <p className="text-3xl font-extrabold tabular-nums mt-0.5">
                 {result.opponent
@@ -2571,7 +2571,7 @@ export function DuelsTab({
                 {result.opponent
                   ? result.opponent.finished
                     ? formatClockMMSS(result.opponent.totalTimeMs)
-                    : "جارٍ اللعب"
+                    : "لسه بيلعب"
                   : "سؤال"}
               </p>
             </div>
@@ -2711,7 +2711,7 @@ export function DuelsTab({
         <div className="grid grid-cols-3 gap-3">
           <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
             <p className="text-lg font-extrabold text-foreground tabular-nums">{result.accuracyPercent}%</p>
-            <p className="text-xs text-muted-foreground mt-0.5">دقة الإجابات</p>
+            <p className="text-xs text-muted-foreground mt-0.5">نسبة الصح</p>
           </div>
           <div className="rounded-2xl border border-border/70 bg-card p-3.5 text-center">
             <p className="text-lg font-extrabold text-[#2563EB] tabular-nums">
@@ -3039,7 +3039,7 @@ export function DuelsTab({
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              أول ما صاحبك يكتب الكود أو يفتح الرابط هتبدأ المبارزة اللايف بينكم فورًا.
+              أول ما صاحبك يكتب الكود أو يفتح الرابط هيبدأ التحدي اللايف بينكم فورًا!
             </p>
           </div>
         )}
@@ -3323,7 +3323,7 @@ export function DuelsTab({
                 العب مع صاحبك لايف (دلوقتي أو بميعاد)
               </h2>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                المبارزة بتبدأ لما الاتنين يدخلوا سوا — يا إما دلوقتي فورًا أو في ميعاد تتفقوا عليه
+                التحدي بيبدأ لما الاتنين يدخلوا سوا — يا إما دلوقتي فورًا أو في ميعاد تتفقوا عليه
               </p>
             </div>
             {activeRoom ? (
@@ -3349,7 +3349,7 @@ export function DuelsTab({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
                   <CalendarClock className="h-3.5 w-3.5 text-[#2563EB]" />
-                  اتفقوا على ميعاد مبارزة:
+                  اتفقوا على ميعاد التحدي:
                 </span>
                 <Button
                   size="sm"
@@ -3476,7 +3476,7 @@ export function DuelsTab({
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold flex items-center gap-1.5">
               <Users className="h-4 w-4 text-[#2563EB]" />
-              مبارزة لايف (1 ضد 1)
+              تحدّي لايف (1 ضد 1)
             </h2>
             {lobby?.inQueue ? (
               <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold h-8" onClick={() => void handleToggleQueue()}>
@@ -3561,7 +3561,7 @@ export function DuelsTab({
               لوحة الأبطال
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5 font-semibold">
-              أفضل 50 طالب · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
+              أقوى 50 بطل · {overview?.track === "en" ? "مسار اللغات" : "مسار العربي"}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -3836,7 +3836,7 @@ export function DuelsTab({
     const modeTitle = (mode: string) => {
       switch (mode) {
         case "live_1v1":
-          return "مبارزة 1 ضد 1 لايف";
+          return "تحدّي 1 ضد 1 لايف";
         case "deferred":
           return "تحدّي 1 ضد 1";
         case "survival":
@@ -3862,7 +3862,7 @@ export function DuelsTab({
           <div>
             <h1 className="text-xl font-extrabold flex items-center gap-2">
               <History className="h-5 w-5 text-[#2563EB]" />
-              تاريخ تنافساتك السابقة
+              سجل جولاتك وتحدياتك
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
               كل الجولات والمبارزات اللي لعبتها وتقدر تراجع أي واحدة منها
@@ -3884,7 +3884,7 @@ export function DuelsTab({
           <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
               <p className="text-lg font-black text-foreground tabular-nums">{historyData.summary.totalPlayed}</p>
-              <p className="text-[11px] text-muted-foreground font-semibold">إجمالي الجولات</p>
+              <p className="text-[11px] text-muted-foreground font-semibold">جولاتك</p>
             </div>
             <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
               <p className="text-lg font-black text-emerald-600 tabular-nums">{historyData.summary.totalWins}</p>
@@ -3892,7 +3892,7 @@ export function DuelsTab({
             </div>
             <div className="rounded-2xl border border-border/70 bg-card p-3 text-center">
               <p className="text-lg font-black text-[#2563EB] tabular-nums">{historyData.summary.avgAccuracy}%</p>
-              <p className="text-[11px] text-muted-foreground font-semibold">متوسط الدقة</p>
+              <p className="text-[11px] text-muted-foreground font-semibold">متوسط الصح</p>
             </div>
           </div>
         )}
@@ -4001,7 +4001,7 @@ export function DuelsTab({
                     onClick={() => void loadResult(item.duelId)}
                     className="font-extrabold text-[#2563EB] hover:underline flex items-center gap-1"
                   >
-                    التفاصيل والمراجعة
+                    شوف نتيجتك وغلطاتك
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -4174,7 +4174,7 @@ export function DuelsTab({
           <div className="flex items-center gap-3 min-w-0">
             <PlayerBadgeAvatar name={studentName} avatarUrl={studentAvatar} id={1} size="md" />
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-black text-foreground truncate">ساحة التنافس والألعاب</h1>
+              <h1 className="text-lg sm:text-xl font-black text-foreground truncate">ساحة الألعاب والتحدي</h1>
               <p className="text-xs font-semibold text-muted-foreground truncate">
                 {studentName} · {overview?.track === "en" ? "مسار لغات" : "مسار عربي"}
               </p>
@@ -4249,9 +4249,9 @@ export function DuelsTab({
               <Swords className="h-5 w-5 text-white" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-black truncate">تحدّي مباشر 1 ضد 1</h2>
+              <h2 className="text-base font-black truncate">تحدّى صاحبك 1 ضد 1 لايف</h2>
               <p className="text-xs text-blue-100 font-semibold truncate">
-                نافس زميلك أونلاين في نفس اللحظة
+                العبوا قصاد بعض في نفس اللحظة وشوفوا مين أسرع!
               </p>
             </div>
           </div>
@@ -4317,8 +4317,8 @@ export function DuelsTab({
       {/* Stitch Quick Challenge Modes Section */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-sm font-black text-foreground">أوضاع التحدّي السريعة</h2>
-          <span className="text-[11px] font-bold text-muted-foreground">5 أوضاع متاحة</span>
+          <h2 className="text-sm font-black text-foreground">ألعاب سريعة تشعل الحماس</h2>
+          <span className="text-[11px] font-bold text-muted-foreground">5 ألعاب جاهزة</span>
         </div>
 
         {/* Full-Width Daily Challenge Gradient Banner */}
@@ -4379,7 +4379,7 @@ export function DuelsTab({
               </div>
               <div>
                 <p className="text-sm font-black text-foreground">سُلّم المليون</p>
-                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">تدرّج في الصعوبة</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">اطلع السُلّم واكسب القمة</p>
               </div>
             </button>
 
@@ -4454,7 +4454,7 @@ export function DuelsTab({
               </div>
               <div>
                 <p className="text-sm font-black text-foreground">لعبة التعريفات</p>
-                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">مصطلحات الكتاب الرسمي</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">اختبر حفظك للتعريفات</p>
               </div>
             </button>
           </div>
@@ -4465,7 +4465,7 @@ export function DuelsTab({
       {lp && (
         <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between px-0.5">
-            <h2 className="text-sm font-black text-foreground">لعب فردي على الدروس</h2>
+            <h2 className="text-sm font-black text-foreground">اختار درسك وابدأ التحدي</h2>
             <span className="rounded-full bg-[#ECFDF5] dark:bg-emerald-500/15 text-[#047857] dark:text-emerald-300 px-2.5 py-0.5 text-[10px] font-extrabold">
               كل الدروس مفتوحة
             </span>
@@ -4479,7 +4479,7 @@ export function DuelsTab({
             return (
               <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-2.5 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-foreground">تغطية المنهج الكاملة</span>
+                  <span className="text-xs font-extrabold text-foreground">مشوارك في المنهج</span>
                   <span className="rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 text-[#2563EB] dark:text-blue-300 px-2.5 py-0.5 text-xs font-black tabular-nums">
                     {covPct}%
                   </span>
