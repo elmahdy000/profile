@@ -122,6 +122,16 @@ function colorForId(id: number): string {
   return AVATAR_COLORS[Math.abs(id) % AVATAR_COLORS.length];
 }
 
+function formatUnitTitleForDisplay(unit: string, isEnTrack: boolean): string {
+  const trimmed = String(unit || "").trim();
+  if (!isEnTrack) return trimmed;
+  const parenMatch = trimmed.match(/\(([^)]*[A-Za-z][^)]*)\)/);
+  if (parenMatch && parenMatch[1]?.trim()) {
+    return parenMatch[1].trim();
+  }
+  return trimmed;
+}
+
 function PlayerBadgeAvatar({
   name,
   avatarUrl,
@@ -4378,8 +4388,13 @@ export function DuelsTab({
                         · حلّيت {unitGroup.solvedQuestionsCount ?? 0} من {unitGroup.totalQuestionsCount ?? 0} سؤال ({unitGroup.coveragePercent ?? 0}%)
                       </span>
                     </div>
-                    <h3 className="text-sm sm:text-base font-bold leading-snug truncate">
-                      {unitGroup.unit}
+                    <h3
+                      dir={overview?.track === "en" ? "ltr" : "rtl"}
+                      className={`text-sm sm:text-base font-bold leading-snug line-clamp-2 ${
+                        overview?.track === "en" ? "text-left" : "text-right"
+                      }`}
+                    >
+                      {formatUnitTitleForDisplay(unitGroup.unit, overview?.track === "en")}
                     </h3>
                   </div>
                   <ChevronDown
@@ -4430,7 +4445,10 @@ export function DuelsTab({
                             </div>
 
                             <div className="min-w-0 space-y-1">
-                              <p className="text-sm font-bold leading-snug truncate">
+                              <p
+                                dir="auto"
+                                className="text-sm font-bold leading-snug line-clamp-2"
+                              >
                                 {lessonCard.lesson}
                               </p>
                               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -4512,10 +4530,12 @@ export function DuelsTab({
         <div className="space-y-1.5 pt-1">
           <Button
             onClick={() => handleOpenLessonLobby(nextActiveLesson)}
-            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base gap-1.5"
+            className="w-full h-12 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm sm:text-base gap-2 px-4 overflow-hidden min-w-0"
           >
-            <Play className="h-4 w-4 fill-white" />
-            العب الآن — {nextActiveLesson.lesson}
+            <Play className="h-4 w-4 fill-white shrink-0" />
+            <span className="truncate min-w-0">
+              العب الآن — {nextActiveLesson.lesson}
+            </span>
           </Button>
           <p className="text-center text-xs text-muted-foreground">
             تحدّي الـ 3 قلوب · سباق 60 ثانية · تحدّى صاحبك على واتساب

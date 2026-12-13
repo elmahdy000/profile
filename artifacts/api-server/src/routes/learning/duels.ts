@@ -250,8 +250,21 @@ function resolveQuestionType(q: QuizQuestion): DuelQuestionType | null {
 
 function normalizeSubjectForTrack(rawSubject: string | null | undefined, track: "ar" | "en"): string {
   const trimmed = String(rawSubject || "").trim();
-  if (trimmed) return trimmed;
-  return track === "en" ? DEFAULT_SUBJECT_EN : DEFAULT_SUBJECT_AR;
+  const canonical = track === "en" ? DEFAULT_SUBJECT_EN : DEFAULT_SUBJECT_AR;
+  if (!trimmed) return canonical;
+  const lower = trimmed.toLowerCase();
+  // Unify all Programming & AI subject naming variants so Unit 1-4 stay in one curriculum
+  if (
+    trimmed === DEFAULT_SUBJECT_AR ||
+    lower === DEFAULT_SUBJECT_EN.toLowerCase() ||
+    lower === "programming and artificial intelligence" ||
+    lower === "programming & artificial intelligence" ||
+    (lower.includes("programming") && lower.includes("artificial")) ||
+    (trimmed.includes("البرمجة") && trimmed.includes("الذكاء"))
+  ) {
+    return canonical;
+  }
+  return trimmed;
 }
 
 function isRowForStudentTrack(
