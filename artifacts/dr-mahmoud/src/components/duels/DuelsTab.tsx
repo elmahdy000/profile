@@ -255,6 +255,8 @@ export function DuelsTab({
     roomCode: string;
     scheduledTimeLabel?: string;
     scopeLabel?: string;
+    scopeItems?: string[];
+    questionCount?: number;
   } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [roomBuilderOpen, setRoomBuilderOpen] = useState<boolean>(false);
@@ -1002,10 +1004,16 @@ export function DuelsTab({
           },
         );
         setRoomBuilderOpen(false);
+        const pickedItems = [
+          ...roomSelectedUnits.map((u) => `الوحدة كاملة: ${u}`),
+          ...roomSelectedLessons.map((l) => l.lesson),
+        ];
         setActiveRoom({
           duelId: res.duelId,
           roomCode: res.roomCode,
           scopeLabel: res.scopeLabel,
+          scopeItems: pickedItems,
+          questionCount: selectedQuestionCount,
         });
       }
     } catch (err) {
@@ -1021,11 +1029,29 @@ export function DuelsTab({
 
   const handleSharePrivateRoomWhatsApp = () => {
     if (!activeRoom) return;
-    const scopeName = activeRoom.scopeLabel || selectedLesson?.lesson || "مراجعة المنهج";
+    const items =
+      activeRoom.scopeItems && activeRoom.scopeItems.length > 0
+        ? activeRoom.scopeItems
+        : [activeRoom.scopeLabel || selectedLesson?.lesson || "مراجعة المنهج"];
+    const scopeBullets = items.map((item) => `• ${item}`).join("\n");
+    const qCount = activeRoom.questionCount || selectedQuestionCount || 10;
     const guestUrl = `${window.location.origin}/play/${activeRoom.roomCode}`;
-    const msg = activeRoom.scheduledTimeLabel
-      ? `يلا نتفق على مبارزة لايف على "${scopeName}" — الميعاد: (${activeRoom.scheduledTimeLabel})\nكود الغرفة: ${activeRoom.roomCode}\nادخل في الميعاد من الرابط (ولو مش مشترك في المنصة ليك 3 تجارب مجانية!):\n${guestUrl}`
-      : `يلا نلعب مبارزة لايف دلوقتي على "${scopeName}"!\nكود الغرفة: ${activeRoom.roomCode}\nادخل مباشرة من الرابط (حتى لو مش مشترك في المنصة — ليك 3 تجارب مجانية!):\n${guestUrl}`;
+    const header = activeRoom.scheduledTimeLabel
+      ? `*تحدّي لايف في البرمجة والذكاء الاصطناعي — الميعاد: ${activeRoom.scheduledTimeLabel}*`
+      : `*تحدّي لايف 1 ضد 1 — قدّ التحدّي؟*`;
+    const msg = [
+      header,
+      "",
+      `بتحداك نلعب قصاد بعض في نفس اللحظة على:`,
+      scopeBullets,
+      "",
+      `- عدد الأسئلة: *${qCount} أسئلة*`,
+      `- كود الغرفة: *${activeRoom.roomCode}*`,
+      `- لو مش مشترك في منصة د. محمود المهدي ليك *3 تجارب مجانية*!`,
+      "",
+      `ادخل التحدّي دلوقتي من الرابط:`,
+      guestUrl,
+    ].join("\n");
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(msg).catch(() => {});

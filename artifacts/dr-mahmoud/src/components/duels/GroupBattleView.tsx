@@ -438,7 +438,26 @@ export function GroupBattleView({
   const handleShareWhatsApp = () => {
     if (!state) return;
     const guestUrl = `${window.location.origin}/play/${state.roomCode}`;
-    const text = `يلا بطولة جماعية لايف على "${state.scopeLabel}"!\nكود الغرفة: ${state.roomCode}\nكلنا بنلعب في نفس اللحظة والترتيب بيتحرك لايف (ولو مش مشترك في المنصة ليك 3 تجارب مجانية!)\nادخل من هنا:\n${guestUrl}`;
+    const lessonBullets =
+      state.scopeDetails && state.scopeDetails.length > 0
+        ? state.scopeDetails
+            .flatMap((u) => (u.lessons.length > 0 ? u.lessons : [u.unit]))
+            .map((name) => `• ${name}`)
+            .join("\n")
+        : `• ${state.scopeLabel}`;
+    const text = [
+      `*بطولة جماعية لايف (حتى ${state.maxPlayers} طالب) — مين هيطلع الأول؟*`,
+      "",
+      `كلنا بنلعب في نفس اللحظة والترتيب بيتحرك لايف بعد كل سؤال على:`,
+      lessonBullets,
+      "",
+      `- عدد الأسئلة: *${state.totalQuestions} أسئلة* · وقت السؤال: *${state.perQuestionSec} ثانية*`,
+      `- كود الغرفة: *${state.roomCode}*`,
+      `- لو مش مشترك في منصة د. محمود المهدي ليك *3 تجارب مجانية*!`,
+      "",
+      `ادخل البطولة دلوقتي قبل ما نبدأ:`,
+      guestUrl,
+    ].join("\n");
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
 
