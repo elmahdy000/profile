@@ -134,10 +134,36 @@ interface GroupBattleViewProps {
   onExit: () => void;
   onSwitchDuel?: (newDuelId: number) => void;
   readOnlyHistory?: boolean;
+  guestToken?: string | null;
 }
 
-export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel, readOnlyHistory }: GroupBattleViewProps) {
+export function GroupBattleView({
+  duelId,
+  wsSignal,
+  onExit,
+  onSwitchDuel,
+  readOnlyHistory,
+  guestToken,
+}: GroupBattleViewProps) {
   const { toast } = useToast();
+  const groupApi = useCallback(
+    async <T,>(url: string, init?: RequestInit): Promise<T> => {
+      if (!guestToken) return studentApi<T>(url, init);
+      const res = await fetch(url, {
+        credentials: "include",
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          "x-student-token": guestToken,
+          ...(init?.headers ?? {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "حدث خطأ غير متوقع");
+      return data as T;
+    },
+    [guestToken],
+  );
   const [state, setState] = useState<GroupBattleStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -167,7 +193,7 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel, readOn
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const data = await studentApi<GroupBattleStateResponse>(`/api/learning/duels/group/${duelId}/state`);
+        const data = await groupApi<GroupBattleStateResponse>(`/api/learning/duels/group/${duelId}/state`);
         if (!readOnlyHistory && data.rematchDuelId && data.rematchDuelId !== duelId && onSwitchDuel) {
           toast({
             title: "جولة تانية فتحت بنفس المجموعة!",
@@ -274,7 +300,7 @@ export function GroupBattleView({ duelId, wsSignal, onExit, onSwitchDuel, readOn
       if (!state || !currentQuestion || submitting || countdownSec > 0) return;
       setSubmitting(true);
       try {
-        const res = await studentApi<GroupAnswerResponse>(`/api/learning/duels/group/${state.duelId}/answer`, {
+        const res = await groupApi<GroupAnswerResponse>(`/api/learning/duels/group/${state.duelId}/answer`, {
           method: "POST",
           body: JSON.stringify({
             displayIndex: currentQuestion.displayIndex,

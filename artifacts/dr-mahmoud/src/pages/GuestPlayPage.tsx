@@ -33,6 +33,7 @@ import {
 import type { ActiveDuelResponse, DuelResultResponse } from "@/components/duels/types";
 
 const GUEST_DEVICE_KEY = "drelmahdy_guest_device_id";
+const GUEST_SESSION_KEY = "drelmahdy_guest_active_session";
 const AR_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const EN_LETTERS = ["A", "B", "C", "D", "E", "F"];
 
@@ -55,7 +56,7 @@ function isPrimarilyEnglish(text?: string | null): boolean {
   return latin > 0 && latin >= arabic;
 }
 
-async function guestFetch<T>(url: string, init?: RequestInit): Promise<T> {
+async function guestFetch<T>(url: string, init?: RequestInit, token?: string | null): Promise<T> {
   const deviceId = getOrCreateGuestDeviceId();
   const res = await fetch(url, {
     credentials: "include",
@@ -63,6 +64,7 @@ async function guestFetch<T>(url: string, init?: RequestInit): Promise<T> {
     headers: {
       "Content-Type": "application/json",
       "x-device-id": deviceId,
+      ...(token ? { "x-student-token": token } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -93,6 +95,7 @@ interface RoomPreview {
 }
 
 interface JoinedSession {
+  token: string;
   duelId: number;
   isGroupBattle: boolean;
   roomCode: string;
@@ -136,9 +139,39 @@ export default function GuestPlayPage() {
   const [exhausted, setExhausted] = useState(false);
   const [alreadySubscribedCode, setAlreadySubscribedCode] = useState<string | null>(null);
 
-  // Active guest play session
-  const [session, setSession] = useState<JoinedSession | null>(null);
+  // Active guest play session (restored across accidental page refresh via sessionStorage)
+  const [session, setSession] = useState<JoinedSession | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(GUEST_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as JoinedSession;
+      if (parsed?.duelId && parsed?.token && (!initialCode || parsed.roomCode === initialCode)) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const [hasSubscriberLogin] = useState<boolean>(() => {
+    try {
+      return Boolean(
+        localStorage.getItem("dr_mahmoud_student_token") || localStorage.getItem("dr_mahmoud_student_code"),
+      );
+    } catch {
+      return false;
+    }
+  });
   const [wsSignal, setWsSignal] = useState(0);
+
+  useEffect(() => {
+    try {
+      if (session) sessionStorage.setItem(GUEST_SESSION_KEY, JSON.stringify(session));
+      else sessionStorage.removeItem(GUEST_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }, [session]);
 
   // 1v1 Guest Arena state
   const [duel1v1, setDuel1v1] = useState<ActiveDuelResponse | null>(null);
@@ -173,9 +206,9 @@ export default function GuestPlayPage() {
     }
   }, [initialCode, loadPreview]);
 
-  const load1v1State = useCallback(async (duelId: number) => {
+  const load1v1State = useCallback(async (duelId: number, token?: string | null) => {
     try {
-      const data = await guestFetch<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
+      const data = await guestFetch<ActiveDuelResponse>(`/api/learning/duels/${duelId}`, undefined, token);
       setDuel1v1(data);
       setActiveLeftIdx(null);
       setMatchingMap({});
@@ -188,7 +221,7 @@ export default function GuestPlayPage() {
         setCountdown1v1(0);
       }
       if (data.me.finished || data.status === "completed") {
-        const res = await guestFetch<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
+        const res = await guestFetch<DuelResultResponse>(`/api/learning/duels/${duelId}/result`, undefined, token);
         setResult1v1(res);
         if (res.outcome === "win") {
           fireVictoryConfetti();
@@ -204,19 +237,29 @@ export default function GuestPlayPage() {
     }
   }, [toast]);
 
+  // Auto-load 1v1 state if restored from sessionStorage on refresh
+  useEffect(() => {
+    if (session && !session.isGroupBattle && !duel1v1 && !result1v1) {
+      void load1v1State(session.duelId, session.token);
+    }
+  }, [session, duel1v1, result1v1, load1v1State]);
+
   const handleWsEvent = useCallback(
     (evt: IncomingDuelEvent) => {
       if (evt.payload?.isGroupBattle) {
         setWsSignal((s) => s + 1);
       } else if (session && !session.isGroupBattle && Number(evt.payload?.duelId) === session.duelId) {
-        if (evt.type === "duel:finished") {
-          void load1v1State(session.duelId);
+        if (evt.type === "duel:finished" || evt.type === "duel:progress") {
+          void load1v1State(session.duelId, session.token);
         }
       }
     },
     [session, load1v1State],
   );
-  useDuelsSocket(handleWsEvent);
+  useDuelsSocket(handleWsEvent, {
+    enabled: Boolean(session),
+    tokenOverride: session?.token ?? null,
+  });
 
   // 1v1 countdown tick
   useEffect(() => {
@@ -230,8 +273,14 @@ export default function GuestPlayPage() {
   useEffect(() => {
     if (!session || session.isGroupBattle || !result1v1 || result1v1.outcome !== "waiting_opponent") return;
     const t = window.setInterval(() => {
-      void guestFetch<DuelResultResponse>(`/api/learning/duels/${session.duelId}/result`)
-        .then((r) => setResult1v1(r))
+      void guestFetch<DuelResultResponse>(`/api/learning/duels/${session.duelId}/result`, undefined, session.token)
+        .then((r) => {
+          setResult1v1(r);
+          if (r.outcome === "win") {
+            fireVictoryConfetti();
+            playVictorySound();
+          }
+        })
         .catch(() => {});
     }, 3000);
     return () => clearInterval(t);
@@ -266,7 +315,7 @@ export default function GuestPlayPage() {
       if (res.whatsappNumber) setWhatsappNumber(res.whatsappNumber);
       setSession(res);
       if (!res.isGroupBattle) {
-        await load1v1State(res.duelId);
+        await load1v1State(res.duelId, res.token);
       }
     } catch (err: any) {
       if (err?.code === "GUEST_TRIAL_EXHAUSTED") {
@@ -299,13 +348,17 @@ export default function GuestPlayPage() {
         score: number;
         correctCount: number;
         finished: boolean;
-      }>(`/api/learning/duels/${session.duelId}/answer`, {
-        method: "POST",
-        body: JSON.stringify({
-          displayIndex: q.displayIndex,
-          ...payload,
-        }),
-      });
+      }>(
+        `/api/learning/duels/${session.duelId}/answer`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            displayIndex: q.displayIndex,
+            ...payload,
+          }),
+        },
+        session.token,
+      );
       if (fb.isCorrect) playCorrectSound();
       else playWrongSound();
 
@@ -327,7 +380,11 @@ export default function GuestPlayPage() {
       setMatchingMap({});
 
       if (fb.finished) {
-        const res = await guestFetch<DuelResultResponse>(`/api/learning/duels/${session.duelId}/result`);
+        const res = await guestFetch<DuelResultResponse>(
+          `/api/learning/duels/${session.duelId}/result`,
+          undefined,
+          session.token,
+        );
         setResult1v1(res);
         if (res.outcome === "win") {
           fireVictoryConfetti();
@@ -425,6 +482,7 @@ export default function GuestPlayPage() {
             <GroupBattleView
               duelId={session.duelId}
               wsSignal={wsSignal}
+              guestToken={session.token}
               onSwitchDuel={(newDuelId) => {
                 if (session.remainingTrials <= 0) {
                   setSession(null);
@@ -817,6 +875,25 @@ export default function GuestPlayPage() {
                   className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
                 >
                   افتح المنصة وادخل الغرفة ({alreadySubscribedCode})
+                </Button>
+              </div>
+            )}
+
+            {/* Logged-in Subscriber Quick-Entry Banner (prevents accidentally overwriting subscriber cookie!) */}
+            {hasSubscriberLogin && preview && (
+              <div className="rounded-2xl border-2 border-emerald-400/70 bg-emerald-50/90 dark:bg-emerald-500/15 p-4 space-y-2.5 text-center">
+                <p className="text-sm font-black text-emerald-800 dark:text-emerald-200">
+                  أنت مسجّل دخولك بالفعل في المنصة!
+                </p>
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                  ادخل الغرفة من حسابك مباشرة بدون حد الـ 3 تجارب وبنقطك في لوحة الأبطال.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => navigate(`/platform/duels?room=${preview.roomCode}`)}
+                  className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm"
+                >
+                  ادخل الغرفة من حسابي الآن ({preview.roomCode})
                 </Button>
               </div>
             )}

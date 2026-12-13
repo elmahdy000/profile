@@ -13,12 +13,21 @@ export interface IncomingDuelEvent {
   payload?: Record<string, unknown>;
 }
 
-export function useDuelsSocket(onEvent: (event: IncomingDuelEvent) => void) {
+export function useDuelsSocket(
+  onEvent: (event: IncomingDuelEvent) => void,
+  options?: { enabled?: boolean; tokenOverride?: string | null },
+) {
   const [connected, setConnected] = useState(false);
   const handlerRef = useRef(onEvent);
   handlerRef.current = onEvent;
+  const enabled = options?.enabled ?? true;
+  const tokenOverride = options?.tokenOverride ?? null;
 
   useEffect(() => {
+    if (!enabled) {
+      setConnected(false);
+      return;
+    }
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
@@ -28,10 +37,14 @@ export function useDuelsSocket(onEvent: (event: IncomingDuelEvent) => void) {
       if (disposed) return;
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       const params = new URLSearchParams();
-      const token = localStorage.getItem("dr_mahmoud_student_token") || "";
-      const code = localStorage.getItem("dr_mahmoud_student_code") || "";
-      if (token) params.set("token", token);
-      if (code) params.set("accessCode", code);
+      if (tokenOverride) {
+        params.set("token", tokenOverride);
+      } else {
+        const token = localStorage.getItem("dr_mahmoud_student_token") || "";
+        const code = localStorage.getItem("dr_mahmoud_student_code") || "";
+        if (token) params.set("token", token);
+        if (code) params.set("accessCode", code);
+      }
 
       const url = `${protocol}//${window.location.host}/ws/duels${params.toString() ? `?${params.toString()}` : ""}`;
       try {
@@ -92,7 +105,7 @@ export function useDuelsSocket(onEvent: (event: IncomingDuelEvent) => void) {
         // ignore
       }
     };
-  }, []);
+  }, [enabled, tokenOverride]);
 
   return { connected };
 }

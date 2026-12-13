@@ -528,9 +528,8 @@ export async function getApprovedStudent(
     const reqUrl = req.originalUrl || req.url || "";
     const isGuestAllowedDuelEndpoint =
       reqUrl.startsWith("/api/learning/duels/guest/") ||
-      reqUrl.startsWith("/api/learning/duels/room/join") ||
-      reqUrl.startsWith("/api/learning/duels/group/") ||
-      /^\/api\/learning\/duels\/\d+(\/(answer|result|finish-early))?(\?|$)/.test(reqUrl);
+      /^\/api\/learning\/duels\/group\/\d+\/(state|answer)(\?|$)/.test(reqUrl) ||
+      /^\/api\/learning\/duels\/\d+(\/(answer|result))?(\?|$)/.test(reqUrl);
     if (!isGuestAllowedDuelEndpoint) {
       return null;
     }

@@ -89,7 +89,7 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
     if (token) {
       const tokenHash = createHash("sha256").update(token).digest("hex");
       const [row] = await db
-        .select({ studentId: studentsTable.id, accessCode: studentsTable.accessCode })
+        .select({ studentId: studentsTable.id, accessCode: studentsTable.accessCode, status: studentsTable.status })
         .from(studentSessionsTable)
         .innerJoin(studentsTable, eq(studentSessionsTable.studentId, studentsTable.id))
         .where(
@@ -102,7 +102,12 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
         .limit(1);
       if (row?.studentId) {
         const code = String(row.accessCode || "").trim().toUpperCase();
-        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
+        if (
+          row.status === "guest_trial" ||
+          (await isDuelsPublicInDb()) ||
+          code.startsWith("DUEL-TEST-") ||
+          code.startsWith("DUEL-DEMO-")
+        ) {
           return row.studentId;
         }
         return null;

@@ -253,6 +253,40 @@ router.post(
           return;
         }
 
+        // Seamless upgrade: if this phone belonged to a Guest Trial lead, upgrade to a real pending student!
+        if (existingByPhone.status === "guest_trial") {
+          const newCode = await generateAccessCode();
+          const nowUpgrade = new Date();
+          await db
+            .update(studentsTable)
+            .set({
+              name: name || existingByPhone.name,
+              email: email || existingByPhone.email,
+              city: city || existingByPhone.city,
+              grade: grade || existingByPhone.grade,
+              schoolName: schoolName || existingByPhone.schoolName,
+              parentPhone: parentPhone || existingByPhone.parentPhone,
+              languageTrack: languageTrack || existingByPhone.languageTrack,
+              centerName: centerName || existingByPhone.centerName,
+              appointmentSlot: appointmentSlot || existingByPhone.appointmentSlot,
+              status: "pending",
+              accessCode: newCode,
+              updatedAt: nowUpgrade,
+            })
+            .where(eq(studentsTable.id, existingByPhone.id));
+
+          res.status(201).json({
+            status: "pending",
+            isNewStudent: true,
+            accessCode: newCode,
+            studentName: name || existingByPhone.name,
+            schoolName: schoolName || existingByPhone.schoolName || "",
+            grade: grade || existingByPhone.grade || "",
+            message: "تم ترقية حسابك التجريبي إلى تسجيل جديد بنجاح! احتفظ بكود الدخول الخاص بك.",
+          });
+          return;
+        }
+
         // Pending/unapproved account re-submitting booking or registration:
         // update booking metadata only if not approved, and never expose accessCode to an unauthenticated caller.
         if (!existingByPhone.accessCode) {
@@ -375,10 +409,15 @@ router.post("/student/login", studentLoginLimit, async (req, res, next) => {
       .from(studentsTable)
       .where(sql`LOWER(TRIM(${studentsTable.accessCode})) = LOWER(${accessCode})`)
       .limit(1);
-    if (!student || student.status === "suspended") {
+    if (!student || student.status === "suspended" || student.status === "guest_trial") {
       res
         .status(401)
-        .json({ error: "الكود غير صحيح أو أن حسابك معطل حالياً" });
+        .json({
+          error:
+            student?.status === "guest_trial"
+              ? "حساب تجربة الضيوف لا يصلح لتسجيل الدخول — سجّل اشتراكاً جديداً في المنصة!"
+              : "الكود غير صحيح أو أن حسابك معطل حالياً",
+        });
       return;
     }
 
