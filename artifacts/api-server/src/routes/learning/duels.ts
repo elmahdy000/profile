@@ -2474,11 +2474,18 @@ async function finalizeGroupBattleIfReady(duelId: number, force = false) {
     await creditGroupParticipantPointsOnce(duel, p.id, p.studentId, p.score, p.currentIndex > 0, p.orderMap, now);
 
     if (won) {
-      const profile = await ensureDuelProfile(p.studentId, duel.subject, duel.track as "ar" | "en");
-      await db
-        .update(duelProfilesTable)
-        .set({ wins: profile.wins + 1, updatedAt: now })
-        .where(eq(duelProfilesTable.id, profile.id));
+      const [winSt] = await db
+        .select({ status: studentsTable.status })
+        .from(studentsTable)
+        .where(eq(studentsTable.id, p.studentId))
+        .limit(1);
+      if (winSt?.status !== "guest_trial") {
+        const profile = await ensureDuelProfile(p.studentId, duel.subject, duel.track as "ar" | "en");
+        await db
+          .update(duelProfilesTable)
+          .set({ wins: profile.wins + 1, updatedAt: now })
+          .where(eq(duelProfilesTable.id, profile.id));
+      }
     }
   }
 
@@ -2908,6 +2915,22 @@ router.post("/learning/duels/:id/rematch", requireStudent, requireDuelsAccess, a
     if (!opponentId) {
       res.status(400).json({ error: "مفيش منافس في المبارزة دي لفتح جولة تانية." });
       return;
+    }
+
+    // Enforce 3-trial limit if opponent is a guest_trial user!
+    const [oppStudent] = await db
+      .select({ id: studentsTable.id, status: studentsTable.status, deviceId: studentsTable.deviceId })
+      .from(studentsTable)
+      .where(eq(studentsTable.id, opponentId))
+      .limit(1);
+    if (oppStudent?.status === "guest_trial") {
+      const used = await countGuestTrialsUsed(oppStudent.id, oppStudent.deviceId ? [oppStudent.deviceId] : []);
+      if (used >= GUEST_TRIAL_MAX_ROUNDS) {
+        res.status(403).json({
+          error: "صاحبك الضيف خلّص الـ 3 تجارب المجانية! يقدر يشترك في المنصة عشان تكملوا تحدّي بدون حدود.",
+        });
+        return;
+      }
     }
 
     const scope = roomScopeMeta.get(prevDuel.id);
@@ -5940,8 +5963,10 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
           question: questionBankTable.question,
         })
         .from(duelAnswersTable)
+        .innerJoin(studentsTable, eq(duelAnswersTable.studentId, studentsTable.id))
         .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
-        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id)),
+        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id))
+        .where(eq(studentsTable.status, "approved")),
     ]);
 
     const matchFilters = (row: { track?: string | null; subject?: string | null }) => {
@@ -6907,7 +6932,7 @@ router.post("/learning/duels/guest/join", async (req, res, next) => {
         });
       }
 
-      const nextTrialsUsed = alreadyIn ? trialsUsed : trialsUsed + 1;
+      const nextTrialsUsed = trialsUsed + 1;
       res.json({
         ok: true,
         token: rawToken,
@@ -6988,7 +7013,7 @@ router.post("/learning/duels/guest/join", async (req, res, next) => {
       });
     }
 
-    const nextTrialsUsed = alreadyInThis1v1 ? trialsUsed : trialsUsed + 1;
+    const nextTrialsUsed = trialsUsed + 1;
     res.json({
       ok: true,
       token: rawToken,

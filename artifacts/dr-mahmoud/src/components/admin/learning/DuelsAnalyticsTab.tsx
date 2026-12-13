@@ -135,6 +135,7 @@ interface DuelsAnalyticsResponse {
     lesson: string;
     attempts: number;
     bestScore: number;
+    severity?: "high" | "medium";
   }>;
   mostMissedQuestions: Array<{
     questionBankId: number;
@@ -150,6 +151,7 @@ interface DuelsAnalyticsResponse {
 
 export const DuelsAnalyticsTab: React.FC = () => {
   const [track, setTrack] = useState<"all" | "ar" | "en">("all");
+  const [stuckTrackFilter, setStuckTrackFilter] = useState<"all" | "ar" | "en">("all");
   const [subject, setSubject] = useState<string>("");
   const [data, setData] = useState<DuelsAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -203,6 +205,8 @@ export const DuelsAnalyticsTab: React.FC = () => {
         return "لمّ الوحدة";
       case "live_1v1":
         return "مبارزة 1 ضد 1 لايف";
+      case "group_battle":
+        return "بطولة جماعية لايف";
       case "deferred":
         return "تحدّي واتساب (1 ضد 1)";
       default:
@@ -708,7 +712,7 @@ export const DuelsAnalyticsTab: React.FC = () => {
             </div>
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4">
               <p className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-rose-500" /> متوقفون
+                <AlertTriangle className="h-4 w-4 text-rose-500" /> محتاجين متابعة
               </p>
               <p className="text-2xl font-black text-rose-600 mt-1 tabular-nums">
                 {data.summary.stuckCount}
@@ -778,42 +782,156 @@ export const DuelsAnalyticsTab: React.FC = () => {
             )}
           </div>
 
-          {/* Section 2: Stuck Students */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4 sm:p-5 space-y-3 shadow-xs">
-            <h2 className="text-base font-black flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-rose-500" />
-              الطلاب المتوقفون وأين يحتاجون مساعدة ({data.stuckStudents.length})
-            </h2>
-
-            {data.stuckStudents.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">
-                ممتاز! لا يوجد طلاب متوقفون بدون فوز حاليًا.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {data.stuckStudents.map((st) => (
-                  <div
-                    key={`${st.studentId}-${st.unit}-${st.lesson}`}
-                    className="rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/20 p-3 flex flex-wrap items-center justify-between gap-2"
+          {/* Section 2: Students Needing Follow-Up (Redesigned) */}
+          <div className="rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-white dark:bg-[#131b2b] p-4 sm:p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-base font-black flex items-center gap-2 text-slate-900 dark:text-white">
+                  <span className="h-8 w-8 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300 grid place-items-center shrink-0">
+                    <AlertTriangle className="h-4.5 w-4.5" />
+                  </span>
+                  طلاب محتاجين مساعدة في دروس معيّنة ({data.stuckStudents.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold pr-10">
+                  طلاب حاولوا في الدرس أكتر من مرة أو بدرجة منخفضة ولسه محقّقوش فيه نجاح — تقدر تتابع معاهم مباشرة على واتساب.
+                </p>
+              </div>
+              <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1">
+                {(
+                  [
+                    ["all", "الكل"],
+                    ["ar", "عام (عربي)"],
+                    ["en", "لغات"],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setStuckTrackFilter(val)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all ${
+                      stuckTrackFilter === val
+                        ? "bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-300 shadow-xs"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-black">{st.name}</p>
-                      <p className="text-xs text-slate-500 font-semibold">
-                        {st.unit} — {st.lesson}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 text-xs font-black">
-                      <span className="rounded-lg bg-rose-100 text-rose-700 px-2.5 py-1">
-                        {st.attempts} محاولات بدون فوز
-                      </span>
-                      <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1">
-                        أعلى نتيجة: {st.bestScore} نقطة
-                      </span>
-                    </div>
-                  </div>
+                    {lbl}
+                  </button>
                 ))}
               </div>
-            )}
+            </div>
+
+            {(() => {
+              const visibleStuck = data.stuckStudents.filter(
+                (st) => stuckTrackFilter === "all" || st.track === stuckTrackFilter,
+              );
+              if (visibleStuck.length === 0) {
+                return (
+                  <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/50 dark:bg-emerald-950/20 py-6 px-4 text-center space-y-1">
+                    <CheckCircle2 className="h-6 w-6 text-emerald-600 mx-auto" />
+                    <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">
+                      ممتاز! مفيش طلاب متعثرين في القسم ده حاليًا.
+                    </p>
+                  </div>
+                );
+              }
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {visibleStuck.map((st) => {
+                    const isHigh = st.severity === "high" || st.attempts >= 3 || st.bestScore === 0;
+                    const firstLetter = String(st.name || "ط").trim()[0] || "ط";
+                    const cleanPhone = String(st.phone || "").replace(/\D/g, "");
+                    const waPhone = cleanPhone.startsWith("0")
+                      ? `2${cleanPhone}`
+                      : cleanPhone.startsWith("20")
+                        ? cleanPhone
+                        : cleanPhone
+                          ? `20${cleanPhone}`
+                          : "";
+                    const waMsg = `أهلاً يا ${st.name.split(" ")[0]}! شفت إنك حاولت في درس "${st.lesson}" على منصة د. محمود المهدي — لو في أي نقطة مش واضحة في الدرس ده ابعتلي نوضحها سوا عشان تقفّلها بسهولة 💪`;
+
+                    return (
+                      <div
+                        key={`${st.studentId}-${st.unit}-${st.lesson}`}
+                        className={`rounded-2xl border p-3.5 space-y-3 transition-all ${
+                          isHigh
+                            ? "border-rose-200/90 dark:border-rose-800/60 bg-gradient-to-l from-rose-50/70 to-white dark:from-rose-950/30 dark:to-[#131b2b]"
+                            : "border-amber-200/80 dark:border-amber-800/50 bg-gradient-to-l from-amber-50/50 to-white dark:from-amber-950/20 dark:to-[#131b2b]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`h-10 w-10 rounded-xl shrink-0 grid place-items-center text-sm font-black text-white shadow-xs ${
+                                isHigh ? "bg-rose-500" : "bg-amber-500"
+                              }`}
+                            >
+                              {firstLetter}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="text-sm font-black text-slate-900 dark:text-white truncate">
+                                  {st.name}
+                                </p>
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                    st.track === "en"
+                                      ? "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300"
+                                      : "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
+                                  }`}
+                                >
+                                  {st.track === "en" ? "لغات" : "عربي"}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate mt-0.5">
+                                {st.unit}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                              isHigh
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
+                                : "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                            }`}
+                          >
+                            {isHigh ? "أولوية عالية" : "محتاج متابعة"}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                          <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200 leading-snug">
+                            <BidiStatement text={st.lesson} />
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-extrabold">
+                            <span className="rounded-lg bg-rose-100/90 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-1 tabular-nums">
+                              {st.attempts} {st.attempts === 1 ? "محاولة" : "محاولات"}
+                            </span>
+                            <span className="rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-1 tabular-nums">
+                              أعلى نتيجة: {st.bestScore} نقطة
+                            </span>
+                          </div>
+
+                          {waPhone && (
+                            <a
+                              href={`https://wa.me/${waPhone}?text=${encodeURIComponent(waMsg)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs transition-colors"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              واتساب
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Section 3: Most-Missed Questions */}

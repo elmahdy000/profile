@@ -255,6 +255,25 @@ export default function GuestPlayPage() {
     (evt: IncomingDuelEvent) => {
       if (evt.payload?.isGroupBattle) {
         setWsSignal((s) => s + 1);
+      } else if (session && !session.isGroupBattle && evt.type === "duel:started" && evt.payload?.isRematch && evt.payload?.duelId) {
+        const nextDuelId = Number(evt.payload.duelId);
+        if (nextDuelId > 0 && nextDuelId !== session.duelId) {
+          setResult1v1(null);
+          setDuel1v1(null);
+          setCombo1v1(0);
+          setTapped1v1(null);
+          setSession((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  duelId: nextDuelId,
+                  trialsUsed: Math.min(prev.maxTrials, prev.trialsUsed + 1),
+                  remainingTrials: Math.max(0, prev.remainingTrials - 1),
+                }
+              : prev,
+          );
+          void load1v1State(nextDuelId, session.token);
+        }
       } else if (session && !session.isGroupBattle && Number(evt.payload?.duelId) === session.duelId) {
         if (evt.type === "duel:progress") {
           const actorId = Number(evt.payload?.studentId);

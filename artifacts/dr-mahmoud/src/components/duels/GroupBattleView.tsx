@@ -325,6 +325,8 @@ export function GroupBattleView({
                   score: res.score,
                   correctCount: res.correctCount,
                   finished: res.finished,
+                  // Reset questionStartedAt on local advance so next question starts at full perQuestionSec!
+                  questionStartedAt: null,
                 },
               }
             : prev,
