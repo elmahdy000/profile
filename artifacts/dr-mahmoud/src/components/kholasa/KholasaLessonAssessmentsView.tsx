@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { studentApi } from "./kholasa-api";
-import { BidiStatement } from "./BidiStatement";
+import { BidiStatement, BilingualTextBlock } from "./BidiStatement";
 import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import { isPrimarilyEnglish } from "./kholasa-speech";
 
@@ -417,9 +417,9 @@ export function KholasaLessonAssessmentsView({
                   </div>
 
                   {showKey && q.explanation && (
-                    <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold leading-relaxed">
-                      <span className="font-black text-amber-600 dark:text-amber-300 ml-1">التوضيح:</span>
-                      <BidiStatement text={q.explanation} />
+                    <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold leading-relaxed space-y-1">
+                      <span className="block font-black text-amber-600 dark:text-amber-300">التوضيح:</span>
+                      <BilingualTextBlock text={q.explanation} />
                     </div>
                   )}
                 </div>
@@ -491,9 +491,9 @@ export function KholasaLessonAssessmentsView({
                         <StructuredModelAnswer text={q.modelAnswer} />
                       </div>
                       {q.explanation && (
-                        <div className="pt-1.5 mt-1.5 border-t border-emerald-500/20 text-xs opacity-90">
-                          <span className="font-black ml-1">ملاحظة:</span>
-                          <BidiStatement text={q.explanation} />
+                        <div className="pt-1.5 mt-1.5 border-t border-emerald-500/20 text-xs opacity-90 space-y-1">
+                          <span className="block font-black">ملاحظة:</span>
+                          <BilingualTextBlock text={q.explanation} />
                         </div>
                       )}
                     </div>

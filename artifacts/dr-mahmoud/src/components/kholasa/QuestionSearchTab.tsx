@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { studentApi } from "./kholasa-api";
-import { BidiStatement } from "./BidiStatement";
+import { BidiStatement, BilingualTextBlock } from "./BidiStatement";
 import { StructuredModelAnswer } from "./StructuredModelAnswer";
 import { isPrimarilyEnglish } from "./kholasa-speech";
 
@@ -426,18 +426,18 @@ export function QuestionSearchTab({
                 {isRevealed && item.sourceType !== "essay" && item.correctAnswer && (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-start gap-2 text-xs sm:text-sm">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                    <div className="font-bold text-emerald-900 dark:text-emerald-200">
-                      <span className="ml-1">الإجابة الصحيحة:</span>
-                      <BidiStatement text={item.correctAnswer} />
+                    <div className="font-bold text-emerald-900 dark:text-emerald-200 flex-1 min-w-0 space-y-1">
+                      <span className="block">الإجابة الصحيحة:</span>
+                      <BilingualTextBlock text={item.correctAnswer} />
                     </div>
                   </div>
                 )}
 
                 {/* Explanation */}
                 {isRevealed && item.explanation && (
-                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-foreground leading-relaxed">
-                    <span className="font-black text-amber-700 dark:text-amber-300 ml-1">التوضيح:</span>
-                    <BidiStatement text={item.explanation} />
+                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-foreground leading-relaxed space-y-1">
+                    <span className="block font-black text-amber-700 dark:text-amber-300">التوضيح:</span>
+                    <BilingualTextBlock text={item.explanation} />
                   </div>
                 )}
               </div>

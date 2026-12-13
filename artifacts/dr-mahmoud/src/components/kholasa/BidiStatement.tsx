@@ -1,5 +1,6 @@
 import React from "react";
 import { cn } from "@/lib/utils";
+import { isPrimarilyEnglish, splitModelAnswerTranslation } from "./kholasa-speech";
 
 interface BidiStatementProps {
   text: string;
@@ -201,6 +202,47 @@ export function BidiStatement({
         );
       })}
     </Component>
+  );
+}
+
+/**
+ * Renders any explanation/answer text with automatic English (LTR) + Arabic Translation (RTL)
+ * direction separation so mixed bilingual solutions always align cleanly.
+ */
+export function BilingualTextBlock({
+  text,
+  className,
+  translationClassName,
+}: {
+  text?: string | null;
+  className?: string;
+  translationClassName?: string;
+}) {
+  if (!text || !text.trim()) return null;
+  const { main, translation } = splitModelAnswerTranslation(text);
+  const mainIsEn = isPrimarilyEnglish(main);
+
+  return (
+    <div className={cn("space-y-2", className)}>
+      <div
+        dir={mainIsEn ? "ltr" : "rtl"}
+        className={cn("leading-relaxed", mainIsEn ? "text-left" : "text-right")}
+      >
+        <BidiStatement text={main} />
+      </div>
+      {translation && (
+        <div
+          dir="rtl"
+          className={cn(
+            "text-right leading-relaxed pt-1.5 border-t border-current/15 text-foreground/85",
+            translationClassName,
+          )}
+        >
+          <span className="font-extrabold text-[#2563EB] dark:text-blue-300 ml-1">الترجمة:</span>
+          <BidiStatement text={translation} />
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -43,16 +43,34 @@ export function splitModelAnswerTranslation(text?: string | null): {
     };
   }
 
-  // Fallback: If text has multiple paragraphs where the first is English and the second is Arabic
+  // Fallback 1: If text has multiple paragraphs (\n\n) where the first is English and the rest is Arabic
   const paragraphs = cleaned.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   if (paragraphs.length >= 2) {
     const first = paragraphs[0];
     const rest = paragraphs.slice(1).join("\n\n");
-    if (isPrimarilyEnglish(first) && !isPrimarilyEnglish(rest)) {
+    if (isPrimarilyEnglish(first) && !isPrimarilyEnglish(rest) && /[\u0600-\u06FF]/.test(rest)) {
       return {
         main: first,
         translation: rest,
       };
+    }
+  }
+
+  // Fallback 2: Single-newline split where leading lines are English and trailing lines are Arabic translation
+  const lines = cleaned.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    const firstArabicIdx = lines.findIndex(
+      (l) => !isPrimarilyEnglish(l) && /[\u0600-\u06FF]/.test(l),
+    );
+    if (firstArabicIdx > 0) {
+      const enPart = lines.slice(0, firstArabicIdx).join("\n").trim();
+      const arPart = lines.slice(firstArabicIdx).join("\n").trim();
+      if (isPrimarilyEnglish(enPart) && !isPrimarilyEnglish(arPart)) {
+        return {
+          main: enPart,
+          translation: arPart,
+        };
+      }
     }
   }
 

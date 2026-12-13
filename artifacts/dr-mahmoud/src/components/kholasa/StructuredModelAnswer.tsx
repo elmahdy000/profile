@@ -1,7 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 import { BidiStatement } from "./BidiStatement";
-import { isPrimarilyEnglish } from "./kholasa-speech";
+import { isPrimarilyEnglish, splitModelAnswerTranslation } from "./kholasa-speech";
 
 const ABBREVIATIONS_REGEX =
   /\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|Prof|No|Fig|Eq|Sec|Ch|Vol|Inc|Ltd|Co|Jr|Sr|St|U\.S|U\.K|p|pp)\./gi;
@@ -172,58 +172,99 @@ export function StructuredModelAnswer({
 }: StructuredModelAnswerProps) {
   if (!text || !text.trim()) return null;
 
-  const points = parseModelAnswerPoints(text);
+  const { main: mainText, translation: translationText } = splitModelAnswerTranslation(text);
+  const points = parseModelAnswerPoints(mainText);
   const resolvedDir =
     dir && dir !== "auto"
       ? dir
-      : isPrimarilyEnglish(text)
+      : isPrimarilyEnglish(mainText)
         ? "ltr"
         : "rtl";
 
-  if (points.length < 2) {
+  const renderTranslation = () => {
+    if (!translationText) return null;
+    const transPoints = parseModelAnswerPoints(translationText);
     return (
       <div
-        dir={resolvedDir}
-        className={cn(
-          "leading-relaxed",
-          resolvedDir === "ltr" ? "text-left" : "text-right",
-          className,
-        )}
-        style={style}
+        dir="rtl"
+        className="mt-2 pt-2 border-t border-current/15 text-right space-y-1 text-foreground/85"
       >
-        {useBidi ? <BidiStatement text={points[0] || text} /> : points[0] || text}
+        <span className="block text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300">
+          الترجمة العربية:
+        </span>
+        {transPoints.length < 2 ? (
+          <div className="leading-relaxed">
+            {useBidi ? <BidiStatement text={transPoints[0] || translationText} /> : transPoints[0] || translationText}
+          </div>
+        ) : (
+          <ul className="list-none m-0 p-0 space-y-1">
+            {transPoints.map((tp, tIdx) => (
+              <li key={tIdx} className="flex items-start gap-2 leading-relaxed">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-[0.58em] h-1.5 w-1.5 shrink-0 rounded-full",
+                    !bulletColor && bulletClassName,
+                  )}
+                  style={bulletColor ? { backgroundColor: bulletColor } : undefined}
+                />
+                <span className="min-w-0 flex-1">
+                  {useBidi ? <BidiStatement text={tp} /> : tp}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
+
+  if (points.length < 2) {
+    return (
+      <div className={className} style={style}>
+        <div
+          dir={resolvedDir}
+          className={cn(
+            "leading-relaxed",
+            resolvedDir === "ltr" ? "text-left" : "text-right",
+          )}
+        >
+          {useBidi ? <BidiStatement text={points[0] || mainText} /> : points[0] || mainText}
+        </div>
+        {renderTranslation()}
       </div>
     );
   }
 
   return (
-    <ul
-      dir={resolvedDir}
-      className={cn(
-        "list-none m-0 p-0 space-y-1.5",
-        resolvedDir === "ltr" ? "text-left" : "text-right",
-        className,
-      )}
-      style={style}
-    >
-      {points.map((point, idx) => (
-        <li
-          key={idx}
-          className={cn("flex items-start gap-2 leading-relaxed", itemClassName)}
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "mt-[0.58em] h-1.5 w-1.5 shrink-0 rounded-full",
-              !bulletColor && bulletClassName,
-            )}
-            style={bulletColor ? { backgroundColor: bulletColor } : undefined}
-          />
-          <span className="min-w-0 flex-1">
-            {useBidi ? <BidiStatement text={point} /> : point}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className={className} style={style}>
+      <ul
+        dir={resolvedDir}
+        className={cn(
+          "list-none m-0 p-0 space-y-1.5",
+          resolvedDir === "ltr" ? "text-left" : "text-right",
+        )}
+      >
+        {points.map((point, idx) => (
+          <li
+            key={idx}
+            className={cn("flex items-start gap-2 leading-relaxed", itemClassName)}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "mt-[0.58em] h-1.5 w-1.5 shrink-0 rounded-full",
+                !bulletColor && bulletClassName,
+              )}
+              style={bulletColor ? { backgroundColor: bulletColor } : undefined}
+            />
+            <span className="min-w-0 flex-1">
+              {useBidi ? <BidiStatement text={point} /> : point}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {renderTranslation()}
+    </div>
   );
 }

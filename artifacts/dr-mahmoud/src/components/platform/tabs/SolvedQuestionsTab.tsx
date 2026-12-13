@@ -11,7 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { studentApi } from "@/components/kholasa/kholasa-api";
-import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 
 interface SolvedArchiveItem {
   id: number;
@@ -269,18 +269,18 @@ export function SolvedQuestionsTab({ onBackToDashboard, onResumeLesson }: Props)
                     )}
 
                     {item.modelAnswer && (
-                      <div className="mr-8 rounded-lg border border-blue-500/25 bg-blue-500/5 px-3 py-2 text-xs text-foreground leading-relaxed">
-                        <span className="font-extrabold text-blue-600 dark:text-blue-400 ml-1">
+                      <div className="mr-8 rounded-lg border border-blue-500/25 bg-blue-500/5 px-3 py-2 text-xs text-foreground leading-relaxed space-y-1">
+                        <span className="block font-extrabold text-blue-600 dark:text-blue-400">
                           الإجابة النموذجية:
                         </span>
-                        <BidiStatement text={item.modelAnswer} />
+                        <BilingualTextBlock text={item.modelAnswer} />
                       </div>
                     )}
 
                     {item.explanation && (
-                      <div className="mr-8 text-xs text-muted-foreground bg-muted/40 rounded-lg px-3 py-2 border border-border">
-                        <span className="font-bold text-foreground ml-1">التفسير:</span>
-                        <BidiStatement text={item.explanation} />
+                      <div className="mr-8 text-xs text-muted-foreground bg-muted/40 rounded-lg px-3 py-2 border border-border space-y-1">
+                        <span className="block font-bold text-foreground">التفسير:</span>
+                        <BilingualTextBlock text={item.explanation} />
                       </div>
                     )}
                   </div>

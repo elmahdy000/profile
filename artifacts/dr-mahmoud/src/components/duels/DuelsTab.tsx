@@ -48,7 +48,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
-import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import {
   fireVictoryConfetti,
@@ -2954,19 +2954,20 @@ export function DuelsTab({
                     </div>
 
                     {item.explanation && (
-                      <div
-                        dir={isExpEn ? "ltr" : "rtl"}
-                        className={`rounded-xl bg-[#EFF6FF]/80 dark:bg-[#2563EB]/10 border border-[#2563EB]/20 p-3 space-y-1 ${
-                          isExpEn ? "text-left" : "text-right"
-                        }`}
-                      >
-                        <p className="text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300 flex items-center gap-1.5">
+                      <div className="rounded-xl bg-[#EFF6FF]/80 dark:bg-[#2563EB]/10 border border-[#2563EB]/20 p-3 space-y-1.5">
+                        <p
+                          dir={isExpEn ? "ltr" : "rtl"}
+                          className={`text-[11px] font-extrabold text-[#2563EB] dark:text-blue-300 flex items-center gap-1.5 ${
+                            isExpEn ? "text-left" : "text-right"
+                          }`}
+                        >
                           <Lightbulb className="h-3.5 w-3.5 shrink-0" />
                           {isExpEn ? "Explanation" : "الشرح والتوضيح"}
                         </p>
-                        <p className="text-xs text-foreground/90 leading-relaxed">
-                          <BidiStatement text={item.explanation} />
-                        </p>
+                        <BilingualTextBlock
+                          text={item.explanation}
+                          className="text-xs text-foreground/90"
+                        />
                       </div>
                     )}
                   </div>
