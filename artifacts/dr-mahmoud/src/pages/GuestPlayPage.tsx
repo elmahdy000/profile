@@ -6,6 +6,7 @@ import {
   Clock,
   Crown,
   ExternalLink,
+  Flame,
   KeyRound,
   Loader2,
   MessageCircle,
@@ -17,6 +18,7 @@ import {
   User,
   Users,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -180,6 +182,9 @@ export default function GuestPlayPage() {
   const [result1v1, setResult1v1] = useState<DuelResultResponse | null>(null);
   const [countdown1v1, setCountdown1v1] = useState(0);
   const [submitting1v1, setSubmitting1v1] = useState(false);
+  const [tapped1v1, setTapped1v1] = useState<{ optionIndex?: number; isCorrect: boolean; pointsAwarded: number } | null>(null);
+  const [combo1v1, setCombo1v1] = useState(0);
+  const [qElapsedSec1v1, setQElapsedSec1v1] = useState(0);
   const [activeLeftIdx, setActiveLeftIdx] = useState<number | null>(null);
   const [matchingMap, setMatchingMap] = useState<Record<number, number>>({});
 
@@ -251,7 +256,23 @@ export default function GuestPlayPage() {
       if (evt.payload?.isGroupBattle) {
         setWsSignal((s) => s + 1);
       } else if (session && !session.isGroupBattle && Number(evt.payload?.duelId) === session.duelId) {
-        if (evt.type === "duel:finished" || evt.type === "duel:progress") {
+        if (evt.type === "duel:progress") {
+          const actorId = Number(evt.payload?.studentId);
+          setDuel1v1((prev) => {
+            if (!prev || !prev.opponent || prev.opponent.studentId !== actorId) return prev;
+            return {
+              ...prev,
+              opponent: {
+                ...prev.opponent,
+                currentIndex: Number(evt.payload?.currentIndex ?? prev.opponent.currentIndex),
+                correctCount: Number(evt.payload?.correctCount ?? prev.opponent.correctCount),
+                score: Number(evt.payload?.score ?? prev.opponent.score),
+                totalTimeMs: Number(evt.payload?.totalTimeMs ?? prev.opponent.totalTimeMs),
+                finished: Boolean(evt.payload?.finished ?? prev.opponent.finished),
+              },
+            };
+          });
+        } else if (evt.type === "duel:finished") {
           void load1v1State(session.duelId, session.token);
         }
       }
@@ -262,6 +283,14 @@ export default function GuestPlayPage() {
     enabled: Boolean(session),
     tokenOverride: session?.token ?? null,
   });
+
+  // Live per-question elapsed clock for 1v1 Guest Arena
+  useEffect(() => {
+    if (!duel1v1 || result1v1 || countdown1v1 > 0 || duel1v1.me.finished) return;
+    setQElapsedSec1v1(0);
+    const t = window.setInterval(() => setQElapsedSec1v1((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [duel1v1?.me.currentIndex, Boolean(result1v1), countdown1v1 > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 1v1 countdown tick
   useEffect(() => {
@@ -338,7 +367,7 @@ export default function GuestPlayPage() {
   };
 
   const handleSubmit1v1Answer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
-    if (!session || !duel1v1 || submitting1v1 || countdown1v1 > 0) return;
+    if (!session || !duel1v1 || submitting1v1 || tapped1v1 || countdown1v1 > 0) return;
     const q = duel1v1.questions[duel1v1.me.currentIndex];
     if (!q) return;
     setSubmitting1v1(true);
@@ -361,46 +390,70 @@ export default function GuestPlayPage() {
         },
         session.token,
       );
-      if (fb.isCorrect) playCorrectSound();
-      else playWrongSound();
-
-      setDuel1v1((prev) =>
-        prev
-          ? {
-              ...prev,
-              me: {
-                ...prev.me,
-                currentIndex: fb.currentIndex,
-                score: fb.score,
-                correctCount: fb.correctCount,
-                finished: fb.finished,
-              },
-            }
-          : prev,
-      );
-      setActiveLeftIdx(null);
-      setMatchingMap({});
-
-      if (fb.finished) {
-        const res = await guestFetch<DuelResultResponse>(
-          `/api/learning/duels/${session.duelId}/result`,
-          undefined,
-          session.token,
-        );
-        setResult1v1(res);
-        if (res.outcome === "win") {
-          fireVictoryConfetti();
-          playVictorySound();
-        }
+      if (fb.isCorrect) {
+        playCorrectSound();
+        setCombo1v1((c) => c + 1);
+      } else {
+        playWrongSound();
+        setCombo1v1(0);
       }
+
+      setTapped1v1({
+        optionIndex: payload.selectedOptionIndex,
+        isCorrect: fb.isCorrect,
+        pointsAwarded: fb.pointsAwarded,
+      });
+
+      // Brief 550ms visual feedback beat (feels super snappy + prevents accidental double-taps & rate-limit errors)
+      window.setTimeout(async () => {
+        setTapped1v1(null);
+        setDuel1v1((prev) =>
+          prev
+            ? {
+                ...prev,
+                me: {
+                  ...prev.me,
+                  currentIndex: fb.currentIndex,
+                  score: fb.score,
+                  correctCount: fb.correctCount,
+                  finished: fb.finished,
+                },
+              }
+            : prev,
+        );
+        setActiveLeftIdx(null);
+        setMatchingMap({});
+        setSubmitting1v1(false);
+
+        if (fb.finished) {
+          try {
+            const res = await guestFetch<DuelResultResponse>(
+              `/api/learning/duels/${session.duelId}/result`,
+              undefined,
+              session.token,
+            );
+            setResult1v1(res);
+            if (res.outcome === "win") {
+              fireVictoryConfetti();
+              playVictorySound();
+            }
+          } catch {
+            void load1v1State(session.duelId, session.token);
+          }
+        }
+      }, 550);
     } catch (err: any) {
+      setSubmitting1v1(false);
+      // If server reports already-answered (409) due to double-tap or network retry, silently sync state!
+      if (String(err?.message || "").includes("مسبق") || String(err?.message || "").includes("بالفعل")) {
+        void load1v1State(session.duelId, session.token);
+        return;
+      }
       toast({
         title: "تعذر تسجيل الإجابة",
         description: err?.message || "حاول تاني",
         variant: "destructive",
       });
-    } finally {
-      setSubmitting1v1(false);
     }
   };
 
@@ -575,11 +628,21 @@ export default function GuestPlayPage() {
                         <p className="text-sm font-bold" dir={isEn ? "ltr" : "rtl"}>
                           <BidiStatement text={rev.prompt} />
                         </p>
-                        <div className="rounded-xl bg-rose-50 dark:bg-rose-500/10 p-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
-                          إجابتك: <BidiStatement text={rev.yourAnswerText} />
+                        <div
+                          className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 p-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 space-y-0.5"
+                        >
+                          <span className="block text-[10px] font-black opacity-80">إجابتك:</span>
+                          <div dir={isEn ? "ltr" : "rtl"}>
+                            <BidiStatement text={rev.yourAnswerText} />
+                          </div>
                         </div>
-                        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 p-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                          الصح: <BidiStatement text={rev.correctAnswerText} />
+                        <div
+                          className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 p-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 space-y-0.5"
+                        >
+                          <span className="block text-[10px] font-black opacity-80">الإجابة الصح:</span>
+                          <div dir={isEn ? "ltr" : "rtl"}>
+                            <BidiStatement text={rev.correctAnswerText} />
+                          </div>
                         </div>
                         {rev.explanation && (
                           <div className="rounded-xl bg-[#EFF6FF]/70 dark:bg-[#2563EB]/10 p-2.5 text-xs">
@@ -654,16 +717,125 @@ export default function GuestPlayPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-border bg-card p-3.5 flex items-center justify-between">
-                <span className="text-xs font-black text-[#2563EB] tabular-nums">
-                  سؤال {duel1v1.me.currentIndex + 1} من {duel1v1.totalQuestions}
-                </span>
-                <span className="rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 px-3 py-1 text-xs font-black tabular-nums">
-                  {duel1v1.me.score} نقطة
-                </span>
+              {/* Esports-Lite Live Head-to-Head VS HUD */}
+              <div className="rounded-3xl bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] text-white p-4 shadow-md space-y-3">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  {/* Me */}
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="h-9 w-9 rounded-xl bg-white text-[#1D4ED8] font-black text-xs grid place-items-center shrink-0 shadow-xs">
+                        {String(duel1v1.me.name || "أ").trim().slice(0, 2)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-black truncate">{duel1v1.me.name} (أنت)</p>
+                        <p className="text-[11px] text-blue-100 font-extrabold tabular-nums">
+                          {duel1v1.me.score} نقطة · {duel1v1.me.correctCount} صح
+                        </p>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-300 rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round((duel1v1.me.currentIndex / Math.max(1, duel1v1.totalQuestions)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* VS Badge */}
+                  <div className="flex flex-col items-center justify-center px-1">
+                    <div className="h-9 w-9 rounded-full bg-white/15 border border-white/25 grid place-items-center">
+                      <Swords className="h-4 w-4 text-amber-300" />
+                    </div>
+                    <span className="text-[10px] font-black text-blue-100 mt-0.5">VS</span>
+                  </div>
+
+                  {/* Opponent */}
+                  <div className="space-y-1 min-w-0 text-left">
+                    <div className="flex items-center justify-end gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <p className="text-xs font-black truncate">{duel1v1.opponent?.name || "صاحبك"}</p>
+                        <p className="text-[11px] text-blue-100 font-extrabold tabular-nums">
+                          {duel1v1.opponent?.score ?? 0} نقطة · سؤال {Math.min((duel1v1.opponent?.currentIndex ?? 0) + 1, duel1v1.totalQuestions)}/{duel1v1.totalQuestions}
+                        </p>
+                      </div>
+                      <div className="h-9 w-9 rounded-xl bg-white/15 border border-white/25 text-white font-black text-xs grid place-items-center shrink-0">
+                        {String(duel1v1.opponent?.name || "ص").trim().slice(0, 2)}
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-300 rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round(((duel1v1.opponent?.currentIndex ?? 0) / Math.max(1, duel1v1.totalQuestions)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Progress + Clock + Combo Strip */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/15 text-[11px] font-extrabold">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 tabular-nums">
+                    سؤال {duel1v1.me.currentIndex + 1} من {duel1v1.totalQuestions}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {combo1v1 >= 2 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 text-amber-950 px-2.5 py-0.5 font-black animate-bounce">
+                        <Flame className="h-3.5 w-3.5" />
+                        سلسلة ×{combo1v1}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 tabular-nums">
+                      <Clock className="h-3.5 w-3.5" />
+                      {qElapsedSec1v1} ث
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-3xl border border-border bg-card p-5 shadow-sm space-y-4">
+              {/* Animated Question Card */}
+              <motion.div
+                key={currentQ.displayIndex}
+                initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.22 }}
+                className="rounded-3xl border-2 border-border/80 bg-card p-5 shadow-md space-y-4 relative overflow-hidden"
+              >
+                {/* Floating +Points Feedback Pill */}
+                {tapped1v1 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    className={`rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs font-black ${
+                      tapped1v1.isCorrect
+                        ? "bg-emerald-500 text-white"
+                        : "bg-rose-500 text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      {tapped1v1.isCorrect ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4" />
+                          إجابة صح يا بطل!
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="h-4 w-4" />
+                          مش صح — ركّز في السؤال الجاي!
+                        </>
+                      )}
+                    </span>
+                    {tapped1v1.isCorrect && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 tabular-nums">
+                        <Zap className="h-3.5 w-3.5" />
+                        +{tapped1v1.pointsAwarded} نقطة
+                      </span>
+                    )}
+                  </motion.div>
+                )}
+
                 <p
                   className="text-base sm:text-lg font-extrabold text-foreground leading-relaxed"
                   dir={isEnQ ? "ltr" : "rtl"}
@@ -683,7 +855,7 @@ export default function GuestPlayPage() {
                               key={lIdx}
                               type="button"
                               onClick={() => setActiveLeftIdx(lIdx)}
-                              className={`w-full rounded-xl border p-2.5 text-xs font-bold text-start ${
+                              className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold text-start transition-all ${
                                 active
                                   ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/20"
                                   : paired
@@ -715,7 +887,7 @@ export default function GuestPlayPage() {
                                 });
                                 setActiveLeftIdx(null);
                               }}
-                              className={`w-full rounded-xl border p-2.5 text-xs font-bold text-start ${
+                              className={`w-full rounded-xl border-2 p-2.5 text-xs font-bold text-start transition-all ${
                                 pairedLeft !== undefined
                                   ? "border-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/15"
                                   : "border-border bg-muted/30"
@@ -728,7 +900,7 @@ export default function GuestPlayPage() {
                       </div>
                     </div>
                     <Button
-                      disabled={submitting1v1 || Object.keys(matchingMap).length < currentQ.leftItems.length}
+                      disabled={submitting1v1 || Boolean(tapped1v1) || Object.keys(matchingMap).length < currentQ.leftItems.length}
                       onClick={() => {
                         const sel = currentQ.leftItems!.map((_, i) => matchingMap[i] ?? -1);
                         void handleSubmit1v1Answer({ matchingSelection: sel });
@@ -740,26 +912,43 @@ export default function GuestPlayPage() {
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {(currentQ.options ?? []).map((opt, oIdx) => (
-                      <button
-                        key={oIdx}
-                        type="button"
-                        disabled={submitting1v1}
-                        onClick={() => void handleSubmit1v1Answer({ selectedOptionIndex: oIdx })}
-                        dir={isEnQ ? "ltr" : "rtl"}
-                        className="w-full rounded-2xl border-2 border-border/80 bg-background hover:border-[#2563EB] hover:bg-[#EFF6FF]/60 dark:hover:bg-[#2563EB]/15 px-4 py-3.5 text-start flex items-center gap-3 transition-all"
-                      >
-                        <span className="h-8 w-8 rounded-xl bg-muted font-black text-xs grid place-items-center shrink-0">
-                          {letters[oIdx] ?? oIdx + 1}
-                        </span>
-                        <span className="text-sm font-bold text-foreground flex-1">
-                          <BidiStatement text={opt} />
-                        </span>
-                      </button>
-                    ))}
+                    {(currentQ.options ?? []).map((opt, oIdx) => {
+                      const isSelected = tapped1v1?.optionIndex === oIdx;
+                      const optStyle = isSelected
+                        ? tapped1v1?.isCorrect
+                          ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-100 scale-[1.01]"
+                          : "border-rose-500 bg-rose-50 dark:bg-rose-500/20 text-rose-900 dark:text-rose-100"
+                        : "border-border/80 bg-background hover:border-[#2563EB] hover:bg-[#EFF6FF]/60 dark:hover:bg-[#2563EB]/15";
+                      const badgeStyle = isSelected
+                        ? tapped1v1?.isCorrect
+                          ? "bg-emerald-500 text-white"
+                          : "bg-rose-500 text-white"
+                        : "bg-muted text-foreground";
+                      return (
+                        <button
+                          key={oIdx}
+                          type="button"
+                          disabled={submitting1v1 || Boolean(tapped1v1)}
+                          onClick={() => void handleSubmit1v1Answer({ selectedOptionIndex: oIdx })}
+                          dir={isEnQ ? "ltr" : "rtl"}
+                          className={`w-full rounded-2xl border-2 px-4 py-3.5 text-start flex items-center gap-3 transition-all active:scale-[0.99] ${optStyle}`}
+                        >
+                          <span className={`h-8 w-8 rounded-xl font-black text-xs grid place-items-center shrink-0 transition-colors ${badgeStyle}`}>
+                            {isSelected ? (
+                              tapped1v1?.isCorrect ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />
+                            ) : (
+                              letters[oIdx] ?? oIdx + 1
+                            )}
+                          </span>
+                          <span className="text-sm font-bold flex-1">
+                            <BidiStatement text={opt} />
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-              </div>
+              </motion.div>
             </div>
           )}
         </div>
