@@ -3682,7 +3682,7 @@ export function DuelsTab({
               ) : <div />}
             </div>
 
-            {/* Ranks #4 - #10 (Staggered Entrance) */}
+            {/* Ranks #4 - #50 (Staggered Entrance) */}
             <div className="space-y-2">
               {restRows.map((entry, idx) => {
                 const isMe = entry.studentId === leaderboard.myRank?.studentId;
@@ -3691,7 +3691,7 @@ export function DuelsTab({
                     key={entry.studentId}
                     initial={{ opacity: 0, x: 10 }}
                     animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.04 * idx, duration: 0.2 }}
+                    transition={{ delay: Math.min(0.025 * idx, 0.35), duration: 0.2 }}
                     className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition-colors ${
                       isMe
                         ? "border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/15 shadow-xs"

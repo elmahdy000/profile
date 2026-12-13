@@ -3562,7 +3562,7 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
       })
       .map((item, idx) => ({ ...item, rank: idx + 1 }));
 
-    const top10 = ranked.slice(0, 10);
+    const top10 = ranked.slice(0, 50);
     const myRank = ranked.find((r) => r.studentId === student.id) ?? null;
     const personAhead = myRank && myRank.rank > 1 ? ranked[myRank.rank - 2] : null;
     const pointsToNextRank =
@@ -4625,7 +4625,7 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
 
     const uniqueLiveStudentsCount = new Set(filteredLive.map((r) => r.studentId)).size;
 
-    // 6. Top 10 Leaderboard for BOTH Arabic and Languages (for Admin 360° visibility)
+    // 6. Top 50 Leaderboard for BOTH Arabic and Languages (for Admin 360° visibility)
     const completedCountByStudent = new Map<number, number>();
     for (const d of allDuels) {
       if (d.status !== "completed") continue;
@@ -4639,7 +4639,7 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       profiles
         .filter((p) => p.track === targetTrack && (!subjectFilter || p.subject === subjectFilter) && p.totalPoints > 0)
         .sort((a, b) => b.totalPoints - a.totalPoints || b.weeklyPoints - a.weeklyPoints || b.wins - a.wins)
-        .slice(0, 10)
+        .slice(0, 50)
         .map((p, idx) => ({
           rank: idx + 1,
           studentId: p.studentId,
