@@ -418,7 +418,7 @@ export function DiagnosticAssessmentTab({
     return (
       <div className="grid place-items-center py-20" dir="rtl">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
-          <Loader2 className="h-8 w-8 animate-spin text-rose-600" />
+          <Loader2 className="h-8 w-8 animate-spin text-[#2563EB]" />
           <span className="text-sm font-bold">جاري تجهيز التقييم الشامل وخطة مذاكرتك...</span>
         </div>
       </div>
@@ -439,10 +439,10 @@ export function DiagnosticAssessmentTab({
     return (
       <div dir="rtl" className="max-w-3xl mx-auto space-y-4 pb-10">
         {/* Top Exam Header */}
-        <div className="rounded-2xl border border-rose-200/80 dark:border-rose-500/30 bg-card p-4 shadow-xs space-y-3">
+        <div className="rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-card p-4 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 text-white px-2.5 py-1 text-xs font-black">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#2563EB] text-white px-2.5 py-1 text-xs font-black">
                 سؤال {currentIdx + 1} / {total}
               </span>
               <span className="text-xs font-bold text-muted-foreground truncate">
@@ -474,7 +474,7 @@ export function DiagnosticAssessmentTab({
 
           <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-l from-rose-600 to-red-500 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-l from-[#2563EB] to-indigo-500 transition-all duration-300"
               style={{ width: `${Math.max(2, pctDone)}%` }}
             />
           </div>
@@ -482,7 +482,7 @@ export function DiagnosticAssessmentTab({
           {q && (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
               <span className="rounded-lg bg-muted px-2 py-0.5 text-muted-foreground">{q.unit}</span>
-              <span className="rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 px-2 py-0.5">
+              <span className="rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5">
                 {q.lesson}
               </span>
             </div>
@@ -503,7 +503,7 @@ export function DiagnosticAssessmentTab({
                     }}
                     className={`h-8 rounded-lg text-xs font-extrabold border transition cursor-pointer ${
                       isCur
-                        ? "bg-rose-600 text-white border-rose-600 ring-2 ring-rose-300"
+                        ? "bg-[#2563EB] text-white border-[#2563EB] ring-2 ring-blue-300"
                         : isAns
                           ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/40"
                           : "bg-background text-muted-foreground border-border hover:bg-muted"
@@ -553,14 +553,14 @@ export function DiagnosticAssessmentTab({
                       isEn ? "text-left" : "text-right"
                     } ${
                       isSelected
-                        ? "border-rose-600 bg-rose-50/90 dark:bg-rose-500/15 ring-2 ring-rose-500/20"
-                        : "border-border/80 bg-background hover:border-rose-300 hover:bg-muted/30"
+                        ? "border-[#2563EB] bg-[#EFF6FF]/90 dark:bg-[#2563EB]/15 ring-2 ring-blue-500/20"
+                        : "border-border/80 bg-background hover:border-blue-300 hover:bg-muted/30"
                     }`}
                   >
                     <span
                       className={`h-8 w-8 rounded-xl shrink-0 grid place-items-center text-xs font-black transition ${
                         isSelected
-                          ? "bg-rose-600 text-white"
+                          ? "bg-[#2563EB] text-white"
                           : "bg-muted text-muted-foreground"
                       }`}
                     >
@@ -569,7 +569,7 @@ export function DiagnosticAssessmentTab({
                     <div className="flex-1 min-w-0 text-sm font-bold text-foreground">
                       <FormattedDuelOption text={opt} isEn={isEn} />
                     </div>
-                    {isSelected && <CheckCircle2 className="h-5 w-5 text-rose-600 shrink-0" />}
+                    {isSelected && <CheckCircle2 className="h-5 w-5 text-[#2563EB] shrink-0" />}
                   </button>
                 );
               })}
@@ -592,7 +592,7 @@ export function DiagnosticAssessmentTab({
                 <Button
                   type="button"
                   onClick={() => setCurrentIdx((i) => Math.min(total - 1, i + 1))}
-                  className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs h-10 px-5 gap-1.5 cursor-pointer"
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-extrabold text-xs h-10 px-5 gap-1.5 cursor-pointer"
                 >
                   السؤال التالي
                   <ArrowLeft className="h-4 w-4" />
@@ -638,8 +638,8 @@ export function DiagnosticAssessmentTab({
 
   return (
     <div dir="rtl" className="max-w-4xl mx-auto space-y-5 pb-10">
-      {/* Crimson Header Banner */}
-      <div className="rounded-3xl bg-gradient-to-l from-rose-600 via-red-600 to-rose-700 p-5 sm:p-6 text-white shadow-lg shadow-rose-600/20">
+      {/* Clean Royal Blue Header Banner */}
+      <div className="rounded-3xl bg-gradient-to-l from-[#2563EB] via-[#1D4ED8] to-indigo-700 p-5 sm:p-6 text-white shadow-lg shadow-blue-600/20">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-3 py-1 text-[11px] font-extrabold">
@@ -664,7 +664,7 @@ export function DiagnosticAssessmentTab({
                 onClick={() => setActiveSection("report")}
                 className={`rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
                   activeSection === "report"
-                    ? "bg-white text-rose-700 shadow-xs"
+                    ? "bg-white text-[#1D4ED8] shadow-xs"
                     : "bg-white/15 text-white hover:bg-white/25"
                 }`}
               >
@@ -677,7 +677,7 @@ export function DiagnosticAssessmentTab({
                 onClick={() => setActiveSection("plan")}
                 className={`rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
                   activeSection === "plan"
-                    ? "bg-white text-rose-700 shadow-xs"
+                    ? "bg-white text-[#1D4ED8] shadow-xs"
                     : "bg-white/15 text-white hover:bg-white/25"
                 }`}
               >
@@ -689,7 +689,7 @@ export function DiagnosticAssessmentTab({
               onClick={() => setActiveSection("hub")}
               className={`rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
                 activeSection === "hub"
-                  ? "bg-white text-rose-700 shadow-xs"
+                  ? "bg-white text-[#1D4ED8] shadow-xs"
                   : "bg-white/15 text-white hover:bg-white/25"
               }`}
             >
@@ -701,16 +701,16 @@ export function DiagnosticAssessmentTab({
 
       {/* Resume In-Progress Banner */}
       {overview?.inProgress && (
-        <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-2xl border-2 border-blue-300 dark:border-blue-500/40 bg-[#EFF6FF]/90 dark:bg-blue-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl bg-rose-600 text-white grid place-items-center shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
               <Clock className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-black text-rose-900 dark:text-rose-200">
+              <p className="text-sm font-black text-blue-950 dark:text-blue-200">
                 عندك تقييم مفتوح محفوظ تلقائياً!
               </p>
-              <p className="text-xs text-rose-800/80 dark:text-rose-200/80">
+              <p className="text-xs text-blue-900/80 dark:text-blue-200/80">
                 جاوبت {overview.inProgress.answeredCount} من {overview.inProgress.totalQuestions} سؤال — كمل من نفس مكانك بدون ما تعيد من الأول.
               </p>
             </div>
@@ -725,7 +725,7 @@ export function DiagnosticAssessmentTab({
                 false,
               )
             }
-            className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs px-4 h-9 cursor-pointer shrink-0"
+            className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-extrabold text-xs px-4 h-9 cursor-pointer shrink-0"
           >
             استكمل التقييم الآن
           </Button>
@@ -736,10 +736,10 @@ export function DiagnosticAssessmentTab({
       {activeSection === "hub" && overview && (
         <div className="space-y-4">
           {/* Primary Full 70-Question Comprehensive Exam Card */}
-          <div className="rounded-3xl border border-rose-200/80 dark:border-rose-500/30 bg-card p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="rounded-3xl border border-blue-200/80 dark:border-blue-500/30 bg-card p-5 sm:p-6 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2.5 py-0.5 text-[11px] font-black">
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 dark:bg-blue-500/20 text-[#1D4ED8] dark:text-blue-300 px-2.5 py-0.5 text-[11px] font-black">
                   الأقوى والأدق للتشخيص
                 </span>
                 <h2 className="text-lg sm:text-xl font-black text-foreground">
@@ -752,7 +752,7 @@ export function DiagnosticAssessmentTab({
               <Button
                 disabled={starting}
                 onClick={() => void handleStartExam("full_70", undefined, true)}
-                className="rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm h-12 px-6 gap-2 shadow-md shadow-rose-600/20 cursor-pointer shrink-0"
+                className="rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-sm h-12 px-6 gap-2 shadow-md shadow-blue-600/20 cursor-pointer shrink-0"
               >
                 {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
                 {overview.completedAttemptsCount > 0 ? "ابدأ إعادة التقييم الشامل" : "ابدأ التقييم الشامل الآن"}
@@ -778,14 +778,14 @@ export function DiagnosticAssessmentTab({
           {/* Single-Unit Diagnostic Cards */}
           <div className="space-y-2.5">
             <h3 className="text-sm font-black text-foreground flex items-center gap-1.5">
-              <Layers className="h-4 w-4 text-rose-600" />
+              <Layers className="h-4 w-4 text-[#2563EB]" />
               أو قيّم وحدة محددة بسرعة (5 أسئلة على كل درس في الوحدة):
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {overview.units.map((u) => (
                 <div
                   key={u.unit}
-                  className="rounded-2xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 hover:border-rose-300 transition"
+                  className="rounded-2xl border border-border/80 bg-card p-4 flex items-center justify-between gap-3 hover:border-blue-300 transition"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-extrabold text-foreground truncate">{u.unit}</p>
@@ -798,7 +798,7 @@ export function DiagnosticAssessmentTab({
                     variant="outline"
                     disabled={starting}
                     onClick={() => void handleStartExam("unit_focus", u.unit, true)}
-                    className="rounded-xl border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10 font-extrabold text-xs shrink-0 cursor-pointer"
+                    className="rounded-xl border-blue-200 dark:border-blue-500/30 text-[#1D4ED8] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 font-extrabold text-xs shrink-0 cursor-pointer"
                   >
                     قيّم الوحدة
                   </Button>
@@ -895,7 +895,7 @@ export function DiagnosticAssessmentTab({
               {activePlan && (
                 <Button
                   onClick={() => setActiveSection("plan")}
-                  className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs h-10 px-5 gap-1.5 cursor-pointer"
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs h-10 px-5 gap-1.5 cursor-pointer"
                 >
                   <Calendar className="h-4 w-4" />
                   افتح خطة مذاكرتك ({activePlan.durationDays} أيام)
@@ -1011,7 +1011,7 @@ export function DiagnosticAssessmentTab({
                   مرتّبة من أضعف الدروس أولاً — علّم على كل خطوة تخلصها وشوف تقدمك يوم بيوم.
                 </p>
               </div>
-              <span className="rounded-full bg-rose-600 text-white px-3.5 py-1.5 text-sm font-black">
+              <span className="rounded-full bg-[#2563EB] text-white px-3.5 py-1.5 text-sm font-black">
                 {activePlan.progressPct}% مكتمل
               </span>
             </div>
@@ -1048,7 +1048,7 @@ export function DiagnosticAssessmentTab({
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`h-8 w-8 rounded-xl grid place-items-center text-xs font-black shrink-0 ${
-                          day.completed ? "bg-emerald-600 text-white" : "bg-rose-600 text-white"
+                          day.completed ? "bg-emerald-600 text-white" : "bg-[#2563EB] text-white"
                         }`}
                       >
                         {day.completed ? <Check className="h-4 w-4" /> : day.dayNumber}
@@ -1150,20 +1150,20 @@ export function DiagnosticAssessmentTab({
           </div>
 
           {/* Re-test CTA at Bottom of Plan */}
-          <div className="rounded-3xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-3xl border border-blue-200 dark:border-blue-500/30 bg-[#EFF6FF]/70 dark:bg-blue-500/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-black text-rose-900 dark:text-rose-200 flex items-center gap-1.5">
-                <Flame className="h-4 w-4 text-rose-600" />
+              <p className="text-sm font-black text-blue-950 dark:text-blue-200 flex items-center gap-1.5">
+                <Flame className="h-4 w-4 text-[#2563EB]" />
                 جاهز تقيس تطورك بعد المذاكرة؟
               </p>
-              <p className="text-xs text-rose-800/80 dark:text-rose-200/80">
+              <p className="text-xs text-blue-900/80 dark:text-blue-200/80">
                 اختبار إعادة التقييم هيسحبلك أسئلة جديدة تماماً ويقارن مستواك قبل الخطة وبعدها!
               </p>
             </div>
             <Button
               disabled={starting}
               onClick={() => void handleStartExam("full_70", undefined, true)}
-              className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs h-10 px-5 gap-1.5 cursor-pointer shrink-0"
+              className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs h-10 px-5 gap-1.5 cursor-pointer shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               إعادة التقييم الشامل
