@@ -329,6 +329,7 @@ export function DuelsTab({
   const [leaderboardPeriod, setLeaderboardPeriod] = useState<"weekly" | "all_time">("weekly");
   const [leaderboard, setLeaderboard] = useState<DuelLeaderboardResponse | null>(null);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const celebratedDuelIdRef = useRef<number | null>(null);
 
   const loadOverview = useCallback(
     async (subj?: string) => {
@@ -468,6 +469,25 @@ export function DuelsTab({
         if (data.outcome === "win" || data.accuracyPercent >= 80) {
           playVictorySound();
           fireVictoryConfetti();
+        }
+        if (data.outcome !== "waiting_opponent" && celebratedDuelIdRef.current !== data.id) {
+          celebratedDuelIdRef.current = data.id;
+          const isStrong = data.outcome === "win" || data.accuracyPercent >= 70;
+          window.dispatchEvent(
+            new CustomEvent("edu:celebrate", {
+              detail: isStrong
+                ? {
+                    title: "جامد جداً! 🔥",
+                    message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو فخور بيك!`,
+                    tone: "happy",
+                  }
+                : {
+                    title: "بداية حلوة! 💪",
+                    message: `جبت ${data.accuracyPercent}% — راجع غلطاتك وهتكسّر الدنيا في الجولة الجاية!`,
+                    tone: "motivate",
+                  },
+            }),
+          );
         }
       } catch (err) {
         toast({

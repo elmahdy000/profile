@@ -43,6 +43,9 @@ interface EduStatusResponse {
   unresolvedMistakes: number;
   dailyChallengeCompleted?: boolean;
   whatsappNumber?: string;
+  solvedLast48h?: number;
+  accuracyLast48h?: number;
+  moodState?: "proud" | "normal" | "sad";
   hasCompletedDiagnostic: boolean;
   latestReadinessPct: number | null;
   inProgressDiagnostic: {
@@ -208,18 +211,21 @@ export function EduCompanion({
   const [focusRemainingSec, setFocusRemainingSec] = useState<number>(25 * 60);
   const [focusRunning, setFocusRunning] = useState<boolean>(false);
 
-  // Live celebration toast next to إيدو
-  const [celebration, setCelebration] = useState<{ title: string; message: string } | null>(null);
+  // Live celebration / empathetic reaction toast next to إيدو
+  const [celebration, setCelebration] = useState<{ title: string; message: string; tone?: "happy" | "sad" | "encourage" } | null>(null);
+  const [shakeTick, setShakeTick] = useState(0);
   const celebrationTimerRef = useRef<number | null>(null);
+  const initialMoodAnnouncedRef = useRef(false);
 
   const firstName = useMemo(() => getFirstName(studentName), [studentName]);
 
-  const triggerCelebration = useCallback((title: string, message: string) => {
-    setCelebration({ title, message });
+  const triggerCelebration = useCallback((title: string, message: string, tone: "happy" | "sad" | "encourage" = "happy") => {
+    setCelebration({ title, message, tone });
+    if (tone === "happy") setShakeTick((t) => t + 1);
     if (celebrationTimerRef.current) window.clearTimeout(celebrationTimerRef.current);
     celebrationTimerRef.current = window.setTimeout(() => {
       setCelebration(null);
-    }, 4500);
+    }, 5000);
   }, []);
 
   // Keep إيدو safely inside viewport on window resize
@@ -307,9 +313,9 @@ export function EduCompanion({
       if (detail?.busy) setOpen(false);
     };
     const onCelebrate = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ title?: string; message?: string }>).detail;
+      const detail = (ev as CustomEvent<{ title?: string; message?: string; tone?: "happy" | "sad" | "encourage" }>).detail;
       if (detail?.title) {
-        triggerCelebration(detail.title, detail.message || "عاش يا بطل! استمر كده!");
+        triggerCelebration(detail.title, detail.message || "جامد يا بطل! استمر كده!", detail.tone || "happy");
       }
     };
     window.addEventListener("edu:busy", onBusy);
@@ -350,6 +356,40 @@ export function EduCompanion({
       setLoadingStatus(false);
     }
   }, []);
+
+  // Fetch real live mood ONCE on mount so إيدو immediately reflects proud/normal/sad state!
+  useEffect(() => {
+    void fetchStatus();
+  }, [fetchStatus]);
+
+  // Announce empathetic mood once per browser session (never spammy!)
+  useEffect(() => {
+    if (!status || initialMoodAnnouncedRef.current || open || compact) return;
+    const sessionKey = "drelmahdy_edu_mood_greeted_v1";
+    try {
+      if (window.sessionStorage.getItem(sessionKey) === "1") {
+        initialMoodAnnouncedRef.current = true;
+        return;
+      }
+      window.sessionStorage.setItem(sessionKey, "1");
+    } catch {
+      // ignore
+    }
+    initialMoodAnnouncedRef.current = true;
+    if (status.moodState === "sad") {
+      triggerCelebration(
+        `زعلان منك يا ${firstName} 😔`,
+        "ماحلّيتش كتير اليومين دول! يلا 5 أسئلة دلوقتي وهفرح بيك وأرجع أزرق تاني 💪",
+        "sad",
+      );
+    } else if (status.moodState === "proud") {
+      triggerCelebration(
+        `جامد يا ${firstName}! 🔥`,
+        `حلّيت ${status.solvedLast48h ?? 0} سؤال اليومين دول — مستواك في الطالع، مكملين!`,
+        "happy",
+      );
+    }
+  }, [status, open, compact, firstName, triggerCelebration]);
 
   // Refresh real status once whenever panel opens or switches to coach/tab (never loop on `status`)
   useEffect(() => {
@@ -403,6 +443,16 @@ export function EduCompanion({
   const handleQuickAnswer = (optIdx: number) => {
     if (!quickQ || pickedOpt !== null) return;
     setPickedOpt(optIdx);
+    const isCorrect = optIdx === quickQ.correctIndex;
+    if (isCorrect) {
+      setShakeTick((t) => t + 1);
+      setStatus((prev) => {
+        if (!prev) return prev;
+        const nextSolved = (prev.solvedLast48h ?? 0) + 1;
+        const nextMood = nextSolved >= 12 ? "proud" : nextSolved >= 5 ? "normal" : prev.moodState;
+        return { ...prev, solvedLast48h: nextSolved, moodState: nextMood };
+      });
+    }
     void studentApi("/api/learning/edu/quick-answer", {
       method: "POST",
       body: JSON.stringify({ questionBankId: quickQ.questionBankId, selectedOption: optIdx }),
@@ -427,6 +477,19 @@ export function EduCompanion({
     : ["التشفير", "قانون مور", "PDCA", "الثقة الصفرية", "التحيز"];
   const activeComparison =
     EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
+
+  const isSadMood = status?.moodState === "sad" && celebration?.tone !== "happy";
+  const isProudMood = status?.moodState === "proud" || celebration?.tone === "happy";
+  const bodyColorStart = isSadMood ? "#DC2626" : isProudMood ? "#2563EB" : "#2563EB";
+  const bodyColorEnd = isSadMood ? "#991B1B" : isProudMood ? "#059669" : "#4F46E5";
+  const accentGlow = isSadMood ? "#FCA5A5" : isProudMood ? "#FBBF24" : "#38BDF8";
+  const eyeColor = isSadMood ? "#FCA5A5" : isProudMood ? "#FBBF24" : "#38BDF8";
+  const mouthColor = isSadMood ? "#FCA5A5" : "#34D399";
+  const mouthPath = isSadMood
+    ? "M 43 54 Q 50 48 57 54"
+    : isProudMood
+      ? "M 40 48 Q 50 57 60 48"
+      : "M 42 49 Q 50 55 58 49";
 
   const isPanelOnRightSide = typeof window !== "undefined" && pos.x > window.innerWidth / 2;
   const isPanelNearTop = typeof window !== "undefined" && pos.y < window.innerHeight * 0.45;
@@ -464,9 +527,9 @@ export function EduCompanion({
               onPointerCancel={handlePointerUp}
               aria-label="إظهار إيدو"
               title="اضغط لفتح إيدو أو اسحبه لأي مكان"
-              className={`h-10 w-10 rounded-full bg-[#2563EB]/90 hover:bg-[#1D4ED8] text-white shadow-lg ring-2 ring-background/80 grid place-items-center transition ${
-                dragging ? "cursor-grabbing scale-110" : "cursor-grab"
-              }`}
+              className={`h-10 w-10 rounded-full text-white shadow-lg ring-2 ring-background/80 grid place-items-center transition ${
+                isSadMood ? "bg-rose-600 hover:bg-rose-700" : "bg-[#2563EB]/90 hover:bg-[#1D4ED8]"
+              } ${dragging ? "cursor-grabbing scale-110" : "cursor-grab"}`}
             >
               <Sparkles className="h-4 w-4 text-sky-200" />
             </button>
@@ -489,76 +552,134 @@ export function EduCompanion({
               )}
 
               <motion.button
+                key={`edu-anim-${shakeTick}`}
                 type="button"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                animate={dragging ? { y: 0 } : { y: [0, -4, 0] }}
-                transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+                animate={
+                  dragging
+                    ? { y: 0, rotate: 0 }
+                    : shakeTick > 0 && celebration?.tone === "happy"
+                      ? { y: [0, -10, 0, -6, 0], rotate: [0, -9, 9, -6, 6, 0] }
+                      : isSadMood
+                        ? { y: [0, 2, 0], rotate: [0, -2, 0, 2, 0] }
+                        : { y: [0, -4, 0], rotate: 0 }
+                }
+                transition={
+                  shakeTick > 0 && celebration?.tone === "happy"
+                    ? { duration: 0.75, ease: "easeInOut" }
+                    : { duration: 3, repeat: Infinity, ease: "easeInOut" }
+                }
                 aria-label="إيدو — اسحبه لأي مكان أو اضغط لفتحه"
-                title="اسحب إيدو لأي مكان في الشاشة أو اضغط عليه لفتحه"
+                title={isSadMood ? "إيدو زعلان منك — اضغط نصالحه بـ 5 أسئلة!" : "اسحب إيدو لأي مكان في الشاشة أو اضغط عليه لفتحه"}
                 className={`relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center focus:outline-none ${
                   dragging ? "cursor-grabbing scale-105" : "cursor-grab"
                 }`}
               >
                 {!open && (
-                  <span className="absolute -top-0.5 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse z-10" />
+                  <span
+                    className={`absolute -top-0.5 right-0 h-3 w-3 rounded-full ring-2 ring-background animate-pulse z-10 ${
+                      isSadMood ? "bg-rose-500" : isProudMood ? "bg-amber-400" : "bg-emerald-500"
+                    }`}
+                  />
                 )}
                 <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md pointer-events-none">
                   <defs>
                     <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stopColor="#2563EB" />
-                      <stop offset="100%" stopColor="#4F46E5" />
+                      <stop offset="0%" stopColor={bodyColorStart} />
+                      <stop offset="100%" stopColor={bodyColorEnd} />
                     </linearGradient>
                     <linearGradient id="eduVisorGrad" x1="0" y1="0" x2="1" y2="1">
                       <stop offset="0%" stopColor="#0F172A" />
                       <stop offset="100%" stopColor="#1E293B" />
                     </linearGradient>
                   </defs>
-                  <ellipse cx="50" cy="103" rx="22" ry="4.5" fill="#2563EB" opacity="0.22" />
-                  <line x1="50" y1="18" x2="50" y2="10" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-                  <circle cx="50" cy="8" r="5" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+                  <ellipse cx="50" cy="103" rx="22" ry="4.5" fill={bodyColorStart} opacity="0.25" />
+                  <line x1="50" y1="18" x2="50" y2="10" stroke={accentGlow} strokeWidth="3" strokeLinecap="round" />
+                  <circle cx="50" cy="8" r="5" fill={accentGlow} />
                   <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
-                  <rect x="13" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
-                  <rect x="80" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
+                  <rect x="13" y="33" width="7" height="16" rx="3.5" fill={accentGlow} />
+                  <rect x="80" y="33" width="7" height="16" rx="3.5" fill={accentGlow} />
                   <rect x="27" y="26" width="46" height="30" rx="11" fill="url(#eduVisorGrad)" />
-                  <circle cx="40" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
-                  <circle cx="60" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+                  {isSadMood && (
+                    <>
+                      <line x1="34" y1="33" x2="44" y2="35.5" stroke="#FCA5A5" strokeWidth="2.2" strokeLinecap="round" />
+                      <line x1="66" y1="33" x2="56" y2="35.5" stroke="#FCA5A5" strokeWidth="2.2" strokeLinecap="round" />
+                    </>
+                  )}
+                  <circle cx="40" cy="40" r="4.6" fill={eyeColor} />
+                  <circle cx="60" cy="40" r="4.6" fill={eyeColor} />
                   <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
                   <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
                   <path
-                    d={celebration ? "M 40 48 Q 50 57 60 48" : "M 42 49 Q 50 55 58 49"}
+                    d={mouthPath}
                     fill="none"
-                    stroke="#34D399"
+                    stroke={mouthColor}
                     strokeWidth="2.6"
                     strokeLinecap="round"
                   />
                   <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
                   <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
-                  <circle cx="50" cy="80" r="3" fill="#34D399" />
-                  <path d="M 70 72 Q 86 64 89 52" fill="none" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
-                  <path d="M 30 72 Q 19 78 21 86" fill="none" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
+                  <circle cx="50" cy="80" r="3" fill={mouthColor} />
+                  <path
+                    d={isSadMood ? "M 70 74 Q 80 80 79 88" : "M 70 72 Q 86 64 89 52"}
+                    fill="none"
+                    stroke={accentGlow}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                  />
+                  <path d="M 30 72 Q 19 78 21 86" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
                 </svg>
-                <span className="mt-[-6px] rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-0.5 pointer-events-none">
+                <span
+                  className={`mt-[-6px] rounded-full text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-0.5 pointer-events-none ${
+                    isSadMood ? "bg-rose-700" : isProudMood ? "bg-emerald-600" : "bg-[#1D4ED8]"
+                  }`}
+                >
                   <Move className="h-2.5 w-2.5 opacity-80" />
-                  إيدو
+                  {isSadMood ? "زعلان" : "إيدو"}
                 </span>
               </motion.button>
             </div>
           )}
 
-          {/* Live Celebration Toast (auto-dismisses after 4.5s) */}
+          {/* Live Celebration / Empathetic Reaction Toast */}
           <AnimatePresence>
             {celebration && !open && (
               <motion.div
                 initial={{ opacity: 0, y: 10, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.94 }}
-                className={`absolute ${isPanelOnRightSide ? "right-full mr-2" : "left-full ml-2"} bottom-0 w-[230px] rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-card/95 backdrop-blur-md p-3 shadow-xl space-y-1`}
+                className={`absolute ${isPanelOnRightSide ? "right-full mr-2" : "left-full ml-2"} bottom-0 w-[245px] rounded-2xl border backdrop-blur-md p-3 shadow-xl space-y-1.5 ${
+                  celebration.tone === "sad"
+                    ? "border-rose-300 dark:border-rose-500/40 bg-rose-50/95 dark:bg-rose-950/90"
+                    : "border-emerald-300 dark:border-emerald-500/40 bg-card/95"
+                }`}
               >
-                <p className="text-xs font-black text-emerald-700 dark:text-emerald-300">{celebration.title}</p>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">{celebration.message}</p>
+                <p
+                  className={`text-xs font-black ${
+                    celebration.tone === "sad"
+                      ? "text-rose-700 dark:text-rose-200"
+                      : "text-emerald-700 dark:text-emerald-300"
+                  }`}
+                >
+                  {celebration.title}
+                </p>
+                <p className="text-[11px] text-foreground/85 leading-relaxed">{celebration.message}</p>
+                {celebration.tone === "sad" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCelebration(null);
+                      setOpen(true);
+                      setMode("quiz");
+                    }}
+                    className="mt-1 w-full h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black cursor-pointer"
+                  >
+                    يلا نحل ونصالح إيدو 💪
+                  </button>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -663,6 +784,31 @@ export function EduCompanion({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      {/* Empathetic Mood Banner inside Coach Tab */}
+                      {isSadMood ? (
+                        <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/15 p-3 space-y-2">
+                          <p className="text-xs font-black text-rose-800 dark:text-rose-200">
+                            زعلان منك يا {firstName} 😔 (حلّيت {status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)
+                          </p>
+                          <p className="text-[11px] text-rose-900/85 dark:text-rose-200/85 leading-relaxed">
+                            يلا شد حيلك وحل 5 أسئلة سريعة دلوقتي — وأنا هرجع أزرق ومبسوط بيك فوراً!
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setMode("quiz")}
+                            className="w-full h-8 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                          >
+                            يلا نصالح إيدو بسؤال سريع ⚡
+                          </button>
+                        </div>
+                      ) : isProudMood ? (
+                        <div className="rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5">
+                          <p className="text-xs font-black text-emerald-800 dark:text-emerald-300">
+                            جامد يا {firstName}! 🔥 حلّيت {status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيك!
+                          </p>
+                        </div>
+                      ) : null}
+
                       {/* Pomodoro Focus Timer Card */}
                       <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-500/10 p-3 flex items-center justify-between gap-2">
                         <div className="min-w-0">

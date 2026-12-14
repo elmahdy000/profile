@@ -147,6 +147,15 @@ export function MistakeHubTab({
       setResolvingId(mistakeId);
       await studentApi(`/api/learning/mistakes/${mistakeId}/resolve`, { method: "POST" });
       toast({ title: "عاش يا بطل! كده السؤال تمام واتشال من غلطاتك ✓" });
+      window.dispatchEvent(
+        new CustomEvent("edu:celebrate", {
+          detail: {
+            title: "جامد يا بطل! 🔥",
+            message: "قفّلت غلطة من غلطاتك واتشالت أوتوماتيك ✓",
+            tone: "happy",
+          },
+        }),
+      );
       await loadMistakes();
       window.dispatchEvent(new Event("kholasa:mistakes-updated"));
     } catch (err: any) {
@@ -203,6 +212,20 @@ export function MistakeHubTab({
         body: JSON.stringify({ answers }),
       });
       setPracticeResult(res);
+      if (res.correctCount > 0) {
+        window.dispatchEvent(
+          new CustomEvent("edu:celebrate", {
+            detail: {
+              title:
+                res.correctCount === res.total
+                  ? "جامد جداً! قفّلت كل الغلطات 🔥"
+                  : "عاش يا بطل! 💪",
+              message: `صححت ${res.correctCount} من ${res.total} غلطة — مستواك بيطلع لفوق!`,
+              tone: "happy",
+            },
+          }),
+        );
+      }
       await loadMistakes();
       window.dispatchEvent(new Event("kholasa:mistakes-updated"));
       window.scrollTo({ top: 0, behavior: "smooth" });

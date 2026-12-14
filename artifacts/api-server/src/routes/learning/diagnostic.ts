@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   db,
   diagnosticAssessmentsTable,
+  duelAnswersTable,
   lessonKholasaMaterialsTable,
   questionBankTable,
   siteSettingsTable,
@@ -1128,7 +1129,8 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
     const track = getDiagnosticTrack(student);
 
     const todayKey = getCairoDayKey();
-    const [attempts, activePlanRows, mistakeRow, dailyRow, waRow] = await Promise.all([
+    const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const [attempts, activePlanRows, mistakeRow, dailyRow, waRow, recentAnswersRow] = await Promise.all([
       db
         .select()
         .from(diagnosticAssessmentsTable)
@@ -1173,8 +1175,40 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         .where(eq(siteSettingsTable.key, "contact_whatsapp"))
         .limit(1)
         .then((r) => r[0]),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          correct: sql<number>`count(*) filter (where ${duelAnswersTable.isCorrect} = true)::int`,
+        })
+        .from(duelAnswersTable)
+        .where(
+          and(
+            eq(duelAnswersTable.studentId, student.id),
+            gte(duelAnswersTable.answeredAt, fortyEightHoursAgo),
+          ),
+        )
+        .then((r) => r[0]),
     ]);
     const whatsappDigits = String(waRow?.value || "201066711545").replace(/\D/g, "") || "201066711545";
+
+    // Count recent diagnostic answers in last 48h as well
+    let recentDiagAnswers = 0;
+    for (const a of attempts) {
+      if (a.updatedAt && new Date(a.updatedAt).getTime() >= fortyEightHoursAgo.getTime()) {
+        recentDiagAnswers += Object.keys(a.answers || {}).length;
+      }
+    }
+    const solvedLast48h = (recentAnswersRow?.total ?? 0) + recentDiagAnswers;
+    const accuracyLast48h =
+      (recentAnswersRow?.total ?? 0) > 0
+        ? Math.round(((recentAnswersRow?.correct ?? 0) / (recentAnswersRow?.total ?? 1)) * 100)
+        : 0;
+    const moodState: "proud" | "normal" | "sad" =
+      solvedLast48h >= 12 || (solvedLast48h >= 8 && accuracyLast48h >= 75)
+        ? "proud"
+        : solvedLast48h < 5
+          ? "sad"
+          : "normal";
 
     const inProgress = attempts.find((a) => a.status === "in_progress") || null;
     const latestCompleted = attempts.find((a) => a.status === "completed") || null;
@@ -1218,6 +1252,9 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       unresolvedMistakes: mistakeRow?.count ?? 0,
       dailyChallengeCompleted: Boolean(dailyRow?.completed),
       whatsappNumber: whatsappDigits,
+      solvedLast48h,
+      accuracyLast48h,
+      moodState,
       hasCompletedDiagnostic: Boolean(latestCompleted),
       latestReadinessPct: latestCompleted?.readinessPct ?? null,
       inProgressDiagnostic: inProgress

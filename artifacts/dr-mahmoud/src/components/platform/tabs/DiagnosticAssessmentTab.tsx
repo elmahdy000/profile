@@ -390,6 +390,15 @@ export function DiagnosticAssessmentTab({
         title: "تم إصدار تقرير مستواك وخطة المذاكرة بنجاح! 🎯",
         description: "شوف تحليل كل وحدة ودرس وابدأ خطة التحسين فوراً.",
       });
+      window.dispatchEvent(
+        new CustomEvent("edu:celebrate", {
+          detail: {
+            title: "جامد يا بطل! 🎯",
+            message: "خلّصت التقييم الشامل وخطة مذاكرتك جاهزة!",
+            tone: "happy",
+          },
+        }),
+      );
       await loadOverview("report");
     } catch (err: unknown) {
       toast({
@@ -419,8 +428,19 @@ export function DiagnosticAssessmentTab({
         window.dispatchEvent(
           new CustomEvent("edu:celebrate", {
             detail: {
-              title: `عاش يا بطل! قفّلت اليوم ${dayNumber} 🎉`,
+              title: `جامد يا بطل! قفّلت اليوم ${dayNumber} 🎉`,
               message: `إنجازك في الخطة وصل ${res.studyPlan.progressPct}% — استمر كده!`,
+              tone: "happy",
+            },
+          }),
+        );
+      } else if (nextDone) {
+        window.dispatchEvent(
+          new CustomEvent("edu:celebrate", {
+            detail: {
+              title: "جامد! خطوة اتقفلت ✓",
+              message: `إنجازك في خطة المذاكرة وصل ${res.studyPlan.progressPct}% — كمّل!`,
+              tone: "happy",
             },
           }),
         );
