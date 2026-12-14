@@ -145,6 +145,8 @@ interface MemoSettings {
   showPageNumbers?: boolean;
   groupByLesson?: boolean;
   showCoverPage?: boolean;
+  coverImageDataUrl?: string;
+  coverImageFit?: "cover" | "contain";
   coverStageText?: string;
   coverAcademicYear?: string;
   coverContactText?: string;
@@ -1764,11 +1766,20 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     // Build final pages array with optional Cover Page + Auto Table of Contents (with real page numbers!)
     const finalPages: StudioPage[] = [];
-    const hasCover = Boolean(settings.showCoverPage);
+    const hasCover = Boolean(settings.showCoverPage || settings.coverImageDataUrl);
     const hasToc = Boolean(settings.showTableOfContents);
     const contentStartOffset = (hasCover ? 1 : 0) + (hasToc ? 1 : 0);
 
     if (hasCover) {
+      if (settings.coverImageDataUrl) {
+        const fitMode = settings.coverImageFit === "contain" ? "contain" : "cover";
+        const coverImgHtml = `
+          <div style="width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#ffffff;display:flex;align-items:center;justify-content:center;">
+            <img src="${settings.coverImageDataUrl}" alt="Memo Cover" style="width:100%;height:100%;object-fit:${fitMode};display:block;" />
+          </div>
+        `;
+        finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverImgHtml });
+      } else {
       const sliceQs = arrangedQuestions.slice(0, max);
       const unitMap = new Map<string, { lessons: Set<string>; count: number }>();
       let mcqCount = 0;
@@ -1808,6 +1819,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         modelBadge: modelBadgeText || undefined,
       });
       finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverHtml });
+      }
     }
 
     if (hasToc) {
@@ -1979,8 +1991,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     let htmlPages = "";
     pages.forEach((pageData, pageIdx) => {
       if (pageData.pageKind === "cover" && pageData.rawHtml) {
+        const coverPad = settings.coverImageDataUrl ? "0mm" : "12mm";
         htmlPages += `
-          <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:12mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
+          <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:${coverPad};overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
             ${pageData.rawHtml}
           </div>
         `;
@@ -4216,6 +4229,17 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
+                <label className="flex items-center justify-between text-xs cursor-pointer rounded-lg bg-amber-500/10 border border-amber-500/30 px-2.5 py-2">
+                  <span className="font-bold text-foreground">إظهار الإجابات النموذجية تحت الأسئلة (اختياري):</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.showAnswers)}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, showAnswers: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-amber-600 rounded cursor-pointer"
+                  />
+                </label>
                 <label className="flex items-center justify-between text-xs cursor-pointer">
                   <span>إظهار التفسير وسبب الإجابة:</span>
                   <input
@@ -4247,17 +4271,101 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                   <span>إضافات التميّز والطباعة الاحترافية:</span>
                 </div>
 
-                {/* 1. Auto Cover Page */}
+                {/* 1. Custom Cover Image Upload OR Auto Cover Page */}
                 <label className="flex items-center justify-between text-xs cursor-pointer">
-                  <span className="font-bold">صفحة غلاف A4 فخمة تلقائية:</span>
+                  <span className="font-bold">صفحة غلاف A4 في أول المذكرة (صورة مخصصة أو تلقائي):</span>
                   <input
                     type="checkbox"
-                    checked={Boolean(settings.showCoverPage)}
-                    onChange={(e) => setSettings((s) => ({ ...s, showCoverPage: e.target.checked }))}
+                    checked={Boolean(settings.showCoverPage || settings.coverImageDataUrl)}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        showCoverPage: e.target.checked,
+                        coverImageDataUrl: e.target.checked ? s.coverImageDataUrl : undefined,
+                      }))
+                    }
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
-                {settings.showCoverPage && (
+
+                <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-foreground">
+                      رفع صورة غلاف للمذكرة (للغات / عام):
+                    </span>
+                    {settings.coverImageDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings((s) => ({ ...s, coverImageDataUrl: undefined }))
+                        }
+                        className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        حذف الصورة
+                      </button>
+                    )}
+                  </div>
+                  <label className="flex items-center justify-center gap-1.5 w-full h-8 rounded-lg bg-primary hover:bg-primary/90 text-white text-[11px] font-bold cursor-pointer transition">
+                    <span>{settings.coverImageDataUrl ? "تغيير صورة الغلاف" : "اختيار صورة غلاف من جهازك (JPG / PNG)"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+                          if (!dataUrl) return;
+                          setSettings((s) => ({
+                            ...s,
+                            showCoverPage: true,
+                            coverImageDataUrl: dataUrl,
+                            coverImageFit: s.coverImageFit || "cover",
+                          }));
+                        };
+                        reader.readAsDataURL(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {settings.coverImageDataUrl && (
+                    <div className="space-y-1.5">
+                      <img
+                        src={settings.coverImageDataUrl}
+                        alt="معاينة الغلاف"
+                        className="w-full h-28 object-cover rounded-lg border border-border"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSettings((s) => ({ ...s, coverImageFit: "cover" }))}
+                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                            (settings.coverImageFit || "cover") === "cover"
+                              ? "bg-primary text-white border-primary"
+                              : "bg-background text-muted-foreground border-border"
+                          }`}
+                        >
+                          ملء صفحة A4 بالكامل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSettings((s) => ({ ...s, coverImageFit: "contain" }))}
+                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                            settings.coverImageFit === "contain"
+                              ? "bg-primary text-white border-primary"
+                              : "bg-background text-muted-foreground border-border"
+                          }`}
+                        >
+                          احتواء كامل بدون قص
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {settings.showCoverPage && !settings.coverImageDataUrl && (
                   <div className="pr-3 border-r-2 border-primary/30 space-y-1.5">
                     <input
                       type="text"
@@ -4999,7 +5107,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                           fontSize: `${settings.fontSize}pt`,
                           lineHeight: `${settings.lineHeight}`,
                           padding: isCoverPage
-                            ? "12mm"
+                            ? settings.coverImageDataUrl
+                              ? "0mm"
+                              : "12mm"
                             : `${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm`,
                           position: "relative",
                           display: "flex",
