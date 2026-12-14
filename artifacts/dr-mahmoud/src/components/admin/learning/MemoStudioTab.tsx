@@ -711,6 +711,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   ]);
   const [lessonAllocations, setLessonAllocations] = useState<Record<string, { mcq: number; tf: number; essay: number }>>({});
   const [targetBatchCount, setTargetBatchCount] = useState<number>(20);
+  const [isPrinting, setIsPrinting] = useState<boolean>(false);
 
   // Settings State
   const [settings, setSettings] = useState<MemoSettings>(() => {
@@ -1933,193 +1934,217 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     });
   };
 
-  // Print via iframe (matches Clean Editorial Masthead + 1-col / 2-col layout verbatim)
+  // Print via iframe (matches Clean Editorial Masthead + 1-col / 2-col layout verbatim, optimized for large memos)
   const executeIframePrint = () => {
     if (!pages || pages.length === 0) {
       toast({ variant: "destructive", description: "لا توجد صفحات جاهزة للطباعة." });
       return;
     }
+    if (isPrinting) return;
 
-    const oldIframe = document.getElementById("memo-print-iframe");
-    if (oldIframe && document.body.contains(oldIframe)) {
-      document.body.removeChild(oldIframe);
+    setIsPrinting(true);
+    if (pages.length >= 60) {
+      toast({ description: `جاري تجهيز ${pages.length} صفحة للطباعة... يُرجى الانتظار لحظات.` });
     }
 
-    const iframe = document.createElement("iframe");
-    iframe.id = "memo-print-iframe";
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
+    requestAnimationFrame(() => {
+      try {
+        const oldIframe = document.getElementById("memo-print-iframe");
+        if (oldIframe && document.body.contains(oldIframe)) {
+          document.body.removeChild(oldIframe);
+        }
 
-    const doc = iframe.contentWindow?.document;
-    if (!doc) {
-      toast({ variant: "destructive", description: "تعذر فتح نافذة الطباعة." });
-      return;
-    }
+        const iframe = document.createElement("iframe");
+        iframe.id = "memo-print-iframe";
+        iframe.style.position = "fixed";
+        iframe.style.right = "0";
+        iframe.style.bottom = "0";
+        iframe.style.width = "0";
+        iframe.style.height = "0";
+        iframe.style.border = "0";
+        document.body.appendChild(iframe);
 
-    const cleanTitle = escapeMemoHtml(sanitizeMemoText(settings.headerText) || "مذكرة تدريبات وبنك أسئلة A4");
-    const cleanSub = escapeMemoHtml(sanitizeMemoText(settings.subHeaderText) || "");
-    const theme = getThemeConfig(settings.templateStyle);
-    const isTwoCol = settings.layoutColumns === 2;
-    const isRtlDoc = settings.contentDir === "rtl";
-    const badgeText =
-      settings.templateStyle === "exam"
-        ? "ورقة اختبار رسمي"
-        : settings.templateStyle === "tech"
-          ? "بنك الأسئلة والتقييمات"
-          : settings.templateStyle === "emerald"
-            ? "التقييم الشامل والتدريبات"
-            : "مذكرة تدريبات وبنك أسئلة";
+        const doc = iframe.contentWindow?.document;
+        if (!doc) {
+          setIsPrinting(false);
+          toast({ variant: "destructive", description: "تعذر فتح نافذة الطباعة." });
+          return;
+        }
 
-    const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
-    const rawWmLogo = (settings.watermarkLogoUrl || "/logo.webp").trim();
-    const resolvedWmLogo = rawWmLogo.startsWith("/") ? `${window.location.origin}${rawWmLogo}` : rawWmLogo;
-    const watermarkHtml = settings.showWatermark
-      ? buildWatermarkLayerHtml({
-          type: settings.watermarkType || "logo",
-          text: settings.watermarkText,
-          logoUrl: resolvedWmLogo,
-          opacity: settings.watermarkOpacity,
-          logoSizeMm: settings.watermarkLogoSizeMm || 95,
-        })
-      : "";
+        const cleanTitle = escapeMemoHtml(sanitizeMemoText(settings.headerText) || "مذكرة تدريبات وبنك أسئلة A4");
+        const cleanSub = escapeMemoHtml(sanitizeMemoText(settings.subHeaderText) || "");
+        const theme = getThemeConfig(settings.templateStyle);
+        const isTwoCol = settings.layoutColumns === 2;
+        const isRtlDoc = settings.contentDir === "rtl";
+        const badgeText =
+          settings.templateStyle === "exam"
+            ? "ورقة اختبار رسمي"
+            : settings.templateStyle === "tech"
+              ? "بنك الأسئلة والتقييمات"
+              : settings.templateStyle === "emerald"
+                ? "التقييم الشامل والتدريبات"
+                : "مذكرة تدريبات وبنك أسئلة";
 
-    let htmlPages = "";
-    pages.forEach((pageData, pageIdx) => {
-      if (pageData.pageKind === "cover" && pageData.rawHtml) {
-        const coverPad = settings.coverImageDataUrl ? "0mm" : "12mm";
-        htmlPages += `
-          <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;page-break-after:always;padding:${coverPad};overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
-            ${pageData.rawHtml}
-          </div>
-        `;
-        return;
-      }
+        const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
+        const rawWmLogo = (settings.watermarkLogoUrl || "/logo.webp").trim();
+        const resolvedWmLogo = rawWmLogo.startsWith("/") ? `${window.location.origin}${rawWmLogo}` : rawWmLogo;
+        const watermarkHtml = settings.showWatermark
+          ? buildWatermarkLayerHtml({
+              type: settings.watermarkType || "logo",
+              text: settings.watermarkText,
+              logoUrl: resolvedWmLogo,
+              opacity: settings.watermarkOpacity,
+              logoSizeMm: settings.watermarkLogoSizeMm || 95,
+            })
+          : "";
 
-      const isP1 = pageIdx === firstContentPageIdx;
-      const topPaddingMm = isP1 ? region.top : region.contTop;
-      const effectiveBadge = modelBadgeText
-        ? `${settings.showAnswers ? "نموذج إجابة المعلم" : badgeText} — ${modelBadgeText}`
-        : settings.showAnswers
-          ? "نموذج إجابة المعلم"
-          : badgeText;
+        const cleanFooter = escapeMemoHtml(sanitizeMemoText(settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي"));
+        const footerJustify = settings.numPosition === "center" ? "center" : "space-between";
+        const footerQrHtml = settings.showQrCode && qrDataUrl && !settings.showCoverPage
+          ? `<img src="${qrDataUrl}" alt="QR" class="p-qr" />`
+          : "";
+        const footerLeftSpan = `<span class="p-foot-left">${footerQrHtml}${cleanFooter}</span>`;
+        const minimalContHeader = `<div class="p-cont-head"><span class="p-cont-t">${cleanTitle}${modelBadgeText ? ` (${escapeMemoHtml(modelBadgeText)})` : ""}</span><span class="p-cont-b">د. محمود المهدي</span></div>`;
+        const effectiveBadge = modelBadgeText
+          ? `${settings.showAnswers ? "نموذج إجابة المعلم" : badgeText} — ${modelBadgeText}`
+          : settings.showAnswers
+            ? "نموذج إجابة المعلم"
+            : badgeText;
 
-      let pHeader = "";
-      if (isP1 && settings.headerEnabled) {
-        const showBrand = settings.showTopBrandLine !== false;
-        const showBadge = settings.showDocTypeBadge !== false;
-        const showTitle = settings.showMainTitle !== false;
-        const showSub = settings.showSubHeader !== false;
-        pHeader = `
-          <div style="width:100%;margin-bottom:3mm;padding-bottom:2mm;border-bottom:${theme.headerBorder};color:#0f172a;box-sizing:border-box;">
-            ${showBrand || showBadge ? `<div style="display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:1.4mm;font-size:7.8pt;font-weight:700;color:${theme.drSubTextColor};">
-              <span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
-              <span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? effectiveBadge : modelBadgeText}</span>
-            </div>` : ""}
-            ${showTitle || (showSub && cleanSub) ? `<div style="width:100%;padding:0 1mm;text-align:center;">
-              ${showTitle ? `<div style="font-size:12.5pt;font-weight:800;line-height:1.35;color:#0f172a;word-break:normal;overflow-wrap:anywhere;">${cleanTitle}</div>` : ""}
-              ${showSub && cleanSub ? `<div style="font-size:8.4pt;font-weight:500;margin-top:0.8mm;color:#475569;line-height:1.35;word-break:normal;overflow-wrap:anywhere;">${cleanSub}</div>` : ""}
-            </div>` : ""}
-          </div>
-        `;
-      } else if (!isP1 && settings.continuationHeader === "minimal") {
-        pHeader = `
-          <div style="width:100%;display:flex;align-items:center;justify-content:space-between;padding-bottom:1.2mm;margin-bottom:2.8mm;border-bottom:1px solid ${theme.cardBorderColor};color:#475569;box-sizing:border-box;">
-            <span style="font-size:7.8pt;font-weight:700;">${cleanTitle}${modelBadgeText ? ` (${escapeMemoHtml(modelBadgeText)})` : ""}</span>
-            <span style="font-size:7.5pt;font-weight:600;">د. محمود المهدي</span>
-          </div>
-        `;
-      }
+        let p1HeaderHtml = "";
+        if (settings.headerEnabled) {
+          const showBrand = settings.showTopBrandLine !== false;
+          const showBadge = settings.showDocTypeBadge !== false;
+          const showTitle = settings.showMainTitle !== false;
+          const showSub = settings.showSubHeader !== false;
+          p1HeaderHtml = `<div class="p1-head">${showBrand || showBadge ? `<div class="p1-top"><span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span><span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? effectiveBadge : modelBadgeText}</span></div>` : ""}${showTitle || (showSub && cleanSub) ? `<div class="p1-titles">${showTitle ? `<div class="p1-title">${cleanTitle}</div>` : ""}${showSub && cleanSub ? `<div class="p1-sub">${cleanSub}</div>` : ""}</div>` : ""}</div>`;
+        }
 
-      const pStudent = isP1 && settings.studentFields ? studentStripHtml : "";
-      const pExamMeta = isP1 && examMetaBarHtml ? examMetaBarHtml : "";
-      const col1Html = pageData.col1.map((item) => item.html).join("");
-      const col2Html = pageData.col2.map((item) => item.html).join("");
-      const questionsBody = pageData.rawHtml
-        ? pageData.rawHtml
-        : isTwoCol
-          ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;align-items:start;width:100%;position:relative;">
-               <div style="min-width:0;">${col1Html}</div>
-               <div style="min-width:0;${pageData.col2.length > 0 ? `border-${isRtlDoc ? "right" : "left"}:1px solid #e2e8f0;padding-${isRtlDoc ? "right" : "left"}:3mm;` : ""}">${col2Html}</div>
-             </div>`
-          : col1Html;
+        const htmlChunks: string[] = [];
+        const displayTotalPages = (settings.pageStart || 1) + pages.length - 1;
+        const pageStartNum = settings.pageStart || 1;
 
-      const displayPageNo = (settings.pageStart || 1) + pageIdx;
-      const displayTotalPages = (settings.pageStart || 1) + pages.length - 1;
-      const pageNumStr = settings.showTotalPages
-        ? `صفحة ${displayPageNo} من ${displayTotalPages}`
-        : `صفحة ${displayPageNo}`;
-      const cleanFooter = escapeMemoHtml(sanitizeMemoText(settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي"));
-      const footerJustify = settings.numPosition === "center" ? "center" : "space-between";
-      const pageNumHtml = settings.showPageNumbers !== false ? `<span style="font-weight:700;color:${theme.accentColor};">${pageNumStr}</span>` : "";
-      const footerQrHtml = settings.showQrCode && qrDataUrl && !settings.showCoverPage
-        ? `<img src="${qrDataUrl}" alt="QR" style="width:7.5mm;height:7.5mm;display:inline-block;vertical-align:middle;margin-inline-end:1.5mm;border-radius:0.8mm;" />`
-        : "";
-      const footerLeftSpan = `<span style="display:inline-flex;align-items:center;">${footerQrHtml}${cleanFooter}</span>`;
-      const footerInner =
-        settings.numPosition === "right"
-          ? `${pageNumHtml}${footerLeftSpan}`
-          : settings.numPosition === "center"
-            ? `<div style="display:flex;flex-direction:column;align-items:center;gap:0.5mm;">${footerLeftSpan}${pageNumHtml}</div>`
-            : `${footerLeftSpan}${pageNumHtml}`;
+        for (let pageIdx = 0; pageIdx < pages.length; pageIdx++) {
+          const pageData = pages[pageIdx];
+          if (pageData.pageKind === "cover" && pageData.rawHtml) {
+            const coverPad = settings.coverImageDataUrl ? "0mm" : "12mm";
+            htmlChunks.push(`<div class="print-page print-cover" style="padding:${coverPad};">${pageData.rawHtml}</div>`);
+            continue;
+          }
 
-      const footerBlock = settings.showFooter !== false
-        ? `<div style="flex-shrink:0;margin-top:2mm;display:flex;justify-content:${footerJustify};align-items:center;font-size:7.6pt;font-weight:600;color:#64748b;border-top:1px solid #cbd5e1;padding-top:1.2mm;background:#ffffff;position:relative;z-index:1;">${footerInner}</div>`
-        : "";
+          const isP1 = pageIdx === firstContentPageIdx;
+          const pHeader = isP1
+            ? p1HeaderHtml
+            : settings.continuationHeader === "minimal"
+              ? minimalContHeader
+              : "";
 
-      htmlPages += `
-        <div class="print-page" style="box-sizing:border-box;width:210mm;height:297mm;position:relative;display:flex;flex-direction:column;page-break-after:always;padding:${topPaddingMm}mm ${region.right}mm ${Math.max(region.bottom, 8)}mm ${region.left}mm;overflow:hidden;background:#ffffff;font-size:${settings.fontSize}pt;line-height:${settings.lineHeight};">
-          ${watermarkHtml}
-          <div style="flex-shrink:0;position:relative;z-index:1;">${pHeader}${pStudent}${pExamMeta}</div>
-          <div style="flex:1 1 auto;min-height:0;overflow:hidden;width:100%;box-sizing:border-box;position:relative;z-index:1;">
-            ${questionsBody}
-            ${pageData.trailerHtml || ""}
-          </div>
-          ${footerBlock}
-        </div>
-      `;
-    });
+          const pStudent = isP1 && settings.studentFields ? studentStripHtml : "";
+          const pExamMeta = isP1 && examMetaBarHtml ? examMetaBarHtml : "";
+          const col1Html = pageData.col1.map((item) => item.html).join("");
+          const col2Html = pageData.col2.map((item) => item.html).join("");
+          const questionsBody = pageData.rawHtml
+            ? pageData.rawHtml
+            : isTwoCol
+              ? `<div class="p-2col"><div class="p-col">${col1Html}</div><div class="p-col${pageData.col2.length > 0 ? " p-col-sep" : ""}">${col2Html}</div></div>`
+              : col1Html;
 
-    doc.open();
-    doc.write(`
-      <!DOCTYPE html>
-      <html dir="${settings.contentDir}">
-      <head>
-        <title>${cleanTitle}</title>
-        <link rel="stylesheet" href="${MEMO_GOOGLE_FONTS_URL}" />
-        <style>
-          @page { size: A4 portrait; margin: 0; }
-          * { box-sizing: border-box; }
-          body { margin: 0; padding: 0; font-family: ${settings.fontSelect}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          .print-page { page-break-after: always; break-after: page; }
-          .print-page:last-child { page-break-after: avoid; break-after: avoid; }
-        </style>
-      </head>
-      <body>
-        ${htmlPages}
-        <script>
-          window.onload = function() {
-            var triggerPrint = function() {
-              setTimeout(function() {
-                window.focus();
-                window.print();
-              }, 250);
-            };
-            if (document.fonts && document.fonts.ready) {
-              document.fonts.ready.then(triggerPrint, triggerPrint);
-            } else {
-              triggerPrint();
-            }
+          const displayPageNo = pageStartNum + pageIdx;
+          const pageNumStr = settings.showTotalPages
+            ? `صفحة ${displayPageNo} من ${displayTotalPages}`
+            : `صفحة ${displayPageNo}`;
+          const pageNumHtml = settings.showPageNumbers !== false ? `<span class="p-num">${pageNumStr}</span>` : "";
+          const footerInner =
+            settings.numPosition === "right"
+              ? `${pageNumHtml}${footerLeftSpan}`
+              : settings.numPosition === "center"
+                ? `<div class="p-foot-center">${footerLeftSpan}${pageNumHtml}</div>`
+                : `${footerLeftSpan}${pageNumHtml}`;
+
+          const footerBlock = settings.showFooter !== false
+            ? `<div class="p-foot">${footerInner}</div>`
+            : "";
+
+          htmlChunks.push(
+            `<div class="print-page${isP1 ? " print-page-p1" : ""}">${watermarkHtml}<div class="p-head">${pHeader}${pStudent}${pExamMeta}</div><div class="p-body">${questionsBody}${pageData.trailerHtml || ""}</div>${footerBlock}</div>`
+          );
+        }
+
+        const sepSide = isRtlDoc ? "right" : "left";
+        const bottomPadMm = Math.max(region.bottom, 8);
+        const resetTimer = window.setTimeout(() => setIsPrinting(false), 8000);
+        if (iframe.contentWindow) {
+          iframe.contentWindow.onafterprint = () => {
+            window.clearTimeout(resetTimer);
+            setIsPrinting(false);
           };
-        </script>
-      </body>
-      </html>
-    `);
-    doc.close();
+        }
+
+        doc.open();
+        doc.write(`<!DOCTYPE html>
+<html dir="${settings.contentDir}">
+<head>
+<title>${cleanTitle}</title>
+<link rel="stylesheet" href="${MEMO_GOOGLE_FONTS_URL}" />
+<style>
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0; font-family: ${settings.fontSelect}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.print-page { width: 210mm; height: 297mm; position: relative; display: flex; flex-direction: column; page-break-after: always; break-after: page; padding: ${region.contTop}mm ${region.right}mm ${bottomPadMm}mm ${region.left}mm; overflow: hidden; background: #ffffff; font-size: ${settings.fontSize}pt; line-height: ${settings.lineHeight}; }
+.print-page-p1 { padding-top: ${region.top}mm; }
+.print-cover { display: block; }
+.print-page:last-child { page-break-after: avoid; break-after: avoid; }
+.p-head { flex-shrink: 0; position: relative; z-index: 1; }
+.p-body { flex: 1 1 auto; min-height: 0; overflow: hidden; width: 100%; position: relative; z-index: 1; }
+.p-foot { flex-shrink: 0; margin-top: 2mm; display: flex; justify-content: ${footerJustify}; align-items: center; font-size: 7.6pt; font-weight: 600; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 1.2mm; background: #ffffff; position: relative; z-index: 1; }
+.p-foot-left { display: inline-flex; align-items: center; }
+.p-foot-center { display: flex; flex-direction: column; align-items: center; gap: 0.5mm; }
+.p-num { font-weight: 700; color: ${theme.accentColor}; }
+.p-qr { width: 7.5mm; height: 7.5mm; display: inline-block; vertical-align: middle; margin-inline-end: 1.5mm; border-radius: 0.8mm; }
+.p-2col { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6mm; align-items: start; width: 100%; position: relative; }
+.p-col { min-width: 0; }
+.p-col-sep { border-${sepSide}: 1px solid #e2e8f0; padding-${sepSide}: 3mm; }
+.p-cont-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding-bottom: 1.2mm; margin-bottom: 2.8mm; border-bottom: 1px solid ${theme.cardBorderColor}; color: #475569; }
+.p-cont-t { font-size: 7.8pt; font-weight: 700; }
+.p-cont-b { font-size: 7.5pt; font-weight: 600; }
+.p1-head { width: 100%; margin-bottom: 3mm; padding-bottom: 2mm; border-bottom: ${theme.headerBorder}; color: #0f172a; }
+.p1-top { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 1.4mm; font-size: 7.8pt; font-weight: 700; color: ${theme.drSubTextColor}; }
+.p1-titles { width: 100%; padding: 0 1mm; text-align: center; }
+.p1-title { font-size: 12.5pt; font-weight: 800; line-height: 1.35; color: #0f172a; word-break: normal; overflow-wrap: anywhere; }
+.p1-sub { font-size: 8.4pt; font-weight: 500; margin-top: 0.8mm; color: #475569; line-height: 1.35; word-break: normal; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+${htmlChunks.join("")}
+<script>
+(function(){
+  var printed = false;
+  function doPrint() {
+    if (printed) return;
+    printed = true;
+    window.focus();
+    window.print();
+  }
+  window.onload = function() {
+    var fallback = setTimeout(doPrint, 1500);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() { clearTimeout(fallback); setTimeout(doPrint, 120); }, function() { clearTimeout(fallback); doPrint(); });
+    } else {
+      clearTimeout(fallback);
+      setTimeout(doPrint, 150);
+    }
+  };
+})();
+</script>
+</body>
+</html>`);
+        doc.close();
+      } catch (err) {
+        console.error("Print iframe error:", err);
+        setIsPrinting(false);
+        toast({ variant: "destructive", description: "حدث خطأ أثناء تجهيز الطباعة." });
+      }
+    });
   };
 
   const handlePrint = () => {
@@ -2825,10 +2850,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           <Button
             type="button"
             onClick={handlePrint}
-            className="bg-primary hover:bg-primary/90 text-white font-black text-xs flex items-center gap-1.5 h-8 px-3.5 cursor-pointer shadow-md shadow-primary/20"
+            disabled={isPrinting}
+            className="bg-primary hover:bg-primary/90 text-white font-black text-xs flex items-center gap-1.5 h-8 px-3.5 cursor-pointer shadow-md shadow-primary/20 disabled:opacity-70"
           >
-            <Printer className="h-3.5 w-3.5" />
-            <span>طباعة / PDF (A4)</span>
+            {isPrinting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+            <span>{isPrinting ? `جاري تجهيز ${pages.length} صفحة...` : "طباعة / PDF (A4)"}</span>
           </Button>
 
           <Button
@@ -4316,14 +4342,38 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                         if (!file) return;
                         const reader = new FileReader();
                         reader.onload = () => {
-                          const dataUrl = typeof reader.result === "string" ? reader.result : "";
-                          if (!dataUrl) return;
-                          setSettings((s) => ({
-                            ...s,
-                            showCoverPage: true,
-                            coverImageDataUrl: dataUrl,
-                            coverImageFit: s.coverImageFit || "cover",
-                          }));
+                          const rawDataUrl = typeof reader.result === "string" ? reader.result : "";
+                          if (!rawDataUrl) return;
+                          const applyCover = (finalUrl: string) =>
+                            setSettings((s) => ({
+                              ...s,
+                              showCoverPage: true,
+                              coverImageDataUrl: finalUrl,
+                              coverImageFit: s.coverImageFit || "cover",
+                            }));
+                          // Auto-compress large cover images to crisp 200-DPI A4 JPEG so PDF export stays fast
+                          const img = new Image();
+                          img.onload = () => {
+                            try {
+                              const maxW = 1654;
+                              const maxH = 2339;
+                              const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+                              const canvas = document.createElement("canvas");
+                              canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+                              canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+                              const ctx = canvas.getContext("2d");
+                              if (!ctx) return applyCover(rawDataUrl);
+                              ctx.fillStyle = "#ffffff";
+                              ctx.fillRect(0, 0, canvas.width, canvas.height);
+                              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                              const compressed = canvas.toDataURL("image/jpeg", 0.86);
+                              applyCover(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+                            } catch {
+                              applyCover(rawDataUrl);
+                            }
+                          };
+                          img.onerror = () => applyCover(rawDataUrl);
+                          img.src = rawDataUrl;
                         };
                         reader.readAsDataURL(file);
                         e.target.value = "";
