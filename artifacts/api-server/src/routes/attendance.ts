@@ -1627,7 +1627,7 @@ async function buildDailyCheckinStatus(student: typeof studentsTable.$inferSelec
         SELECT id FROM student_notifications
         WHERE student_id = ${student.id}
           AND type = 'daily_absence_warning'
-          AND created_at >= (NOW() AT TIME ZONE 'Africa/Cairo')::date
+          AND (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date
         LIMIT 1
       `);
       const warnRows = Array.isArray(existingWarn) ? existingWarn : ((existingWarn as any)?.rows || []);

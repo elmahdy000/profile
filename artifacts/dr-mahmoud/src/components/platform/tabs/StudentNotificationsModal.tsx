@@ -42,6 +42,15 @@ function getNotificationStyle(type?: string | null, title?: string) {
       targetTab: "quizzes",
     };
   }
+  if (t === "daily_absence_warning") {
+    return {
+      icon: MapPin,
+      badge: "حضور المنصة",
+      color: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
+      actionLabel: null,
+      targetTab: null,
+    };
+  }
   if (t.includes("attendance") || ttl.includes("حضور") || ttl.includes("غياب")) {
     return {
       icon: MapPin,
@@ -77,7 +86,13 @@ export function StudentNotificationsModal({
 }: StudentNotificationsModalProps) {
   const [busyId, setBusyId] = useState<number | "all" | null>(null);
 
-  const unreadList = notifications.filter((n) => !n.readAt);
+  // Never block the student's screen with a mandatory modal for automated daily absence warnings or duel alerts (they stay cleanly in the top Notification Bell)
+  const unreadList = notifications.filter(
+    (n) =>
+      !n.readAt &&
+      n.type !== "daily_absence_warning" &&
+      !String(n.type || "").startsWith("duel"),
+  );
   if (unreadList.length === 0) return null;
 
   const handleAckOne = async (item: StudentNotification, goTab?: string | null) => {
