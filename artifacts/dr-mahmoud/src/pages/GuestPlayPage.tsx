@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
+import { FormattedDuelOption, FormattedDuelPrompt } from "@/components/duels/FormattedDuelQuestion";
 import { GroupBattleView } from "@/components/duels/GroupBattleView";
 import { useDuelsSocket, type IncomingDuelEvent } from "@/components/duels/useDuelsSocket";
 import {
@@ -736,9 +737,11 @@ export default function GuestPlayPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Esports-Lite Live Head-to-Head VS HUD */}
-              <div className="rounded-3xl bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] text-white p-4 shadow-md space-y-3">
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              {/* Esports Broadcast Live Head-to-Head VS HUD */}
+              <div className="rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E3A8A] to-[#2563EB] text-white p-4 sm:p-5 shadow-xl border border-white/10 space-y-3.5 relative overflow-hidden">
+                <div className="pointer-events-none absolute -top-12 -left-12 h-36 w-36 rounded-full bg-blue-400/20 blur-2xl" />
+                <div className="pointer-events-none absolute -bottom-12 -right-12 h-36 w-36 rounded-full bg-amber-400/15 blur-2xl" />
+                <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                   {/* Me */}
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 min-w-0">
@@ -855,12 +858,7 @@ export default function GuestPlayPage() {
                   </motion.div>
                 )}
 
-                <p
-                  className="text-base sm:text-lg font-extrabold text-foreground leading-relaxed"
-                  dir={isEnQ ? "ltr" : "rtl"}
-                >
-                  <BidiStatement text={currentQ.prompt} />
-                </p>
+                <FormattedDuelPrompt text={currentQ.prompt} isEn={Boolean(isEnQ)} />
 
                 {currentQ.questionType === "matching" && currentQ.leftItems && currentQ.rightItems ? (
                   <div className="space-y-3" dir={isEnQ ? "ltr" : "rtl"}>
@@ -959,9 +957,7 @@ export default function GuestPlayPage() {
                               letters[oIdx] ?? oIdx + 1
                             )}
                           </span>
-                          <span className="text-sm font-bold flex-1">
-                            <BidiStatement text={opt} />
-                          </span>
+                          <FormattedDuelOption text={opt} isEn={Boolean(isEnQ)} />
                         </button>
                       );
                     })}
@@ -976,23 +972,31 @@ export default function GuestPlayPage() {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // GUEST INVITE LANDING PAGE (/play/:code)
+  // GUEST INVITE LANDING PAGE (/play/:code) — HIGH-IMPACT ESPORTS ARENA DESIGN
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#EFF6FF]/70 via-background to-background dark:from-[#0F172A] dark:via-background px-4 py-8" dir="rtl">
+    <div
+      className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(37,99,235,0.14),_transparent_55%)] bg-background px-4 py-6 sm:py-10"
+      dir="rtl"
+    >
       <div className="max-w-lg mx-auto space-y-5">
-        {/* Top Brand Pill */}
-        <div className="text-center space-y-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] dark:bg-[#2563EB]/20 border border-[#2563EB]/30 px-3.5 py-1 text-xs font-black text-[#1D4ED8] dark:text-blue-200">
-            <Sparkles className="h-3.5 w-3.5" />
-            منصة د. محمود المهدي — دعوة تحدّي مجانية
+        {/* Bold Esports Arena Brand Header */}
+        <div className="text-center space-y-2">
+          <span className="inline-flex items-center gap-2 rounded-full bg-[#0F172A] text-white dark:bg-[#2563EB] px-4 py-1.5 text-xs font-black shadow-sm">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            منصة د. محمود المهدي · ساحة التنافس لايف
           </span>
-          <h1 className="text-2xl font-black text-foreground">
-            جرّب ساحة التنافس مع صحابك لايف!
+          <h1 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">
+            قدّ التحدّي قصاد صحابك؟
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground font-semibold">
-            ليك <strong>3 تجارب مجانية</strong> بدون اشتراك — العب مع صاحبك وشوف مستواك فوراً
-          </p>
+          <div className="flex items-center justify-center gap-2 text-xs font-extrabold text-muted-foreground">
+            <span>ليك <strong className="text-[#2563EB]">3 تجارب مجانية</strong> بدون اشتراك</span>
+            <span className="inline-flex items-center gap-1">
+              {[1, 2, 3].map((pip) => (
+                <span key={pip} className="h-2 w-5 rounded-full bg-[#2563EB]/85 inline-block" />
+              ))}
+            </span>
+          </div>
         </div>
 
         {/* Exhausted 3/3 Trials Conversion Screen */}
@@ -1038,22 +1042,32 @@ export default function GuestPlayPage() {
               </div>
             )}
 
-            {/* Room Preview Banner */}
+            {/* High-Impact Esports Room Preview Banner */}
             {preview && (
-              <div className="rounded-2xl bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] p-4 text-white space-y-2.5 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-black">
-                    {preview.isGroupBattle ? <Users className="h-3.5 w-3.5" /> : <Swords className="h-3.5 w-3.5" />}
-                    {preview.isGroupBattle ? "بطولة جماعية لايف" : "تحدّي 1 ضد 1 لايف"}
+              <div className="rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#1E3A8A] to-[#2563EB] p-5 text-white space-y-3.5 shadow-xl border border-white/10 relative overflow-hidden">
+                <div className="pointer-events-none absolute -top-10 -left-10 h-32 w-32 rounded-full bg-blue-400/20 blur-2xl" />
+                <div className="pointer-events-none absolute -bottom-10 -right-10 h-32 w-32 rounded-full bg-amber-400/15 blur-2xl" />
+
+                <div className="relative flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-3 py-1 text-[11px] font-black">
+                    {preview.isGroupBattle ? <Users className="h-3.5 w-3.5 text-amber-300" /> : <Swords className="h-3.5 w-3.5 text-amber-300" />}
+                    {preview.isGroupBattle ? "بطولة جماعية لايف (3 – 30 طالب)" : "مبارزة 1 ضد 1 لايف"}
                   </span>
-                  <span className="rounded-full bg-white text-[#1D4ED8] px-2.5 py-0.5 text-[11px] font-black tabular-nums">
+                  <span className="rounded-full bg-amber-400 text-amber-950 px-3 py-1 text-xs font-black tabular-nums shadow-xs">
                     كود {preview.roomCode}
                   </span>
                 </div>
-                <div>
-                  <p className="text-base font-black">
-                    صاحبك «{preview.inviterName}» بيتحداك دلوقتي!
-                  </p>
+
+                <div className="relative flex items-center gap-3">
+                  <div className="h-12 w-12 rounded-2xl bg-white/15 border border-white/25 grid place-items-center shrink-0">
+                    <Trophy className="h-6 w-6 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-blue-200">دعوة تحدّي مباشرة من:</p>
+                    <p className="text-lg font-black leading-snug truncate">
+                      {preview.inviterName}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Clear Breakdown of Exact Units & Lessons Included in the Challenge */}

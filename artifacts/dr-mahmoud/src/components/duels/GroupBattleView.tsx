@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
+import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
 import { isPrimarilyEnglish } from "@/components/kholasa/kholasa-speech";
 import {
   fireVictoryConfetti,
@@ -1041,9 +1042,7 @@ export function GroupBattleView({
                 className="max-h-56 mx-auto rounded-xl border border-border object-contain"
               />
             )}
-            <p className="text-base sm:text-lg font-bold leading-relaxed text-foreground">
-              <BidiStatement text={currentQuestion.prompt} />
-            </p>
+            <FormattedDuelPrompt text={currentQuestion.prompt} isEn={Boolean(isEnQ)} />
           </div>
 
           {/* Options (MCQ / True-False) */}
@@ -1062,9 +1061,7 @@ export function GroupBattleView({
                   <span className="h-8 w-8 shrink-0 rounded-xl bg-muted text-foreground font-black text-xs grid place-items-center">
                     {letters[oIdx] ?? oIdx + 1}
                   </span>
-                  <span className="text-sm font-bold text-foreground leading-relaxed flex-1">
-                    <BidiStatement text={opt} />
-                  </span>
+                  <FormattedDuelOption text={opt} isEn={Boolean(isEnQ)} />
                 </button>
               ))}
             </div>

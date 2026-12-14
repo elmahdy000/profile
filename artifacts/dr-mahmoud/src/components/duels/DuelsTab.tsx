@@ -49,6 +49,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
+import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import { GroupBattleView } from "./GroupBattleView";
 import {
@@ -2513,9 +2514,7 @@ export function DuelsTab({
                           : "توصيل"}
                   </span>
                 </div>
-                <div className={`text-base sm:text-[18px] font-bold leading-[1.75] text-foreground ${qAlign}`}>
-                  <BidiStatement text={currentQuestion.prompt} />
-                </div>
+                <FormattedDuelPrompt text={currentQuestion.prompt} isEn={isQuestionEn} className={qAlign} />
                 {currentQuestion.imageUrl && (
                   <img
                     src={currentQuestion.imageUrl}
@@ -2561,9 +2560,7 @@ export function DuelsTab({
                         >
                           {optionLetters[idx] ?? idx + 1}
                         </span>
-                        <span className="flex-1 leading-relaxed break-words">
-                          <BidiStatement text={opt} />
-                        </span>
+                        <FormattedDuelOption text={opt} isEn={isQuestionEn} />
                       </button>
                     );
                   })}
