@@ -16,26 +16,14 @@ import {
 import { requireAdmin } from "../../middleware/auth";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
 import { recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
+import { getStudentTrack } from "./shared";
 
 const router: IRouter = Router();
 
 const QUESTIONS_PER_LESSON = 5;
 
 function getDiagnosticTrack(student: ApprovedStudent): "ar" | "en" {
-  const blob = [
-    student.languageTrack,
-    student.schoolType,
-    student.academicTrack,
-    student.grade,
-    ...(Array.isArray(student.enrolledCategories) ? student.enrolledCategories : []),
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  if (/(لغات|languages|english|lang|experimental|تجريبي)/.test(blob)) {
-    return "en";
-  }
-  return "ar";
+  return getStudentTrack(student);
 }
 
 function isEnQuestionRow(stage: string | null, unit: string | null, lesson: string | null): boolean {
@@ -476,7 +464,15 @@ router.get("/learning/diagnostic/overview", requireStudent, async (req, res, nex
     const inProgress = attempts.find((a) => a.status === "in_progress") || null;
     const completedList = attempts.filter((a) => a.status === "completed");
     const latestCompleted = completedList[0] || null;
-    const previousCompleted = completedList[1] || null;
+    // Compare against the previous completed attempt with the SAME scope (full vs same unit)
+    const previousCompleted = latestCompleted
+      ? completedList.find(
+          (a) =>
+            a.id !== latestCompleted.id &&
+            a.mode === latestCompleted.mode &&
+            (a.targetUnit || null) === (latestCompleted.targetUnit || null),
+        ) || null
+      : null;
 
     let activePlan = null;
     if (latestCompleted) {
@@ -683,10 +679,11 @@ router.post("/learning/diagnostic/start", requireStudent, async (req, res, next)
       return;
     }
 
-    // Close any stale in-progress attempt if starting fresh
+    // Mark any previous in-progress attempt as abandoned (never hard-delete) when starting fresh
     if (forceNew) {
       await db
-        .delete(diagnosticAssessmentsTable)
+        .update(diagnosticAssessmentsTable)
+        .set({ status: "abandoned", updatedAt: new Date() })
         .where(
           and(
             eq(diagnosticAssessmentsTable.studentId, student.id),
@@ -695,7 +692,8 @@ router.post("/learning/diagnostic/start", requireStudent, async (req, res, next)
         );
     }
 
-    const nextAttemptNumber = (existingAttempts[0]?.attemptNumber ?? 0) + 1;
+    const completedCount = existingAttempts.filter((a) => a.status === "completed").length;
+    const nextAttemptNumber = completedCount + 1;
     const [created] = await db
       .insert(diagnosticAssessmentsTable)
       .values({
@@ -793,6 +791,28 @@ router.post("/learning/diagnostic/:id/submit", requireStudent, async (req, res, 
 
     if (!attempt) {
       res.status(404).json({ error: "جلسة التقييم غير موجودة." });
+      return;
+    }
+
+    // Idempotent guard: if already submitted (e.g. double-click or retry), return existing report & plan
+    if (attempt.status === "completed" && attempt.reportData) {
+      const [existingPlan] = await db
+        .select()
+        .from(studentStudyPlansTable)
+        .where(
+          and(
+            eq(studentStudyPlansTable.studentId, student.id),
+            eq(studentStudyPlansTable.assessmentId, attempt.id),
+          ),
+        )
+        .orderBy(desc(studentStudyPlansTable.id))
+        .limit(1);
+      res.json({
+        ok: true,
+        assessmentId: attempt.id,
+        report: attempt.reportData,
+        studyPlan: existingPlan || null,
+      });
       return;
     }
 

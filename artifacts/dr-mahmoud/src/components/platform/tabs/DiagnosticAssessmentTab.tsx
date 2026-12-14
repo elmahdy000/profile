@@ -258,6 +258,12 @@ export function DiagnosticAssessmentTab({
 
   const handleStartExam = async (mode: "full_70" | "unit_focus", targetUnit?: string, forceNew = false) => {
     if (starting) return;
+    if (forceNew && overview?.inProgress && overview.inProgress.answeredCount > 0) {
+      const ok = window.confirm(
+        `عندك تقييم مفتوح محفوظ فيه ${overview.inProgress.answeredCount} إجابة. لو بدأت تقييم جديد هتبدأ من الأول — هل متأكد؟`,
+      );
+      if (!ok) return;
+    }
     setStarting(true);
     try {
       const res = await studentApi<{
