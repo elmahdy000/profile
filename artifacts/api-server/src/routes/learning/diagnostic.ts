@@ -420,6 +420,39 @@ function buildReportAndStudyPlan(
   };
 }
 
+function buildWrongReviewList(
+  questions: DiagnosticQuestionItem[],
+  answers: Record<string, DiagnosticAnswerEntry>,
+) {
+  const list: Array<{
+    index: number;
+    unit: string;
+    lesson: string;
+    concept: string;
+    prompt: string;
+    yourAnswerText: string | null;
+    correctAnswerText: string;
+    explanation: string | null;
+  }> = [];
+  questions.forEach((q, idx) => {
+    const ans = answers[String(idx)];
+    const sel = ans ? ans.selectedIndex : -1;
+    if (sel !== q.correctIndex) {
+      list.push({
+        index: idx + 1,
+        unit: q.unit,
+        lesson: q.lesson,
+        concept: q.concept,
+        prompt: q.prompt,
+        yourAnswerText: sel >= 0 && sel < q.options.length ? q.options[sel] : null,
+        correctAnswerText: q.options[q.correctIndex] || "",
+        explanation: q.explanation ?? null,
+      });
+    }
+  });
+  return list;
+}
+
 // ── 1. GET /api/learning/diagnostic/overview ─────────────────────────────────
 router.get("/learning/diagnostic/overview", requireStudent, async (req, res, next) => {
   try {
@@ -519,6 +552,10 @@ router.get("/learning/diagnostic/overview", requireStudent, async (req, res, nex
             totalQuestions: latestCompleted.totalQuestions,
             completedAt: latestCompleted.completedAt,
             report: latestCompleted.reportData,
+            wrongReview: buildWrongReviewList(
+              latestCompleted.questionSnapshot || [],
+              latestCompleted.answers || {},
+            ),
           }
         : null,
       comparison:

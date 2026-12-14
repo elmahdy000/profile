@@ -17,6 +17,7 @@ import {
   Layers,
   Loader2,
   Play,
+  Printer,
   RotateCcw,
   Share2,
   ShieldCheck,
@@ -145,6 +146,16 @@ interface DiagnosticOverviewResponse {
     totalQuestions: number;
     completedAt: string;
     report: DiagnosticReportData | null;
+    wrongReview?: Array<{
+      index: number;
+      unit: string;
+      lesson: string;
+      concept: string;
+      prompt: string;
+      yourAnswerText: string | null;
+      correctAnswerText: string;
+      explanation: string | null;
+    }>;
   } | null;
   comparison: {
     previousAttemptNumber: number;
@@ -221,9 +232,12 @@ export function DiagnosticAssessmentTab({
   } | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [showNavGrid, setShowNavGrid] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(true);
+  const [showWrongReview, setShowWrongReview] = useState(false);
   const [expandedLessonKey, setExpandedLessonKey] = useState<string | null>(null);
   const [togglingStepId, setTogglingStepId] = useState<string | null>(null);
   const questionStartRef = useRef<number>(Date.now());
+  const autoAdvanceTimerRef = useRef<number | null>(null);
 
   const loadOverview = useCallback(async (preferredTab?: "hub" | "report" | "plan") => {
     setLoading(true);
@@ -254,6 +268,12 @@ export function DiagnosticAssessmentTab({
 
   useEffect(() => {
     questionStartRef.current = Date.now();
+    return () => {
+      if (autoAdvanceTimerRef.current) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
+    };
   }, [currentIdx, examSession?.id]);
 
   const handleStartExam = async (mode: "full_70" | "unit_focus", targetUnit?: string, forceNew = false) => {
@@ -331,6 +351,14 @@ export function DiagnosticAssessmentTab({
         timeMs: elapsedMs,
       }),
     }).catch(() => {});
+
+    // Smooth auto-advance to next question for effortless 70-question flow
+    if (autoAdvance && currentIdx < examSession.questions.length - 1) {
+      if (autoAdvanceTimerRef.current) window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        setCurrentIdx((i) => Math.min(examSession.questions.length - 1, i + 1));
+      }, 340);
+    }
   };
 
   const handleSubmitExam = async () => {
@@ -450,6 +478,18 @@ export function DiagnosticAssessmentTab({
               </span>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoAdvance((v) => !v)}
+                className={`h-8 rounded-xl px-2.5 text-[11px] font-extrabold border transition cursor-pointer ${
+                  autoAdvance
+                    ? "bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-500/30"
+                    : "bg-background text-muted-foreground border-border"
+                }`}
+                title="ينتقل تلقائياً للسؤال التالي بعد اختيار الإجابة"
+              >
+                انتقال تلقائي: {autoAdvance ? "شغّال" : "متوقف"}
+              </button>
               <Button
                 size="sm"
                 variant="outline"
@@ -806,6 +846,63 @@ export function DiagnosticAssessmentTab({
               ))}
             </div>
           </div>
+
+          {/* Wrong Answers Instant Review («اعرف الصح وليه») */}
+          {overview?.latestCompleted?.wrongReview && overview.latestCompleted.wrongReview.length > 0 && (
+            <div className="rounded-3xl border border-border/80 bg-card p-5 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-foreground">
+                    مراجعة الأسئلة الخاطئة ({overview.latestCompleted.wrongReview.length} سؤال)
+                  </h3>
+                  <p className="text-xs text-muted-foreground">اعرف إجابتك الصح وليه مباشرة، وكلهم اتحفظوا تلقائياً في «ركن غلطاتي».</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowWrongReview((v) => !v)}
+                  className="rounded-xl text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  {showWrongReview ? "إخفاء الأسئلة" : "اعرض الأسئلة والشرح"}
+                </Button>
+              </div>
+
+              {showWrongReview && (
+                <div className="space-y-3 pt-2">
+                  {overview.latestCompleted.wrongReview.map((item) => {
+                    const isEnItem = isEnglishText(item.prompt);
+                    return (
+                      <div key={item.index} className="rounded-2xl border border-border/70 bg-background p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold">
+                          <span className="rounded-lg bg-muted px-2 py-0.5 text-muted-foreground">سؤال #{item.index} · {item.lesson}</span>
+                          <span className="rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5">{item.concept}</span>
+                        </div>
+                        <div dir={isEnItem ? "ltr" : "rtl"} className={`text-sm font-bold ${isEnItem ? "text-left" : "text-right"}`}>
+                          <FormattedDuelPrompt text={item.prompt} isEn={isEnItem} />
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          <div dir={isEnItem ? "ltr" : "rtl"} className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 px-3 py-2 text-rose-700 dark:text-rose-300 font-bold">
+                            {isEnItem ? "Your answer: " : "إجابتك: "}
+                            {item.yourAnswerText || (isEnItem ? "Not answered" : "لم تُجب")}
+                          </div>
+                          <div dir={isEnItem ? "ltr" : "rtl"} className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 px-3 py-2 text-emerald-700 dark:text-emerald-300 font-bold">
+                            {isEnItem ? "Correct answer: " : "الإجابة الصحيحة: "}
+                            {item.correctAnswerText}
+                          </div>
+                          {item.explanation && (
+                            <div dir={isEnglishText(item.explanation) ? "ltr" : "rtl"} className="rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/60 px-3 py-2 text-foreground/90 leading-relaxed">
+                              <span className="font-extrabold text-[#1D4ED8] dark:text-blue-300">{isEnglishText(item.explanation) ? "Why: " : "الشرح: "}</span>
+                              {item.explanation}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -911,6 +1008,14 @@ export function DiagnosticAssessmentTab({
               </Button>
               <Button
                 variant="outline"
+                onClick={() => window.print()}
+                className="rounded-xl font-bold text-xs h-10 px-4 gap-1.5 cursor-pointer print:hidden"
+              >
+                <Printer className="h-4 w-4 text-[#2563EB]" />
+                طباعة / حفظ PDF
+              </Button>
+              <Button
+                variant="outline"
                 onClick={onOpenMistakes}
                 className="rounded-xl font-bold text-xs h-10 px-4 gap-1.5 cursor-pointer"
               >
@@ -919,6 +1024,61 @@ export function DiagnosticAssessmentTab({
               </Button>
             </div>
           </div>
+
+          {/* Strengths vs Urgent Rescue Split Cards */}
+          {report.lessonScores.length >= 2 && (() => {
+            const sortedAsc = [...report.lessonScores].sort((a, b) => a.pct - b.pct);
+            const urgentTop = sortedAsc.filter((l) => l.pct < 80).slice(0, 3);
+            const strongTop = [...report.lessonScores].filter((l) => l.pct >= 80).sort((a, b) => b.pct - a.pct).slice(0, 3);
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-500/5 p-4 space-y-2.5">
+                  <h3 className="text-sm font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4" />
+                    أقوى دروسك (نقط القوة)
+                  </h3>
+                  {strongTop.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">ابدأ بخطة المذاكرة عشان توصل أول دروسك فوق 80%!</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {strongTop.map((l) => (
+                        <div key={l.lesson} className="flex items-center justify-between gap-2 text-xs bg-card/80 rounded-xl px-3 py-2 border border-emerald-200/50">
+                          <span className="font-bold text-foreground truncate">{l.lesson}</span>
+                          <span className="font-black text-emerald-700 dark:text-emerald-400 shrink-0">{l.pct}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/5 p-4 space-y-2.5">
+                  <h3 className="text-sm font-black text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                    <Target className="h-4 w-4" />
+                    أهم دروس تبدأ بيها فوراً
+                  </h3>
+                  {urgentTop.length === 0 ? (
+                    <p className="text-xs text-emerald-700 font-bold">ممتاز! كل دروسك فوق 80% — استمر في المراجعة الخفيفة.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {urgentTop.map((l) => (
+                        <div key={l.lesson} className="flex items-center justify-between gap-2 text-xs bg-card/80 rounded-xl px-3 py-2 border border-amber-200/50">
+                          <span className="font-bold text-foreground truncate flex-1">{l.lesson}</span>
+                          <span className="font-black text-rose-600 shrink-0">{l.pct}%</span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenKholasaLesson(l.unit, l.lesson)}
+                            className="shrink-0 rounded-lg bg-[#2563EB] text-white px-2 py-1 text-[10px] font-extrabold hover:bg-[#1D4ED8] cursor-pointer"
+                          >
+                            ذاكره الآن
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 4-Unit Heatmap */}
           <div className="rounded-3xl border border-border/80 bg-card p-5 sm:p-6 space-y-4">
@@ -996,6 +1156,63 @@ export function DiagnosticAssessmentTab({
               })}
             </div>
           </div>
+
+          {/* Wrong Answers Instant Review («اعرف الصح وليه») */}
+          {overview?.latestCompleted?.wrongReview && overview.latestCompleted.wrongReview.length > 0 && (
+            <div className="rounded-3xl border border-border/80 bg-card p-5 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-foreground">
+                    مراجعة الأسئلة الخاطئة ({overview.latestCompleted.wrongReview.length} سؤال)
+                  </h3>
+                  <p className="text-xs text-muted-foreground">اعرف إجابتك الصح وليه مباشرة، وكلهم اتحفظوا تلقائياً في «ركن غلطاتي».</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowWrongReview((v) => !v)}
+                  className="rounded-xl text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  {showWrongReview ? "إخفاء الأسئلة" : "اعرض الأسئلة والشرح"}
+                </Button>
+              </div>
+
+              {showWrongReview && (
+                <div className="space-y-3 pt-2">
+                  {overview.latestCompleted.wrongReview.map((item) => {
+                    const isEnItem = isEnglishText(item.prompt);
+                    return (
+                      <div key={item.index} className="rounded-2xl border border-border/70 bg-background p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold">
+                          <span className="rounded-lg bg-muted px-2 py-0.5 text-muted-foreground">سؤال #{item.index} · {item.lesson}</span>
+                          <span className="rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5">{item.concept}</span>
+                        </div>
+                        <div dir={isEnItem ? "ltr" : "rtl"} className={`text-sm font-bold ${isEnItem ? "text-left" : "text-right"}`}>
+                          <FormattedDuelPrompt text={item.prompt} isEn={isEnItem} />
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          <div dir={isEnItem ? "ltr" : "rtl"} className="rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 px-3 py-2 text-rose-700 dark:text-rose-300 font-bold">
+                            {isEnItem ? "Your answer: " : "إجابتك: "}
+                            {item.yourAnswerText || (isEnItem ? "Not answered" : "لم تُجب")}
+                          </div>
+                          <div dir={isEnItem ? "ltr" : "rtl"} className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 px-3 py-2 text-emerald-700 dark:text-emerald-300 font-bold">
+                            {isEnItem ? "Correct answer: " : "الإجابة الصحيحة: "}
+                            {item.correctAnswerText}
+                          </div>
+                          {item.explanation && (
+                            <div dir={isEnglishText(item.explanation) ? "ltr" : "rtl"} className="rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/60 px-3 py-2 text-foreground/90 leading-relaxed">
+                              <span className="font-extrabold text-[#1D4ED8] dark:text-blue-300">{isEnglishText(item.explanation) ? "Why: " : "الشرح: "}</span>
+                              {item.explanation}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1021,6 +1238,12 @@ export function DiagnosticAssessmentTab({
                 style={{ width: `${Math.max(3, activePlan.progressPct)}%` }}
               />
             </div>
+            {activePlan.progressPct >= 100 && (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 p-3.5 text-xs sm:text-sm font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                <Award className="h-5 w-5 text-emerald-600 shrink-0" />
+                عاش يا بطل! خلّصت خطة مذاكرتك 100% — ادخل إعادة التقييم دلوقتي وشوف تطورك بالأرقام!
+              </div>
+            )}
           </div>
 
           {/* Days List */}
