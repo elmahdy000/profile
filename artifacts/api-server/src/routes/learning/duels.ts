@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import { Router, type IRouter, type Request } from "express";
-import { and, asc, desc, eq, gt, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   db,
   duelAnswersTable,
@@ -107,6 +107,75 @@ const XP_PER_LEVEL = 250;
 const DEFAULT_SUBJECT_AR = "البرمجة والذكاء الاصطناعي";
 const DEFAULT_SUBJECT_EN = "Programming & AI";
 
+const ACTIVE_CHALLENGE_STALE_MS = 15 * 60 * 1000; // 15 min safety window so abandoned matches never lock a player
+
+function getActiveChallengeModeLabel(mode: string | null | undefined): string {
+  switch (mode) {
+    case "live_1v1":
+    case "deferred":
+      return "مبارزة 1 ضد 1";
+    case "group_battle":
+      return "بطولة جماعية";
+    case "survival":
+      return "تحدي الـ 3 قلوب";
+    case "sprint_60":
+      return "سباق 60 ثانية";
+    case "millionaire":
+      return "تحدي المليونير";
+    case "daily_challenge":
+      return "تحدي النهارده";
+    case "definitions":
+      return "تحدي التعريفات";
+    case "matching":
+      return "تحدي التوصيل";
+    default:
+      return "تحدي نشط";
+  }
+}
+
+async function getActiveChallengeStateForStudents(
+  studentIds: number[],
+  excludeDuelId?: number,
+): Promise<Map<number, { duelId: number; mode: string; modeLabel: string }>> {
+  const result = new Map<number, { duelId: number; mode: string; modeLabel: string }>();
+  const uniqueIds = Array.from(new Set(studentIds.filter((id) => Number.isInteger(id) && id > 0)));
+  if (uniqueIds.length === 0) return result;
+  try {
+    const cutoff = new Date(Date.now() - ACTIVE_CHALLENGE_STALE_MS);
+    const conditions = [
+      inArray(duelParticipantsTable.studentId, uniqueIds),
+      isNull(duelParticipantsTable.finishedAt),
+      inArray(duelsTable.status, ["active", "in_progress", "countdown"]),
+      gte(duelsTable.startedAt, cutoff),
+    ];
+    if (excludeDuelId && excludeDuelId > 0) {
+      conditions.push(ne(duelsTable.id, excludeDuelId));
+    }
+    const rows = await db
+      .select({
+        studentId: duelParticipantsTable.studentId,
+        duelId: duelsTable.id,
+        mode: duelsTable.mode,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(and(...conditions));
+
+    for (const r of rows) {
+      if (!result.has(r.studentId)) {
+        result.set(r.studentId, {
+          duelId: r.duelId,
+          mode: r.mode,
+          modeLabel: getActiveChallengeModeLabel(r.mode),
+        });
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return result;
+}
+
 async function sendDuelNotification(
   studentId: number,
   title: string,
@@ -114,6 +183,13 @@ async function sendDuelNotification(
   type = "duel",
 ) {
   try {
+    // Never interrupt a student with challenge invites while they are actively playing a challenge
+    if (type === "duel_challenge" || type === "duel_schedule") {
+      const busyMap = await getActiveChallengeStateForStudents([studentId]);
+      if (busyMap.has(studentId)) {
+        return;
+      }
+    }
     await db.insert(studentNotificationsTable).values({
       studentId,
       title,
@@ -1771,11 +1847,14 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
             )
         : [];
     const profileByStudent = new Map(oppProfiles.map((p) => [p.studentId, p]));
+    const busyByStudent = await getActiveChallengeStateForStudents(oppIds);
 
     const opponents = [];
     for (const row of queueRows) {
       const todayCount = await getDailyMatchesCountBetween(student.id, row.studentId);
       const prof = profileByStudent.get(row.studentId);
+      const isDemo = String(row.accessCode || "").startsWith("DUEL-DEMO-");
+      const busyInfo = isDemo ? undefined : busyByStudent.get(row.studentId);
       opponents.push({
         queueId: row.queueId,
         studentId: row.studentId,
@@ -1786,8 +1865,10 @@ router.get("/learning/duels/lobby", requireStudent, requireDuelsAccess, async (r
         totalPoints: prof?.totalPoints ?? 0,
         wins: prof?.wins ?? 0,
         todayMatchesCount: todayCount,
-        canChallenge: true,
-        isDemoOpponent: String(row.accessCode || "").startsWith("DUEL-DEMO-"),
+        canChallenge: !busyInfo,
+        inActiveChallenge: Boolean(busyInfo),
+        activeChallengeLabel: busyInfo?.modeLabel ?? null,
+        isDemoOpponent: isDemo,
         joinedAt: row.joinedAt,
       });
     }
@@ -2919,7 +3000,7 @@ router.post("/learning/duels/:id/rematch", requireStudent, requireDuelsAccess, a
 
     // Enforce 3-trial limit if opponent is a guest_trial user!
     const [oppStudent] = await db
-      .select({ id: studentsTable.id, status: studentsTable.status, deviceId: studentsTable.deviceId })
+      .select({ id: studentsTable.id, name: studentsTable.name, status: studentsTable.status, deviceId: studentsTable.deviceId })
       .from(studentsTable)
       .where(eq(studentsTable.id, opponentId))
       .limit(1);
@@ -2931,6 +3012,18 @@ router.post("/learning/duels/:id/rematch", requireStudent, requireDuelsAccess, a
         });
         return;
       }
+    }
+
+    // Do not interrupt opponent if they are already in another active challenge
+    const oppBusyMap = await getActiveChallengeStateForStudents([opponentId], prevDuel.id);
+    const oppBusy = oppBusyMap.get(opponentId);
+    if (oppBusy) {
+      res.status(409).json({
+        error: `${oppStudent?.name || "صاحبك"} في ${oppBusy.modeLabel} دلوقتي — جرّب تبعتله لما يخلص جولته!`,
+        code: "OPPONENT_IN_CHALLENGE",
+        activeChallengeLabel: oppBusy.modeLabel,
+      });
+      return;
     }
 
     const scope = roomScopeMeta.get(prevDuel.id);
@@ -3759,12 +3852,24 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
     }
 
     const isDemoOpponent = String(opponent.accessCode || "").startsWith("DUEL-DEMO-");
-    if (!isDemoOpponent && !isStudentOnlineInDuels(opponent.id)) {
-      res.status(409).json({
-        error: "صاحبك مش أونلاين في ساحة الألعاب دلوقتي — حدّد معاه ميعاد أو ابعتله كود غرفة على واتساب!",
-        code: "OPPONENT_OFFLINE",
-      });
-      return;
+    if (!isDemoOpponent) {
+      const busyMap = await getActiveChallengeStateForStudents([opponent.id]);
+      const busyInfo = busyMap.get(opponent.id);
+      if (busyInfo) {
+        res.status(409).json({
+          error: `${opponent.name} في ${busyInfo.modeLabel} دلوقتي — جرّب تتحداه لما يخلص جولته!`,
+          code: "OPPONENT_IN_CHALLENGE",
+          activeChallengeLabel: busyInfo.modeLabel,
+        });
+        return;
+      }
+      if (!isStudentOnlineInDuels(opponent.id)) {
+        res.status(409).json({
+          error: "صاحبك مش أونلاين في ساحة الألعاب دلوقتي — حدّد معاه ميعاد أو ابعتله كود غرفة على واتساب!",
+          code: "OPPONENT_OFFLINE",
+        });
+        return;
+      }
     }
 
     // Unlimited friendly matches allowed; competitive points are smartly capped after 3 completed matches/day vs same opponent.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -265,6 +265,9 @@ export function DuelsTab({
   const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 30>(20);
   const [activeGroupDuelId, setActiveGroupDuelId] = useState<number | null>(null);
   const [activeGroupFromHistory, setActiveGroupFromHistory] = useState<boolean>(false);
+  const isActivelyInGame = view === "arena" || (activeGroupDuelId !== null && !activeGroupFromHistory);
+  const isActivelyInGameRef = useRef<boolean>(isActivelyInGame);
+  isActivelyInGameRef.current = isActivelyInGame;
   const [groupWsSignal, setGroupWsSignal] = useState<number>(0);
   const [roomSelectedUnits, setRoomSelectedUnits] = useState<string[]>([]);
   const [roomSelectedLessons, setRoomSelectedLessons] = useState<Array<{ unit: string; lesson: string }>>([]);
@@ -496,6 +499,10 @@ export function DuelsTab({
   const handleWsEvent = useCallback(
     (evt: IncomingDuelEvent) => {
       if (evt.type === "duel:challenge" && evt.payload) {
+        // Do not distract or pop up challenge alerts while the student is actively playing a challenge
+        if (isActivelyInGameRef.current) {
+          return;
+        }
         setIncomingChallenge({
           duelId: Number(evt.payload.duelId),
           challengerName: String(evt.payload.challengerName || "منافس"),
@@ -2042,7 +2049,7 @@ export function DuelsTab({
 
   const incomingBanner = (
     <>
-      {incomingChallenge && (
+      {incomingChallenge && !isActivelyInGame && (
         <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex flex-col gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-10 w-10 rounded-xl bg-[#2563EB] text-white grid place-items-center shrink-0">
@@ -3855,8 +3862,10 @@ export function DuelsTab({
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-bold truncate">{opp.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {opp.wins} فوز · جاهز الآن
+                      <p className={`text-xs ${opp.inActiveChallenge ? "text-amber-600 dark:text-amber-300 font-semibold" : "text-muted-foreground"}`}>
+                        {opp.inActiveChallenge
+                          ? `في ${opp.activeChallengeLabel || "تحدي"} دلوقتي`
+                          : `${opp.wins} فوز · جاهز الآن`}
                       </p>
                     </div>
                   </div>
@@ -3864,24 +3873,29 @@ export function DuelsTab({
                     size="sm"
                     disabled={
                       !opp.canChallenge ||
+                      opp.inActiveChallenge ||
                       challengingId === opp.studentId ||
                       outgoingChallenge?.opponentId === opp.studentId
                     }
                     onClick={() => void handleChallengeOpponent(opp.studentId)}
-                    className={`shrink-0 rounded-xl text-white font-bold px-3.5 ${
-                      outgoingChallenge?.opponentId === opp.studentId
-                        ? "bg-amber-500 hover:bg-amber-500"
-                        : "bg-[#2563EB] hover:bg-[#1D4ED8]"
+                    className={`shrink-0 rounded-xl font-bold px-3.5 ${
+                      opp.inActiveChallenge
+                        ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 border border-amber-300/70"
+                        : outgoingChallenge?.opponentId === opp.studentId
+                          ? "bg-amber-500 hover:bg-amber-500 text-white"
+                          : "bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
                     }`}
                   >
                     {challengingId === opp.studentId ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : opp.inActiveChallenge ? (
+                      "في تحدي الآن"
                     ) : outgoingChallenge?.opponentId === opp.studentId ? (
                       "تم الإرسال..."
                     ) : opp.canChallenge ? (
                       "تحدّ الآن"
                     ) : (
-                      "لعبت معاه"
+                      "غير متاح"
                     )}
                   </Button>
                 </div>

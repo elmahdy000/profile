@@ -113,6 +113,8 @@ export interface LobbyOpponent {
   wins: number;
   todayMatchesCount: number;
   canChallenge: boolean;
+  inActiveChallenge?: boolean;
+  activeChallengeLabel?: string | null;
   isDemoOpponent: boolean;
   joinedAt: string;
 }
