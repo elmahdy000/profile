@@ -746,9 +746,9 @@ export function DuelsTab({
   const activeSubject = selectedSubject || overview?.activeSubject || "";
   const unresolvedMistakesCount = overview?.unresolvedMistakesCount ?? 0;
   const todayKey = overview?.todayKey || new Date().toISOString().slice(0, 10);
-  const isMistakeGateActive =
-    unresolvedMistakesCount > 0 && postponeState?.postponedOnDay !== todayKey;
-  const canPostponeMistakes = (postponeState?.postponedCount ?? 0) < 1;
+  // Non-blocking: students can always keep playing; open mistakes are shown as a friendly reminder banner.
+  const isMistakeGateActive = false;
+  const canPostponeMistakes = false;
 
   const handlePostponeMistakes = () => {
     if (!canPostponeMistakes) return;
@@ -3103,7 +3103,7 @@ export function DuelsTab({
                     تم حفظ {mistakesOnly.length} غلطات تلقائيًا في «ركن غلطاتي»
                   </p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    راجع الإجابة الصح والشرح تحت، وبعدها اقفلها في ركن غلطاتي عشان متغلطش فيها تاني.
+                    راجع الإجابة الصح والشرح تحت — وتقدر تكمل لعب عادي أو تفتح «ركن غلطاتي» تراجعهم في أي وقت عشان متغلطش فيهم تاني.
                   </p>
                 </div>
               </div>
@@ -3113,19 +3113,8 @@ export function DuelsTab({
                   onClick={handleGoToMistakeHub}
                   className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
                 >
-                  افتح ركن غلطاتي وقفلها الآن
+                  افتح ركن غلطاتي
                 </Button>
-                {canPostponeMistakes && isMistakeGateActive && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handlePostponeMistakes}
-                    className="rounded-xl font-bold text-xs gap-1"
-                  >
-                    <CalendarClock className="h-3.5 w-3.5 text-amber-600" />
-                    تأجيل ليوم تاني
-                  </Button>
-                )}
               </div>
             </div>
           )}
@@ -4453,47 +4442,30 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Mandatory Mistake Hub Banner (Stitch Rose Design) */}
-      {isMistakeGateActive && (
-        <div className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-[#FFF1F2] dark:bg-rose-500/15 p-3.5 space-y-2.5 shadow-xs">
+      {/* Friendly Non-Blocking Mistake Hub Reminder Banner */}
+      {unresolvedMistakesCount > 0 && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/80 dark:bg-amber-500/10 p-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 rounded-xl bg-white dark:bg-rose-500/20 text-[#BE123C] dark:text-rose-300 grid place-items-center shrink-0 shadow-xs">
+              <div className="h-9 w-9 rounded-xl bg-white dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 grid place-items-center shrink-0 shadow-xs">
                 <ShieldCheck className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-black text-[#BE123C] dark:text-rose-200">ركن غلطاتي</p>
-                <p className="text-xs font-semibold text-rose-700/90 dark:text-rose-300/90 truncate">
-                  عندك {unresolvedMistakesCount} غلطات محتاجة تتقفل
+                <p className="text-sm font-black text-amber-900 dark:text-amber-200">
+                  عندك {unresolvedMistakesCount} {unresolvedMistakesCount === 1 ? "غلطة" : "غلطات"} في «ركن غلطاتي»
+                </p>
+                <p className="text-xs font-medium text-amber-800/85 dark:text-amber-200/80">
+                  تقدر تلعب براحتك دلوقتي، وراجعهم في أي وقت عشان متغلطش فيهم تاني.
                 </p>
               </div>
             </div>
             <Button
               size="sm"
               onClick={handleGoToMistakeHub}
-              className="shrink-0 rounded-full bg-white hover:bg-rose-50 dark:bg-rose-950/60 dark:hover:bg-rose-950 text-[#BE123C] dark:text-rose-200 border border-rose-200 dark:border-rose-500/30 font-extrabold text-xs px-3.5 h-8 shadow-xs"
+              className="shrink-0 rounded-full bg-white hover:bg-amber-50 dark:bg-amber-950/60 dark:hover:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-300/80 dark:border-amber-500/30 font-extrabold text-xs px-3.5 h-8 shadow-xs"
             >
-              اقفلهم دلوقتي
+              راجع غلطاتك
             </Button>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-200/60 dark:border-rose-500/20">
-            {canPostponeMistakes ? (
-              <button
-                type="button"
-                onClick={handlePostponeMistakes}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:underline"
-              >
-                <CalendarClock className="h-3.5 w-3.5" />
-                تأجيل لبكره (مرة واحدة)
-              </button>
-            ) : (
-              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                أجّلتها قبل كده — لازم تقفلها الأول
-              </span>
-            )}
-            <span className="text-[11px] text-rose-600/80 dark:text-rose-300/80 font-semibold">
-              راجع الصح وليه
-            </span>
           </div>
         </div>
       )}
