@@ -218,12 +218,12 @@ export function EduCompanion({
     }
   }, []);
 
-  // Refresh real status whenever panel opens
+  // Refresh real status once whenever panel opens or switches to coach/tab (never loop on `status`)
   useEffect(() => {
-    if (open && (!status || mode === "coach")) {
+    if (open && mode === "coach") {
       void fetchStatus();
     }
-  }, [open, mode, activeTab, status, fetchStatus]);
+  }, [open, mode, activeTab, fetchStatus]);
 
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
