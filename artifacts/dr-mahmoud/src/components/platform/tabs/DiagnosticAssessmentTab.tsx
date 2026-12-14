@@ -414,6 +414,17 @@ export function DiagnosticAssessmentTab({
         },
       );
       setOverview((prev) => (prev ? { ...prev, activePlan: res.studyPlan } : prev));
+      const updatedDay = res.studyPlan.tasks.find((d) => d.dayNumber === dayNumber);
+      if (nextDone && updatedDay?.completed) {
+        window.dispatchEvent(
+          new CustomEvent("edu:celebrate", {
+            detail: {
+              title: `عاش يا بطل! قفّلت اليوم ${dayNumber} 🎉`,
+              message: `إنجازك في الخطة وصل ${res.studyPlan.progressPct}% — استمر كده!`,
+            },
+          }),
+        );
+      }
     } catch (err: unknown) {
       toast({
         variant: "destructive",

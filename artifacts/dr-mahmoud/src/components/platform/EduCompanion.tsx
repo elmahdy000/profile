@@ -1,22 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
   Calendar,
   CheckCircle2,
   Compass,
+  Flame,
   Loader2,
+  MessageCircle,
+  Pause,
+  Play,
   RefreshCw,
+  RotateCcw,
+  Scale,
   Search,
   ShieldCheck,
   Sparkles,
   Swords,
   Target,
+  Timer,
+  Volume2,
   X,
   XCircle,
   Zap,
 } from "lucide-react";
 import { studentApi } from "@/components/kholasa/kholasa-api";
+import { EDU_TEXTBOOK_COMPARISONS } from "./eduComparisons";
 
 interface EduCompanionProps {
   studentName: string;
@@ -30,6 +39,8 @@ interface EduCompanionProps {
 interface EduStatusResponse {
   track: "ar" | "en";
   unresolvedMistakes: number;
+  dailyChallengeCompleted?: boolean;
+  whatsappNumber?: string;
   hasCompletedDiagnostic: boolean;
   latestReadinessPct: number | null;
   inProgressDiagnostic: {
@@ -88,6 +99,25 @@ function getFirstName(fullName: string): string {
   return clean.split(/\s+/)[0] || "يا بطل";
 }
 
+function speakTerm(text: string) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = isEnglishText(text) ? "en-US" : "ar-EG";
+    utter.rate = isEnglishText(text) ? 0.92 : 0.98;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Non-fatal on browsers without speech voices
+  }
+}
+
+function formatTimerMMSS(sec: number): string {
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const s = Math.max(0, sec) % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export function EduCompanion({
   studentName,
   activeTab,
@@ -99,6 +129,8 @@ export function EduCompanion({
   const [busyInActivity, setBusyInActivity] = useState(false);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"coach" | "ask" | "quiz">("coach");
+  const [askSubMode, setAskSubMode] = useState<"search" | "compare">("search");
+  const [selectedCompareId, setSelectedCompareId] = useState<string>(EDU_TEXTBOOK_COMPARISONS[0].id);
 
   // Live coach status
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
@@ -115,7 +147,24 @@ export function EduCompanion({
   const [loadingQ, setLoadingQ] = useState(false);
   const [pickedOpt, setPickedOpt] = useState<number | null>(null);
 
+  // 25-min / 15-min Pomodoro Focus Timer
+  const [focusDurationSec, setFocusDurationSec] = useState<number>(25 * 60);
+  const [focusRemainingSec, setFocusRemainingSec] = useState<number>(25 * 60);
+  const [focusRunning, setFocusRunning] = useState<boolean>(false);
+
+  // Live celebration toast next to إيدو
+  const [celebration, setCelebration] = useState<{ title: string; message: string } | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
+
   const firstName = useMemo(() => getFirstName(studentName), [studentName]);
+
+  const triggerCelebration = useCallback((title: string, message: string) => {
+    setCelebration({ title, message });
+    if (celebrationTimerRef.current) window.clearTimeout(celebrationTimerRef.current);
+    celebrationTimerRef.current = window.setTimeout(() => {
+      setCelebration(null);
+    }, 4500);
+  }, []);
 
   // Auto-hide smoothly whenever student enters an active exam or live game
   useEffect(() => {
@@ -124,9 +173,38 @@ export function EduCompanion({
       setBusyInActivity(Boolean(detail?.busy));
       if (detail?.busy) setOpen(false);
     };
+    const onCelebrate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ title?: string; message?: string }>).detail;
+      if (detail?.title) {
+        triggerCelebration(detail.title, detail.message || "عاش يا بطل! استمر كده!");
+      }
+    };
     window.addEventListener("edu:busy", onBusy);
-    return () => window.removeEventListener("edu:busy", onBusy);
-  }, []);
+    window.addEventListener("edu:celebrate", onCelebrate);
+    return () => {
+      window.removeEventListener("edu:busy", onBusy);
+      window.removeEventListener("edu:celebrate", onCelebrate);
+      if (celebrationTimerRef.current) window.clearTimeout(celebrationTimerRef.current);
+    };
+  }, [triggerCelebration]);
+
+  // Pomodoro tick effect
+  useEffect(() => {
+    if (!focusRunning) return;
+    const id = window.setInterval(() => {
+      setFocusRemainingSec((prev) => {
+        if (prev <= 1) {
+          setFocusRunning(false);
+          triggerCelebration("عاش يا بطل! خلّصت جلسة التركيز 🎉", "يلا سؤال سريع يثبّت اللي ذاكرته!");
+          setOpen(true);
+          setMode("quiz");
+          return focusDurationSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [focusRunning, focusDurationSec, triggerCelebration]);
 
   const fetchStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -140,12 +218,12 @@ export function EduCompanion({
     }
   }, []);
 
-  // Refresh real status whenever panel opens on coach tab
+  // Refresh real status whenever panel opens
   useEffect(() => {
-    if (open && mode === "coach") {
+    if (open && (!status || mode === "coach")) {
       void fetchStatus();
     }
-  }, [open, mode, activeTab, fetchStatus]);
+  }, [open, mode, activeTab, status, fetchStatus]);
 
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
@@ -183,7 +261,6 @@ export function EduCompanion({
     }
   }, []);
 
-  // Load first quick question automatically when opening quiz tab
   useEffect(() => {
     if (open && mode === "quiz" && !quickQ && !loadingQ) {
       void fetchQuickQuestion();
@@ -199,67 +276,112 @@ export function EduCompanion({
     }).catch(() => {});
   };
 
+  const handleAskDrMahmoud = () => {
+    const wa = (status?.whatsappNumber || "201066711545").replace(/\D/g, "") || "201066711545";
+    const topic = searchQuery.trim() ? `بخصوص: «${searchQuery.trim()}»` : `وأنا في صفحة (${activeTab})`;
+    const text = `السلام عليكم يا دكتور محمود، أنا الطالب ${studentName} — عندي سؤال ${topic}:\n`;
+    window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  };
+
   if (isHidden || busyInActivity) {
     return null;
   }
 
   const effectiveMistakes = status?.unresolvedMistakes ?? unresolvedMistakesCount;
-  const suggestionChips =
-    status?.track === "en"
-      ? ["TLS", "PDCA", "CRAP", "Zero Trust", "Qubit"]
-      : ["التشفير", "قانون مور", "PDCA", "الثقة الصفرية", "التحيز"];
+  const isEnTrack = status?.track === "en";
+  const suggestionChips = isEnTrack
+    ? ["TLS", "PDCA", "CRAP", "Zero Trust", "Qubit"]
+    : ["التشفير", "قانون مور", "PDCA", "الثقة الصفرية", "التحيز"];
+  const activeComparison =
+    EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
 
   return (
     <div
       dir="rtl"
       className="fixed bottom-[76px] lg:bottom-5 left-3 lg:left-5 z-40 pointer-events-none flex items-end gap-2.5 max-w-[calc(100vw-24px)] print:hidden"
     >
-      {/* Floating إيدو Avatar Button */}
-      <motion.button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        animate={{ y: [0, -4, 0] }}
-        transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-        aria-label="إيدو — مساعدك الذكي في المذاكرة"
-        title="إيدو — اسأله، اختبر نفسك، أو اعرف خطوتك الجاية"
-        className="pointer-events-auto relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center cursor-pointer focus:outline-none group"
-      >
-        {!open && (
-          <span className="absolute -top-0.5 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse z-10" />
+      {/* Floating إيدو Avatar Button + Optional Live Pomodoro Pill */}
+      <div className="pointer-events-auto flex flex-col items-center gap-1 shrink-0">
+        {focusRunning && !open && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-mono font-black shadow-md flex items-center gap-1 cursor-pointer"
+          >
+            <Timer className="h-3 w-3 animate-pulse" />
+            {formatTimerMMSS(focusRemainingSec)}
+          </button>
         )}
-        <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md transition-transform group-hover:scale-105">
-          <defs>
-            <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#2563EB" />
-              <stop offset="100%" stopColor="#4F46E5" />
-            </linearGradient>
-            <linearGradient id="eduVisorGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#0F172A" />
-              <stop offset="100%" stopColor="#1E293B" />
-            </linearGradient>
-          </defs>
-          <ellipse cx="50" cy="103" rx="22" ry="4.5" fill="#2563EB" opacity="0.22" />
-          <line x1="50" y1="18" x2="50" y2="10" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-          <circle cx="50" cy="8" r="5" fill="#38BDF8" />
-          <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
-          <rect x="13" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
-          <rect x="80" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
-          <rect x="27" y="26" width="46" height="30" rx="11" fill="url(#eduVisorGrad)" />
-          <circle cx="40" cy="40" r="4.6" fill="#38BDF8" />
-          <circle cx="60" cy="40" r="4.6" fill="#38BDF8" />
-          <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
-          <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
-          <path d="M 42 49 Q 50 55 58 49" fill="none" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
-          <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
-          <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
-          <circle cx="50" cy="80" r="3" fill="#34D399" />
-          <path d="M 70 72 Q 86 64 89 52" fill="none" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
-          <path d="M 30 72 Q 19 78 21 86" fill="none" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
-        </svg>
-        <span className="mt-[-6px] rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs">
-          إيدو
-        </span>
-      </motion.button>
+        <motion.button
+          type="button"
+          onClick={() => {
+            setCelebration(null);
+            setOpen((v) => !v);
+          }}
+          animate={{ y: [0, -4, 0] }}
+          transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+          aria-label="إيدو — مساعدك الذكي في المذاكرة"
+          title="إيدو — اسأله، قارن، ذاكر بمؤقت، أو اختبر نفسك"
+          className="relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center cursor-pointer focus:outline-none group"
+        >
+          {!open && (
+            <span className="absolute -top-0.5 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse z-10" />
+          )}
+          <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md transition-transform group-hover:scale-105">
+            <defs>
+              <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#4F46E5" />
+              </linearGradient>
+              <linearGradient id="eduVisorGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#1E293B" />
+              </linearGradient>
+            </defs>
+            <ellipse cx="50" cy="103" rx="22" ry="4.5" fill="#2563EB" opacity="0.22" />
+            <line x1="50" y1="18" x2="50" y2="10" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="50" cy="8" r="5" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+            <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
+            <rect x="13" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
+            <rect x="80" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
+            <rect x="27" y="26" width="46" height="30" rx="11" fill="url(#eduVisorGrad)" />
+            <circle cx="40" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+            <circle cx="60" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+            <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+            <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+            <path
+              d={celebration ? "M 40 48 Q 50 57 60 48" : "M 42 49 Q 50 55 58 49"}
+              fill="none"
+              stroke="#34D399"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+            <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
+            <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
+            <circle cx="50" cy="80" r="3" fill="#34D399" />
+            <path d="M 70 72 Q 86 64 89 52" fill="none" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
+            <path d="M 30 72 Q 19 78 21 86" fill="none" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
+          </svg>
+          <span className="mt-[-6px] rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs">
+            إيدو
+          </span>
+        </motion.button>
+      </div>
+
+      {/* Live Celebration Toast (auto-dismisses after 4.5s) */}
+      <AnimatePresence>
+        {celebration && !open && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.94 }}
+            className="pointer-events-auto max-w-[260px] rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-card/95 backdrop-blur-md p-3 shadow-xl space-y-1"
+          >
+            <p className="text-xs font-black text-emerald-700 dark:text-emerald-300">{celebration.title}</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">{celebration.message}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Interactive 3-Tab Assistant Panel */}
       <AnimatePresence>
@@ -269,7 +391,7 @@ export function EduCompanion({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="pointer-events-auto w-[310px] sm:w-[360px] rounded-3xl border border-blue-200/80 dark:border-blue-500/30 bg-card shadow-2xl shadow-slate-900/15 overflow-hidden"
+            className="pointer-events-auto w-[315px] sm:w-[375px] rounded-3xl border border-blue-200/80 dark:border-blue-500/30 bg-card shadow-2xl shadow-slate-900/15 overflow-hidden"
           >
             {/* Header */}
             <div className="bg-gradient-to-l from-[#2563EB] to-indigo-700 px-4 py-3 text-white flex items-center justify-between gap-2">
@@ -314,7 +436,7 @@ export function EduCompanion({
                 }`}
               >
                 <Search className="h-3.5 w-3.5" />
-                اسأل إيدو
+                اسأل وقارن
               </button>
               <button
                 type="button"
@@ -331,8 +453,8 @@ export function EduCompanion({
             </div>
 
             {/* Panel Body */}
-            <div className="p-3.5 max-h-[360px] overflow-y-auto space-y-2.5">
-              {/* ─── TAB 1: LIVE PERSONAL COACH ─── */}
+            <div className="p-3.5 max-h-[385px] overflow-y-auto space-y-2.5">
+              {/* ─── TAB 1: LIVE PERSONAL COACH + POMODORO TIMER ─── */}
               {mode === "coach" && (
                 <>
                   {loadingStatus && !status ? (
@@ -342,7 +464,84 @@ export function EduCompanion({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {/* 1. In-Progress Diagnostic Resume */}
+                      {/* Pomodoro Focus Timer Card */}
+                      <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-500/10 p-3 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-black text-indigo-800 dark:text-indigo-300 flex items-center gap-1">
+                            <Timer className="h-3.5 w-3.5" />
+                            ذاكر معايا بتركيز
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <span className="text-base font-mono font-black text-foreground tabular-nums">
+                              {formatTimerMMSS(focusRemainingSec)}
+                            </span>
+                            {!focusRunning && (
+                              <div className="flex items-center gap-1">
+                                {[15, 25].map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    onClick={() => {
+                                      setFocusDurationSec(m * 60);
+                                      setFocusRemainingSec(m * 60);
+                                    }}
+                                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold cursor-pointer ${
+                                      focusDurationSec === m * 60
+                                        ? "bg-[#2563EB] text-white"
+                                        : "bg-card text-muted-foreground border border-border"
+                                    }`}
+                                  >
+                                    {m}د
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setFocusRunning((r) => !r)}
+                            className="h-8 px-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {focusRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
+                            {focusRunning ? "إيقاف" : "ابدأ"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFocusRunning(false);
+                              setFocusRemainingSec(focusDurationSec);
+                            }}
+                            aria-label="إعادة ضبط المؤقت"
+                            className="h-8 w-8 rounded-xl border border-border bg-card grid place-items-center text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Daily Challenge Streak Nudge */}
+                      {status && !status.dailyChallengeCompleted && (
+                        <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2">
+                          <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <Flame className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                            لسه ما لعبتش تحدي النهارده!
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpen(false);
+                              onNavigateTab("duels");
+                            }}
+                            className="shrink-0 rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2 py-1 text-[10px] font-black cursor-pointer"
+                          >
+                            العبه
+                          </button>
+                        </div>
+                      )}
+
+                      {/* In-Progress Diagnostic Resume */}
                       {status?.inProgressDiagnostic && (
                         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-3 space-y-2">
                           <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
@@ -365,15 +564,13 @@ export function EduCompanion({
                         </div>
                       )}
 
-                      {/* 2. Active Study Plan Next Step */}
+                      {/* Active Study Plan Next Step */}
                       {status?.nextPlanStep ? (
                         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
-                              <Calendar className="h-3.5 w-3.5" />
-                              مهمتك الجاية ({status.nextPlanStep.progressPct}%)
-                            </span>
-                          </div>
+                          <span className="text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5" />
+                            مهمتك الجاية ({status.nextPlanStep.progressPct}%)
+                          </span>
                           <p className="text-xs font-extrabold text-foreground">{status.nextPlanStep.title}</p>
                           <p className="text-[11px] text-muted-foreground">{status.nextPlanStep.stepLabel}</p>
                           <button
@@ -412,7 +609,7 @@ export function EduCompanion({
                         </div>
                       ) : null}
 
-                      {/* 3. Weakest Lesson Quick Jump */}
+                      {/* Weakest Lesson Quick Jump */}
                       {status?.weakestLesson && status.weakestLesson.pct < 80 && (
                         <div className="rounded-2xl border border-border bg-background p-3 flex items-center justify-between gap-2">
                           <div className="min-w-0">
@@ -432,7 +629,7 @@ export function EduCompanion({
                         </div>
                       )}
 
-                      {/* 4. Quick Shortcuts Row */}
+                      {/* Quick Shortcuts Row */}
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -470,92 +667,206 @@ export function EduCompanion({
                 </>
               )}
 
-              {/* ─── TAB 2: INSTANT OFFICIAL TEXTBOOK SEARCH ─── */}
+              {/* ─── TAB 2: TEXTBOOK SEARCH + PRONUNCIATION + COMPARISONS + ASK DR. MAHMOUD ─── */}
               {mode === "ask" && (
                 <div className="space-y-2.5">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void runSearch(searchQuery);
-                    }}
-                    className="flex items-center gap-1.5"
-                  >
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="اسأل عن أي مصطلح (TLS، PDCA، التشفير...)"
-                      className="flex-1 h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
-                    />
+                  {/* Sub-switcher: Search vs Key Comparisons */}
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted/60 text-[11px] font-extrabold">
                     <button
-                      type="submit"
-                      disabled={searching}
-                      className="h-9 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                      type="button"
+                      onClick={() => setAskSubMode("search")}
+                      className={`h-7 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition ${
+                        askSubMode === "search" ? "bg-card text-[#1D4ED8] shadow-xs" : "text-muted-foreground"
+                      }`}
                     >
-                      {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ابحث"}
+                      <Search className="h-3 w-3" />
+                      بحث المصطلحات
                     </button>
-                  </form>
-
-                  {/* Quick Suggestion Chips */}
-                  <div className="flex flex-wrap items-center gap-1">
-                    {suggestionChips.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery(chip);
-                          void runSearch(chip);
-                        }}
-                        className="rounded-full bg-muted hover:bg-blue-50 hover:text-[#1D4ED8] px-2.5 py-1 text-[10px] font-bold text-muted-foreground transition cursor-pointer"
-                      >
-                        {chip}
-                      </button>
-                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setAskSubMode("compare")}
+                      className={`h-7 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition ${
+                        askSubMode === "compare" ? "bg-card text-[#1D4ED8] shadow-xs" : "text-muted-foreground"
+                      }`}
+                    >
+                      <Scale className="h-3 w-3" />
+                      أهم المقارنات ({EDU_TEXTBOOK_COMPARISONS.length})
+                    </button>
                   </div>
 
-                  {searching ? (
-                    <div className="py-6 grid place-items-center">
-                      <Loader2 className="h-5 w-5 animate-spin text-[#2563EB]" />
-                    </div>
-                  ) : hasSearched && searchResults.length === 0 ? (
-                    <p className="text-xs text-muted-foreground text-center py-4">
-                      ملقتش مصطلح مطابق لـ «{searchQuery}» — جرّب كلمة أقصر أو اضغط على المقترحات فوق.
-                    </p>
+                  {askSubMode === "search" ? (
+                    <>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void runSearch(searchQuery);
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="اسأل عن أي مصطلح (TLS، PDCA، التشفير...)"
+                          className="flex-1 h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+                        />
+                        <button
+                          type="submit"
+                          disabled={searching}
+                          className="h-9 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ابحث"}
+                        </button>
+                      </form>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {suggestionChips.map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery(chip);
+                              void runSearch(chip);
+                            }}
+                            className="rounded-full bg-muted hover:bg-blue-50 hover:text-[#1D4ED8] px-2.5 py-1 text-[10px] font-bold text-muted-foreground transition cursor-pointer"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+
+                      {searching ? (
+                        <div className="py-6 grid place-items-center">
+                          <Loader2 className="h-5 w-5 animate-spin text-[#2563EB]" />
+                        </div>
+                      ) : hasSearched && searchResults.length === 0 ? (
+                        <p className="text-xs text-muted-foreground text-center py-4">
+                          ملقتش مصطلح مطابق لـ «{searchQuery}» — جرّب كلمة أقصر أو ابعت سؤالك لد. محمود تحت.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {searchResults.map((r, idx) => {
+                            const isEn = isEnglishText(r.meaning);
+                            return (
+                              <div key={idx} className="rounded-2xl border border-border/80 bg-background p-3 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => speakTerm(`${r.term}. ${r.meaning}`)}
+                                      title="اسمع النطق والشرح"
+                                      aria-label="نطق المصطلح"
+                                      className="h-6 w-6 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] grid place-items-center shrink-0 hover:bg-blue-100 cursor-pointer"
+                                    >
+                                      <Volume2 className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span dir={isEnglishText(r.term) ? "ltr" : "rtl"} className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 truncate">
+                                      {r.term}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpen(false);
+                                      onOpenKholasaLesson(r.unit, r.lesson);
+                                    }}
+                                    className="shrink-0 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                  >
+                                    <BookOpen className="h-3 w-3" />
+                                    افتح الدرس
+                                  </button>
+                                </div>
+                                <p dir={isEn ? "ltr" : "rtl"} className={`text-[11px] text-foreground/90 leading-relaxed ${isEn ? "text-left" : "text-right"}`}>
+                                  {r.meaning}
+                                </p>
+                                {r.translation && (
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/50 pt-1">
+                                    {r.translation}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   ) : (
-                    <div className="space-y-2">
-                      {searchResults.map((r, idx) => {
-                        const isEn = isEnglishText(r.meaning);
-                        return (
-                          <div key={idx} className="rounded-2xl border border-border/80 bg-background p-3 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span dir={isEnglishText(r.term) ? "ltr" : "rtl"} className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">
-                                {r.term}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpen(false);
-                                  onOpenKholasaLesson(r.unit, r.lesson);
-                                }}
-                                className="shrink-0 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                              >
-                                <BookOpen className="h-3 w-3" />
-                                افتح الدرس
-                              </button>
-                            </div>
-                            <p dir={isEn ? "ltr" : "rtl"} className={`text-[11px] text-foreground/90 leading-relaxed ${isEn ? "text-left" : "text-right"}`}>
-                              {r.meaning}
+                    /* Key Official Comparisons View */
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                        {EDU_TEXTBOOK_COMPARISONS.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setSelectedCompareId(c.id)}
+                            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold border transition cursor-pointer ${
+                              c.id === activeComparison.id
+                                ? "bg-[#2563EB] text-white border-[#2563EB]"
+                                : "bg-background text-muted-foreground border-border hover:bg-muted"
+                            }`}
+                          >
+                            {isEnTrack ? c.titleEn : c.titleAr}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="rounded-2xl border border-border/80 bg-background overflow-hidden">
+                        <div className="px-3 py-2 bg-muted/50 border-b border-border/60 flex items-center justify-between gap-2">
+                          <span dir={isEnTrack ? "ltr" : "rtl"} className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">
+                            {isEnTrack ? activeComparison.titleEn : activeComparison.titleAr}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speakTerm(isEnTrack ? activeComparison.titleEn : activeComparison.titleAr)
+                            }
+                            aria-label="نطق عنوان المقارنة"
+                            className="h-6 w-6 rounded-lg bg-card border border-border grid place-items-center text-[#2563EB] cursor-pointer shrink-0"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 divide-x divide-x-reverse divide-border/60 text-[11px]">
+                          <div className="p-2.5 space-y-1.5">
+                            <p dir={isEnTrack ? "ltr" : "rtl"} className="font-black text-foreground">
+                              {isEnTrack ? activeComparison.leftTitleEn : activeComparison.leftTitleAr}
                             </p>
-                            {r.translation && (
-                              <p className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/50 pt-1">
-                                {r.translation}
+                            {activeComparison.rows.map((row, ri) => (
+                              <p key={ri} dir={isEnTrack ? "ltr" : "rtl"} className="text-foreground/85 leading-relaxed">
+                                <span className="font-bold text-muted-foreground">
+                                  {isEnTrack ? `${row.aspectEn}: ` : `${row.aspectAr}: `}
+                                </span>
+                                {isEnTrack ? row.leftEn : row.leftAr}
                               </p>
-                            )}
+                            ))}
                           </div>
-                        );
-                      })}
+                          <div className="p-2.5 space-y-1.5">
+                            <p dir={isEnTrack ? "ltr" : "rtl"} className="font-black text-foreground">
+                              {isEnTrack ? activeComparison.rightTitleEn : activeComparison.rightTitleAr}
+                            </p>
+                            {activeComparison.rows.map((row, ri) => (
+                              <p key={ri} dir={isEnTrack ? "ltr" : "rtl"} className="text-foreground/85 leading-relaxed">
+                                <span className="font-bold text-muted-foreground">
+                                  {isEnTrack ? `${row.aspectEn}: ` : `${row.aspectAr}: `}
+                                </span>
+                                {isEnTrack ? row.rightEn : row.rightAr}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
+
+                  {/* Ask Dr. Mahmoud Escalation Button */}
+                  <button
+                    type="button"
+                    onClick={handleAskDrMahmoud}
+                    className="w-full h-9 rounded-xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/70 text-emerald-800 dark:text-emerald-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    لسه مش فاهم؟ ابعت سؤالك لد. محمود على واتساب
+                  </button>
                 </div>
               )}
 

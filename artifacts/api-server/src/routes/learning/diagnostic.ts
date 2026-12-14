@@ -5,6 +5,8 @@ import {
   diagnosticAssessmentsTable,
   lessonKholasaMaterialsTable,
   questionBankTable,
+  siteSettingsTable,
+  studentDailyChallengesTable,
   studentMistakesTable,
   studentStudyPlansTable,
   studentsTable,
@@ -15,7 +17,7 @@ import {
 } from "@workspace/db";
 import { requireAdmin } from "../../middleware/auth";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
-import { recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
+import { getCairoDayKey, recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
 import { getStudentTrack } from "./shared";
 
 const router: IRouter = Router();
@@ -1125,7 +1127,8 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
     const student = res.locals.student as ApprovedStudent;
     const track = getDiagnosticTrack(student);
 
-    const [attempts, activePlanRows, mistakeRow] = await Promise.all([
+    const todayKey = getCairoDayKey();
+    const [attempts, activePlanRows, mistakeRow, dailyRow, waRow] = await Promise.all([
       db
         .select()
         .from(diagnosticAssessmentsTable)
@@ -1153,7 +1156,25 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
           ),
         )
         .then((r) => r[0]),
+      db
+        .select({ completed: studentDailyChallengesTable.completed })
+        .from(studentDailyChallengesTable)
+        .where(
+          and(
+            eq(studentDailyChallengesTable.studentId, student.id),
+            eq(studentDailyChallengesTable.challengeDate, todayKey),
+          ),
+        )
+        .limit(1)
+        .then((r) => r[0]),
+      db
+        .select({ value: siteSettingsTable.value })
+        .from(siteSettingsTable)
+        .where(eq(siteSettingsTable.key, "contact_whatsapp"))
+        .limit(1)
+        .then((r) => r[0]),
     ]);
+    const whatsappDigits = String(waRow?.value || "201066711545").replace(/\D/g, "") || "201066711545";
 
     const inProgress = attempts.find((a) => a.status === "in_progress") || null;
     const latestCompleted = attempts.find((a) => a.status === "completed") || null;
@@ -1195,6 +1216,8 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
     res.json({
       track,
       unresolvedMistakes: mistakeRow?.count ?? 0,
+      dailyChallengeCompleted: Boolean(dailyRow?.completed),
+      whatsappNumber: whatsappDigits,
       hasCompletedDiagnostic: Boolean(latestCompleted),
       latestReadinessPct: latestCompleted?.readinessPct ?? null,
       inProgressDiagnostic: inProgress
