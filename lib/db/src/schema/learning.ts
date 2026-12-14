@@ -870,4 +870,25 @@ export const studentStudyPlansTable = pgTable("student_study_plans", {
 export type DiagnosticAssessment = typeof diagnosticAssessmentsTable.$inferSelect;
 export type StudentStudyPlan = typeof studentStudyPlansTable.$inferSelect;
 
+// ── Public Visitor & Student Platform Reviews (تقييمات وآراء الزوار) ──────────
+export const platformReviewsTable = pgTable("platform_reviews", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").references(() => studentsTable.id, { onDelete: "set null" }),
+  reviewerName: text("reviewer_name").notNull().default("زائر"),
+  reviewerRole: varchar("reviewer_role", { length: 24 }).notNull().default("visitor"), // visitor | student | parent
+  rating: integer("rating").notNull(), // 1..5
+  comment: text("comment").notNull(),
+  likedTag: text("liked_tag"),
+  pagePath: text("page_path"),
+  isPublic: boolean("is_public").notNull().default(true),
+  ipHash: varchar("ip_hash", { length: 64 }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  createdIdx: index("idx_platform_reviews_created_at").on(table.createdAt),
+  publicIdx: index("idx_platform_reviews_is_public").on(table.isPublic),
+}));
+
+export type PlatformReview = typeof platformReviewsTable.$inferSelect;
+
+
 

@@ -90,6 +90,7 @@ import { StudentAnalyticsTab } from "./admin/learning/StudentAnalyticsTab";
 import { DuelsAnalyticsTab } from "./admin/learning/DuelsAnalyticsTab";
 import { GuestChallengersTab } from "./admin/learning/GuestChallengersTab";
 import { DiagnosticAdminTab } from "./admin/learning/DiagnosticAdminTab";
+import { PlatformReviewsAdminTab } from "./admin/learning/PlatformReviewsAdminTab";
 import { AdminSidebarNav } from "./admin/dashboard/AdminSidebarNav";
 import { AdminCommandPaletteModal } from "./admin/dashboard/AdminCommandPaletteModal";
 const ExpressExamModal = lazy(() => import("./admin/learning/test-bank/ExpressExamModal"));
@@ -152,6 +153,7 @@ export type AdminTopTab =
   | "duels-analytics"
   | "guest-challengers"
   | "diagnostic-analytics"
+  | "platform-reviews"
   | "subscriptions"
   | "parents"
   | "ai-agent"
@@ -266,6 +268,9 @@ export function parseAdminUrl(pathname: string, search = ""): { activeTab: Admin
     case "diagnostic-analytics":
     case "diagnostic":
       return { activeTab: "diagnostic-analytics", learningSubTab: "students" };
+    case "platform-reviews":
+    case "reviews":
+      return { activeTab: "platform-reviews", learningSubTab: "students" };
     case "ai-agent":
     case "monitor":
     case "agent":
@@ -314,6 +319,7 @@ export function getAdminUrlForTab(activeTab: AdminTopTab, learningSubTab: AdminL
     case "duels-analytics": return "/admin/duels-analytics";
     case "guest-challengers": return "/admin/guest-challengers";
     case "diagnostic-analytics": return "/admin/diagnostic-analytics";
+    case "platform-reviews": return "/admin/platform-reviews";
     case "ai-agent": return "/admin/ai-agent";
     case "settings": return "/admin/settings";
     default: return "/admin";
@@ -2247,6 +2253,7 @@ export default function AdminDashboard() {
               {activeTab === "duels-analytics" && <DuelsAnalyticsTab />}
           {activeTab === "guest-challengers" && <GuestChallengersTab />}
           {activeTab === "diagnostic-analytics" && <DiagnosticAdminTab />}
+          {activeTab === "platform-reviews" && <PlatformReviewsAdminTab />}
               {activeTab === "subscriptions" && <SubscriptionsTab />}
               {activeTab === "parents" && <ParentsTab role={adminRole} />}
               {activeTab === "ai-agent" && adminRole === "superadmin" && <AdminMonitorAgentTab />}

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Footer } from "@/components/Footer";
 import { FloatingButtons } from "@/components/FloatingButtons";
 import { Navbar } from "@/components/Navbar";
+import { PublicPlatformReviewsSection } from "@/components/PlatformReviewWidget";
 import { SETTINGS_KEYS, useSiteSettings } from "@/hooks/useSiteSettings";
 import {
   ArrowLeft, BookOpen, Check, CheckCircle2, ClipboardCheck,
@@ -1018,6 +1019,9 @@ export function AcademyHome() {
             </Accordion>
           </div>
         </section>
+
+        {/* ─── 12.5 PUBLIC PLATFORM REVIEWS SECTION ─── */}
+        <PublicPlatformReviewsSection />
 
         {/* ─── 13. FINAL CTA & BOOKING FORM SECTION ─── */}
         <section id="contact" className="bg-white dark:bg-[#07111f] py-14 md:py-20">

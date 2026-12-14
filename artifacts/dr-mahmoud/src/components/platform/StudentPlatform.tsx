@@ -20,6 +20,7 @@ import {
   MessageCircle,
   Play,
   ShieldCheck,
+  Star,
   Trophy,
   User,
   UserPlus,
@@ -92,6 +93,7 @@ import { LockedContentNotice } from "./tabs/LockedContentNotice";
 import { CommandPaletteModal } from "./CommandPaletteModal";
 import { OfflineModeBanner } from "./OfflineModeBanner";
 import { EduCompanion } from "./EduCompanion";
+import { PlatformReviewModal } from "@/components/PlatformReviewWidget";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
 import { splitModelAnswerTranslation, isPrimarilyEnglish } from "@/components/kholasa/kholasa-speech";
 import { PremiumImageLightbox } from "@/components/ui/PremiumImageLightbox";
@@ -752,6 +754,7 @@ export function StudentPlatform() {
 
   // In-exam emergency re-authentication state (preserves answers if session expires or disconnects)
   const [showQuizReauthModal, setShowQuizReauthModal] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
   const [reauthCode, setReauthCode] = useState("");
   const [reauthLoading, setReauthLoading] = useState(false);
   const [reauthError, setReauthError] = useState("");
@@ -2284,6 +2287,20 @@ export function StudentPlatform() {
                           </button>
                         );
                       })}
+
+                      {section.id === "account" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReviewModal(true);
+                            setSidebarOpen(false);
+                          }}
+                          className="group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-xl px-2.5 text-right text-[12.5px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 bg-amber-500/10 border border-amber-500/20 transition-colors cursor-pointer mt-1"
+                        >
+                          <Star className="h-[16px] w-[16px] shrink-0 fill-amber-400 text-amber-500" />
+                          <span className="truncate flex-1">قيّم المنصة بصراحة</span>
+                        </button>
+                      )}
 
                       {section.id === "performance" && (
                         <a
@@ -4154,6 +4171,7 @@ export function StudentPlatform() {
           showPaymentModal ||
           showNotifications ||
           showQuizReauthModal ||
+          showReviewModal ||
           linkedPreviewFile ||
           sidebarOpen,
         )}
@@ -4162,6 +4180,13 @@ export function StudentPlatform() {
           setKholasaTarget({ unit, lesson });
           setTab("kholasa");
         }}
+      />
+
+      <PlatformReviewModal
+        open={showReviewModal}
+        onClose={() => setShowReviewModal(false)}
+        defaultName={student.name}
+        defaultRole="student"
       />
     </main>
   );

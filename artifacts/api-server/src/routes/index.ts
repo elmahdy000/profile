@@ -14,6 +14,7 @@ import subscriptionsRouter from "./subscriptions";
 import attendanceRouter from "./attendance";
 import monitorAgentRouter from "./monitor-agent";
 import presentationStudioRouter from "./presentation-studio";
+import reviewsRouter from "./reviews";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use(subscriptionsRouter);
 router.use(attendanceRouter);
 router.use(monitorAgentRouter);
 router.use(presentationStudioRouter);
+router.use(reviewsRouter);
 
 export default router;
