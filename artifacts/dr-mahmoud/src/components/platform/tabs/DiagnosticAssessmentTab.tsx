@@ -267,6 +267,13 @@ export function DiagnosticAssessmentTab({
   }, [loadOverview]);
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent("edu:busy", { detail: { busy: Boolean(examSession) } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("edu:busy", { detail: { busy: false } }));
+    };
+  }, [examSession]);
+
+  useEffect(() => {
     questionStartRef.current = Date.now();
     return () => {
       if (autoAdvanceTimerRef.current) {

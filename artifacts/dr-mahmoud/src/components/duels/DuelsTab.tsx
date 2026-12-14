@@ -270,6 +270,13 @@ export function DuelsTab({
   const isActivelyInGame = view === "arena" || (activeGroupDuelId !== null && !activeGroupFromHistory);
   const isActivelyInGameRef = useRef<boolean>(isActivelyInGame);
   isActivelyInGameRef.current = isActivelyInGame;
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("edu:busy", { detail: { busy: isActivelyInGame } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("edu:busy", { detail: { busy: false } }));
+    };
+  }, [isActivelyInGame]);
   const [groupWsSignal, setGroupWsSignal] = useState<number>(0);
   const [roomSelectedUnits, setRoomSelectedUnits] = useState<string[]>([]);
   const [roomSelectedLessons, setRoomSelectedLessons] = useState<Array<{ unit: string; lesson: string }>>([]);

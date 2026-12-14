@@ -91,6 +91,7 @@ import { FilePreviewModal } from "./FilePreviewModal";
 import { LockedContentNotice } from "./tabs/LockedContentNotice";
 import { CommandPaletteModal } from "./CommandPaletteModal";
 import { OfflineModeBanner } from "./OfflineModeBanner";
+import { EduCompanion } from "./EduCompanion";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
 import { splitModelAnswerTranslation, isPrimarilyEnglish } from "@/components/kholasa/kholasa-speech";
 import { PremiumImageLightbox } from "@/components/ui/PremiumImageLightbox";
@@ -4141,6 +4142,23 @@ export function StudentPlatform() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* إيدو — AI Tech Companion (auto-hides during quizzes, exams, live games, or modals) */}
+      <EduCompanion
+        studentName={student.name}
+        activeTab={tab}
+        unresolvedMistakesCount={isUnpaid ? 0 : unresolvedMistakesCount}
+        isHidden={Boolean(
+          isUnpaid ||
+          activeQuiz ||
+          showPaymentModal ||
+          showNotifications ||
+          showQuizReauthModal ||
+          linkedPreviewFile ||
+          sidebarOpen,
+        )}
+        onNavigateTab={(target) => setTab(target as PlatformTab)}
+      />
     </main>
   );
 }
