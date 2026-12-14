@@ -4158,6 +4158,10 @@ export function StudentPlatform() {
           sidebarOpen,
         )}
         onNavigateTab={(target) => setTab(target as PlatformTab)}
+        onOpenKholasaLesson={(unit, lesson) => {
+          setKholasaTarget({ unit, lesson });
+          setTab("kholasa");
+        }}
       />
     </main>
   );

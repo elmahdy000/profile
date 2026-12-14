@@ -1119,4 +1119,303 @@ router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res
   }
 });
 
+// ── 7. EDU (إيدو) SMART ASSISTANT ENDPOINTS ──────────────────────────────────
+router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+
+    const [attempts, activePlanRows, mistakeRow] = await Promise.all([
+      db
+        .select()
+        .from(diagnosticAssessmentsTable)
+        .where(eq(diagnosticAssessmentsTable.studentId, student.id))
+        .orderBy(desc(diagnosticAssessmentsTable.id))
+        .limit(5),
+      db
+        .select()
+        .from(studentStudyPlansTable)
+        .where(
+          and(
+            eq(studentStudyPlansTable.studentId, student.id),
+            eq(studentStudyPlansTable.status, "active"),
+          ),
+        )
+        .orderBy(desc(studentStudyPlansTable.id))
+        .limit(1),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(studentMistakesTable)
+        .where(
+          and(
+            eq(studentMistakesTable.studentId, student.id),
+            eq(studentMistakesTable.mastered, false),
+          ),
+        )
+        .then((r) => r[0]),
+    ]);
+
+    const inProgress = attempts.find((a) => a.status === "in_progress") || null;
+    const latestCompleted = attempts.find((a) => a.status === "completed") || null;
+    const activePlan = activePlanRows[0] || null;
+
+    let nextPlanStep: {
+      dayNumber: number;
+      title: string;
+      unit: string;
+      lesson: string;
+      stepLabel: string;
+      kind: "kholasa" | "mistakes" | "practice";
+      progressPct: number;
+    } | null = null;
+
+    if (activePlan && Array.isArray(activePlan.tasks)) {
+      for (const day of activePlan.tasks) {
+        const pendingStep = day.steps.find((s) => !s.done);
+        if (pendingStep) {
+          nextPlanStep = {
+            dayNumber: day.dayNumber,
+            title: day.title,
+            unit: day.unit,
+            lesson: day.lesson,
+            stepLabel: pendingStep.label,
+            kind: pendingStep.kind,
+            progressPct: activePlan.progressPct,
+          };
+          break;
+        }
+      }
+    }
+
+    const weakestLesson =
+      latestCompleted?.reportData?.lessonScores && latestCompleted.reportData.lessonScores.length > 0
+        ? [...latestCompleted.reportData.lessonScores].sort((a, b) => a.pct - b.pct)[0]
+        : null;
+
+    res.json({
+      track,
+      unresolvedMistakes: mistakeRow?.count ?? 0,
+      hasCompletedDiagnostic: Boolean(latestCompleted),
+      latestReadinessPct: latestCompleted?.readinessPct ?? null,
+      inProgressDiagnostic: inProgress
+        ? {
+            id: inProgress.id,
+            answeredCount: Object.keys(inProgress.answers || {}).length,
+            totalQuestions: inProgress.totalQuestions,
+          }
+        : null,
+      nextPlanStep,
+      weakestLesson: weakestLesson
+        ? { unit: weakestLesson.unit, lesson: weakestLesson.lesson, pct: weakestLesson.pct }
+        : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+    const rawQ = String(req.query.q || "").trim();
+    if (rawQ.length < 2) {
+      res.json({ query: rawQ, results: [] });
+      return;
+    }
+
+    const qLower = rawQ.toLowerCase();
+    const tokens = qLower.split(/\s+/).filter((t) => t.length >= 2);
+    const kholasaRows = await db.select().from(lessonKholasaMaterialsTable);
+
+    type EduSearchResult = {
+      term: string;
+      meaning: string;
+      translation: string | null;
+      unit: string;
+      lesson: string;
+      kind: "definition" | "concept";
+      score: number;
+    };
+
+    const hits: EduSearchResult[] = [];
+    for (const km of kholasaRows) {
+      const isEn = isEnQuestionRow(km.stage, km.unit, km.lesson);
+      if ((track === "en") !== isEn) continue;
+      const sd = km.summaryData;
+
+      if (Array.isArray(sd?.definitions)) {
+        for (const d of sd.definitions) {
+          const term = String(d?.term || "").trim();
+          const meaning = String((d as Record<string, unknown>)?.meaning || d?.definition || "").trim();
+          const translation = d?.translation ? String(d.translation).trim() : null;
+          if (!term || !meaning) continue;
+          const hay = `${term} ${meaning} ${translation || ""}`.toLowerCase();
+          let score = 0;
+          if (term.toLowerCase() === qLower) score += 100;
+          else if (term.toLowerCase().includes(qLower)) score += 60;
+          else if (hay.includes(qLower)) score += 35;
+          else if (tokens.length > 0 && tokens.every((t) => hay.includes(t))) score += 25;
+          if (score > 0) {
+            hits.push({ term, meaning, translation, unit: km.unit, lesson: km.lesson, kind: "definition", score });
+          }
+        }
+      }
+
+      if (Array.isArray(sd?.keyConcepts)) {
+        for (const kc of sd.keyConcepts) {
+          const term = String(kc?.title || "").trim();
+          const meaning = String(kc?.description || "").trim();
+          const translation = kc?.translation ? String(kc.translation).trim() : null;
+          if (!term || !meaning) continue;
+          const hay = `${term} ${meaning} ${translation || ""}`.toLowerCase();
+          let score = 0;
+          if (term.toLowerCase() === qLower) score += 85;
+          else if (term.toLowerCase().includes(qLower)) score += 50;
+          else if (hay.includes(qLower)) score += 28;
+          else if (tokens.length > 0 && tokens.every((t) => hay.includes(t))) score += 20;
+          if (score > 0) {
+            hits.push({ term, meaning, translation, unit: km.unit, lesson: km.lesson, kind: "concept", score });
+          }
+        }
+      }
+    }
+
+    // Deduplicate by term+lesson and return top 4
+    const seen = new Set<string>();
+    const results = hits
+      .sort((a, b) => b.score - a.score)
+      .filter((h) => {
+        const k = `${h.lesson}|||${h.term.toLowerCase()}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .slice(0, 4);
+
+    res.json({ query: rawQ, results });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/learning/edu/quick-question", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+    const excludeId = Number(req.query.excludeId || 0);
+
+    // 1. Check if student has a weakest lesson from latest diagnostic
+    const [latestDiag] = await db
+      .select()
+      .from(diagnosticAssessmentsTable)
+      .where(and(eq(diagnosticAssessmentsTable.studentId, student.id), eq(diagnosticAssessmentsTable.status, "completed")))
+      .orderBy(desc(diagnosticAssessmentsTable.id))
+      .limit(1);
+
+    const weakestLesson =
+      latestDiag?.reportData?.lessonScores && latestDiag.reportData.lessonScores.length > 0
+        ? [...latestDiag.reportData.lessonScores].sort((a, b) => a.pct - b.pct)[0]
+        : null;
+
+    const allQb = await db.select().from(questionBankTable);
+    const trackValid = allQb.filter((row) => {
+      if (!row.unit || !row.lesson || row.id === excludeId) return false;
+      if ((track === "en") !== isEnQuestionRow(row.stage, row.unit, row.lesson)) return false;
+      const qObj = (row.question || {}) as unknown as Record<string, unknown>;
+      const qType = String(qObj.questionType || "mcq");
+      if (qType !== "mcq" && qType !== "true_false") return false;
+      const opts = Array.isArray(qObj.options) ? qObj.options : [];
+      const cIdx = Number(qObj.correctIndex);
+      return Boolean(qObj.prompt) && opts.length >= 2 && Number.isInteger(cIdx) && cIdx >= 0 && cIdx < opts.length;
+    });
+
+    if (trackValid.length === 0) {
+      res.status(404).json({ error: "لا توجد أسئلة متاحة حاليًا." });
+      return;
+    }
+
+    // Prioritize weakest lesson 60% of the time if available
+    const weakPool = weakestLesson
+      ? trackValid.filter((r) => r.unit === weakestLesson.unit && r.lesson === weakestLesson.lesson)
+      : [];
+    const chosenPool = weakPool.length > 0 && Math.random() < 0.65 ? weakPool : trackValid;
+    const picked = chosenPool[Math.floor(Math.random() * chosenPool.length)];
+    const qObj = (picked.question || {}) as unknown as Record<string, unknown>;
+    const concept = extractConceptName(picked.concept, qObj, picked.tags, picked.lesson || "");
+
+    res.json({
+      questionBankId: picked.id,
+      unit: picked.unit || "",
+      lesson: picked.lesson || "",
+      concept,
+      questionType: String(qObj.questionType || "mcq"),
+      prompt: String(qObj.prompt || ""),
+      options: (qObj.options as string[]).map((o) => String(o || "").trim()),
+      correctIndex: Number(qObj.correctIndex),
+      explanation: qObj.explanation ? String(qObj.explanation) : null,
+      fromWeakLesson: weakPool.length > 0 && chosenPool === weakPool,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const questionBankId = Number(req.body?.questionBankId);
+    const selectedOption = Number(req.body?.selectedOption);
+    if (!Number.isInteger(questionBankId) || questionBankId <= 0 || !Number.isInteger(selectedOption) || selectedOption < 0) {
+      res.status(400).json({ error: "بيانات غير صالحة." });
+      return;
+    }
+
+    const [row] = await db
+      .select()
+      .from(questionBankTable)
+      .where(eq(questionBankTable.id, questionBankId))
+      .limit(1);
+    if (!row) {
+      res.status(404).json({ error: "السؤال غير موجود." });
+      return;
+    }
+
+    const qObj = (row.question || {}) as unknown as Record<string, unknown>;
+    const correctIndex = Number(qObj.correctIndex);
+    const isCorrect = selectedOption === correctIndex;
+    const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
+
+    await recordSubmissionMistakes({
+      studentId: student.id,
+      sourceType: "daily_challenge",
+      sourceId: questionBankId,
+      items: [
+        {
+          question: {
+            prompt: String(qObj.prompt || ""),
+            options,
+            correctIndex,
+            explanation: qObj.explanation ? String(qObj.explanation) : undefined,
+            questionType: (String(qObj.questionType || "mcq") as "mcq" | "true_false"),
+            unit: row.unit ?? undefined,
+            lesson: row.lesson ?? undefined,
+            concept: row.concept ?? undefined,
+          },
+          questionBankId: row.id,
+          selectedOption,
+          isCorrect,
+          unit: row.unit,
+          lesson: row.lesson,
+          concept: row.concept,
+        },
+      ],
+    });
+
+    res.json({ ok: true, isCorrect, correctIndex });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
