@@ -5251,6 +5251,272 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
   }
 });
 
+// ── Student Personal Level Analytics Report («تقرير مستواك») ────────────────
+const GENERIC_CONCEPT_TAGS = new Set([
+  "kholasa",
+  "mcq",
+  "true_false",
+  "matching",
+  "definitions",
+  "unit 1",
+  "unit 2",
+  "unit 3",
+  "unit 4",
+  "textbook bank",
+  "official ministry assessment",
+  "official assessments",
+  "weekly assessment",
+  "classwork",
+  "homework",
+  "تقييمات الوزارة الرسمية",
+  "عام",
+]);
+
+function extractCleanConceptLabel(
+  conceptCol: string | null | undefined,
+  questionJson: unknown,
+  tags: unknown,
+  fallbackLesson: string,
+): string {
+  const c1 = String(conceptCol || "").trim();
+  if (c1 && c1.length >= 2) return c1;
+  if (questionJson && typeof questionJson === "object") {
+    const c2 = String((questionJson as Record<string, unknown>).concept || "").trim();
+    if (c2 && c2.length >= 2) return c2;
+  }
+  if (Array.isArray(tags)) {
+    for (const rawTag of tags) {
+      const t = String(rawTag || "").trim();
+      const tl = t.toLowerCase();
+      if (!t || t.length < 3 || t.length > 75) continue;
+      if (GENERIC_CONCEPT_TAGS.has(tl)) continue;
+      if (tl.startsWith("weekly assessment")) continue;
+      if (tl.startsWith("lesson ") || tl.startsWith("الوحدة ") || tl.startsWith("البكالوريا") || tl.startsWith("الدرس ")) continue;
+      return t;
+    }
+  }
+  const cleanLesson = fallbackLesson.replace(/^Lesson\s+\d+-\d+\s*:\s*/i, "").replace(/^الدرس\s+[^:]+\s*:\s*/i, "").trim();
+  return cleanLesson || fallbackLesson || "مفاهيم عامة";
+}
+
+function getMasteryLevelLabel(pct: number, total: number): string {
+  if (total === 0) return "ابدأ أول جولة";
+  if (pct >= 85) return "مستوى ممتاز";
+  if (pct >= 70) return "مستوى قوي";
+  if (pct >= 55) return "في الطريق الصح";
+  return "محتاج مراجعة";
+}
+
+router.get("/learning/duels/my-report", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const subject = normalizeSubjectForTrack(String(req.query.subject || ""), track);
+
+    const [answerRows, participantRows, mistakeRow] = await Promise.all([
+      db
+        .select({
+          isCorrect: duelAnswersTable.isCorrect,
+          timeMs: duelAnswersTable.timeMs,
+          duelUnit: duelsTable.unit,
+          duelLesson: duelsTable.lesson,
+          qbUnit: questionBankTable.unit,
+          qbLesson: questionBankTable.lesson,
+          qbConcept: questionBankTable.concept,
+          qbTags: questionBankTable.tags,
+          qbQuestion: questionBankTable.question,
+        })
+        .from(duelAnswersTable)
+        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
+        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id))
+        .where(
+          and(
+            eq(duelAnswersTable.studentId, student.id),
+            eq(duelsTable.track, track),
+          ),
+        ),
+      db
+        .select({
+          duelId: duelParticipantsTable.duelId,
+          isWinner: duelParticipantsTable.isWinner,
+          finishedAt: duelParticipantsTable.finishedAt,
+        })
+        .from(duelParticipantsTable)
+        .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+        .where(
+          and(
+            eq(duelParticipantsTable.studentId, student.id),
+            eq(duelsTable.track, track),
+          ),
+        ),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(studentMistakesTable)
+        .where(
+          and(
+            eq(studentMistakesTable.studentId, student.id),
+            eq(studentMistakesTable.mastered, false),
+          ),
+        )
+        .then((r) => r[0]),
+    ]);
+
+    let totalAnswered = 0;
+    let correctCount = 0;
+    let totalTimeMs = 0;
+    let timedCount = 0;
+
+    type StatBucket = {
+      unit: string;
+      lesson: string;
+      totalAnswered: number;
+      correctCount: number;
+      concepts: Map<string, { totalAnswered: number; correctCount: number }>;
+    };
+    const lessonMap = new Map<string, StatBucket>();
+    const globalConceptMap = new Map<
+      string,
+      { concept: string; unit: string; lesson: string; totalAnswered: number; correctCount: number }
+    >();
+
+    for (const row of answerRows) {
+      totalAnswered += 1;
+      if (row.isCorrect) correctCount += 1;
+      if (row.timeMs > 0 && row.timeMs < 180_000) {
+        totalTimeMs += row.timeMs;
+        timedCount += 1;
+      }
+
+      const unit = String(row.qbUnit || row.duelUnit || "").trim();
+      const lesson = String(row.qbLesson || row.duelLesson || "").trim();
+      if (!lesson || lesson.startsWith("مختار:")) continue;
+
+      const lessonKey = `${unit}|||${lesson}`;
+      let bucket = lessonMap.get(lessonKey);
+      if (!bucket) {
+        bucket = { unit, lesson, totalAnswered: 0, correctCount: 0, concepts: new Map() };
+        lessonMap.set(lessonKey, bucket);
+      }
+      bucket.totalAnswered += 1;
+      if (row.isCorrect) bucket.correctCount += 1;
+
+      const concept = extractCleanConceptLabel(row.qbConcept, row.qbQuestion, row.qbTags, lesson);
+      const cEntry = bucket.concepts.get(concept) || { totalAnswered: 0, correctCount: 0 };
+      cEntry.totalAnswered += 1;
+      if (row.isCorrect) cEntry.correctCount += 1;
+      bucket.concepts.set(concept, cEntry);
+
+      const gKey = `${lessonKey}|||${concept.toLowerCase()}`;
+      const gEntry = globalConceptMap.get(gKey) || {
+        concept,
+        unit,
+        lesson,
+        totalAnswered: 0,
+        correctCount: 0,
+      };
+      gEntry.totalAnswered += 1;
+      if (row.isCorrect) gEntry.correctCount += 1;
+      globalConceptMap.set(gKey, gEntry);
+    }
+
+    const wrongCount = Math.max(0, totalAnswered - correctCount);
+    const masteryPct = totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0;
+    const avgTimeSec = timedCount > 0 ? Number((totalTimeMs / timedCount / 1000).toFixed(1)) : 0;
+    const totalRounds = participantRows.filter((p) => Boolean(p.finishedAt)).length;
+    const winsCount = participantRows.filter((p) => p.isWinner).length;
+    const unresolvedMistakes = mistakeRow?.count ?? 0;
+
+    const lessons = Array.from(lessonMap.values())
+      .map((b) => {
+        const lPct = b.totalAnswered > 0 ? Math.round((b.correctCount / b.totalAnswered) * 100) : 0;
+        const concepts = Array.from(b.concepts.entries())
+          .map(([concept, cs]) => ({
+            concept,
+            totalAnswered: cs.totalAnswered,
+            correctCount: cs.correctCount,
+            wrongCount: cs.totalAnswered - cs.correctCount,
+            masteryPct: cs.totalAnswered > 0 ? Math.round((cs.correctCount / cs.totalAnswered) * 100) : 0,
+          }))
+          .sort((a, b2) => b2.masteryPct - a.masteryPct || b2.totalAnswered - a.totalAnswered);
+
+        return {
+          unit: b.unit,
+          lesson: b.lesson,
+          totalAnswered: b.totalAnswered,
+          correctCount: b.correctCount,
+          wrongCount: b.totalAnswered - b.correctCount,
+          masteryPct: lPct,
+          concepts,
+        };
+      })
+      .sort((a, b) => b.totalAnswered - a.totalAnswered || b.masteryPct - a.masteryPct);
+
+    const allConcepts = Array.from(globalConceptMap.values())
+      .map((c) => ({
+        concept: c.concept,
+        unit: c.unit,
+        lesson: c.lesson,
+        totalAnswered: c.totalAnswered,
+        correctCount: c.correctCount,
+        wrongCount: c.totalAnswered - c.correctCount,
+        masteryPct: c.totalAnswered > 0 ? Math.round((c.correctCount / c.totalAnswered) * 100) : 0,
+      }))
+      .sort((a, b) => b.masteryPct - a.masteryPct || b.totalAnswered - a.totalAnswered);
+
+    const weakConcepts = [...allConcepts]
+      .filter((c) => c.masteryPct < 80)
+      .sort((a, b) => a.masteryPct - b.masteryPct || b.wrongCount - a.wrongCount)
+      .slice(0, 3);
+
+    const weakestLesson =
+      lessons.length > 0
+        ? [...lessons].sort((a, b) => a.masteryPct - b.masteryPct || b.wrongCount - a.wrongCount)[0]
+        : null;
+
+    let recommendationText = "العب أول جولة في أي درس عشان نطلّعلك تحليل كامل لمستواك ونقط القوة والمراجعة!";
+    if (totalAnswered > 0) {
+      if (weakConcepts.length >= 2) {
+        recommendationText = `محتاج تراجع «${weakConcepts[0].concept}» و«${weakConcepts[1].concept}»، وبعدها تدخل تحدي مخصص للنقط دي عشان ترفع إتقانك فوق 85%.`;
+      } else if (weakConcepts.length === 1) {
+        recommendationText = `مستواك حلو جداً! محتاج بس تراجع «${weakConcepts[0].concept}»، وبعدها تدخل تحدي سريع تقفّل بيه النقطة دي.`;
+      } else {
+        recommendationText = "عاش يا بطل! مستواك ممتاز في كل المفاهيم اللي حلّيتها لحد دلوقتي — جرّب تدخل دروس جديدة أو تتحدى زمايلك لايف!";
+      }
+    }
+
+    res.json({
+      subject,
+      track,
+      summary: {
+        totalAnswered,
+        correctCount,
+        wrongCount,
+        masteryPct,
+        avgTimeSec,
+        totalRounds,
+        winsCount,
+        unresolvedMistakes,
+        levelLabel: getMasteryLevelLabel(masteryPct, totalAnswered),
+      },
+      lessons,
+      allConcepts,
+      nextStep: {
+        recommendationText,
+        weakestLesson: weakestLesson
+          ? { unit: weakestLesson.unit, lesson: weakestLesson.lesson, masteryPct: weakestLesson.masteryPct }
+          : null,
+        weakConcepts: weakConcepts.map((c) => ({
+          concept: c.concept,
+          masteryPct: c.masteryPct,
+          lesson: c.lesson,
+        })),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── 6. Get Active Duel State (Strictly Sanitized — No Answers Leaked!) ───────
 router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
@@ -7166,270 +7432,5 @@ router.get("/learning/duels/guest/me", requireStudent, async (req, res, next) =>
   }
 });
 
-// ── Student Personal Level Analytics Report («تقرير مستواك») ────────────────
-const GENERIC_CONCEPT_TAGS = new Set([
-  "kholasa",
-  "mcq",
-  "true_false",
-  "matching",
-  "definitions",
-  "unit 1",
-  "unit 2",
-  "unit 3",
-  "unit 4",
-  "textbook bank",
-  "official ministry assessment",
-  "official assessments",
-  "weekly assessment",
-  "classwork",
-  "homework",
-  "تقييمات الوزارة الرسمية",
-  "عام",
-]);
-
-function extractCleanConceptLabel(
-  conceptCol: string | null | undefined,
-  questionJson: unknown,
-  tags: unknown,
-  fallbackLesson: string,
-): string {
-  const c1 = String(conceptCol || "").trim();
-  if (c1 && c1.length >= 2) return c1;
-  if (questionJson && typeof questionJson === "object") {
-    const c2 = String((questionJson as Record<string, unknown>).concept || "").trim();
-    if (c2 && c2.length >= 2) return c2;
-  }
-  if (Array.isArray(tags)) {
-    for (const rawTag of tags) {
-      const t = String(rawTag || "").trim();
-      const tl = t.toLowerCase();
-      if (!t || t.length < 3 || t.length > 75) continue;
-      if (GENERIC_CONCEPT_TAGS.has(tl)) continue;
-      if (tl.startsWith("weekly assessment")) continue;
-      if (tl.startsWith("lesson ") || tl.startsWith("الوحدة ") || tl.startsWith("البكالوريا") || tl.startsWith("الدرس ")) continue;
-      return t;
-    }
-  }
-  const cleanLesson = fallbackLesson.replace(/^Lesson\s+\d+-\d+\s*:\s*/i, "").replace(/^الدرس\s+[^:]+\s*:\s*/i, "").trim();
-  return cleanLesson || fallbackLesson || "مفاهيم عامة";
-}
-
-function getMasteryLevelLabel(pct: number, total: number): string {
-  if (total === 0) return "ابدأ أول جولة";
-  if (pct >= 85) return "مستوى ممتاز";
-  if (pct >= 70) return "مستوى قوي";
-  if (pct >= 55) return "في الطريق الصح";
-  return "محتاج مراجعة";
-}
-
-router.get("/learning/duels/my-report", requireStudent, requireDuelsAccess, async (req, res, next) => {
-  try {
-    const student = res.locals.student as ApprovedStudent;
-    const track = getStudentTrack(student);
-    const subject = normalizeSubjectForTrack(String(req.query.subject || ""), track);
-
-    const [answerRows, participantRows, mistakeRow] = await Promise.all([
-      db
-        .select({
-          isCorrect: duelAnswersTable.isCorrect,
-          timeMs: duelAnswersTable.timeMs,
-          duelUnit: duelsTable.unit,
-          duelLesson: duelsTable.lesson,
-          qbUnit: questionBankTable.unit,
-          qbLesson: questionBankTable.lesson,
-          qbConcept: questionBankTable.concept,
-          qbTags: questionBankTable.tags,
-          qbQuestion: questionBankTable.question,
-        })
-        .from(duelAnswersTable)
-        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
-        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id))
-        .where(
-          and(
-            eq(duelAnswersTable.studentId, student.id),
-            eq(duelsTable.track, track),
-          ),
-        ),
-      db
-        .select({
-          duelId: duelParticipantsTable.duelId,
-          isWinner: duelParticipantsTable.isWinner,
-          finishedAt: duelParticipantsTable.finishedAt,
-        })
-        .from(duelParticipantsTable)
-        .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
-        .where(
-          and(
-            eq(duelParticipantsTable.studentId, student.id),
-            eq(duelsTable.track, track),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(studentMistakesTable)
-        .where(
-          and(
-            eq(studentMistakesTable.studentId, student.id),
-            eq(studentMistakesTable.mastered, false),
-          ),
-        )
-        .then((r) => r[0]),
-    ]);
-
-    let totalAnswered = 0;
-    let correctCount = 0;
-    let totalTimeMs = 0;
-    let timedCount = 0;
-
-    type StatBucket = {
-      unit: string;
-      lesson: string;
-      totalAnswered: number;
-      correctCount: number;
-      concepts: Map<string, { totalAnswered: number; correctCount: number }>;
-    };
-    const lessonMap = new Map<string, StatBucket>();
-    const globalConceptMap = new Map<
-      string,
-      { concept: string; unit: string; lesson: string; totalAnswered: number; correctCount: number }
-    >();
-
-    for (const row of answerRows) {
-      totalAnswered += 1;
-      if (row.isCorrect) correctCount += 1;
-      if (row.timeMs > 0 && row.timeMs < 180_000) {
-        totalTimeMs += row.timeMs;
-        timedCount += 1;
-      }
-
-      const unit = String(row.qbUnit || row.duelUnit || "").trim();
-      const lesson = String(row.qbLesson || row.duelLesson || "").trim();
-      if (!lesson || lesson.startsWith("مختار:")) continue;
-
-      const lessonKey = `${unit}|||${lesson}`;
-      let bucket = lessonMap.get(lessonKey);
-      if (!bucket) {
-        bucket = { unit, lesson, totalAnswered: 0, correctCount: 0, concepts: new Map() };
-        lessonMap.set(lessonKey, bucket);
-      }
-      bucket.totalAnswered += 1;
-      if (row.isCorrect) bucket.correctCount += 1;
-
-      const concept = extractCleanConceptLabel(row.qbConcept, row.qbQuestion, row.qbTags, lesson);
-      const cEntry = bucket.concepts.get(concept) || { totalAnswered: 0, correctCount: 0 };
-      cEntry.totalAnswered += 1;
-      if (row.isCorrect) cEntry.correctCount += 1;
-      bucket.concepts.set(concept, cEntry);
-
-      const gKey = `${lessonKey}|||${concept.toLowerCase()}`;
-      const gEntry = globalConceptMap.get(gKey) || {
-        concept,
-        unit,
-        lesson,
-        totalAnswered: 0,
-        correctCount: 0,
-      };
-      gEntry.totalAnswered += 1;
-      if (row.isCorrect) gEntry.correctCount += 1;
-      globalConceptMap.set(gKey, gEntry);
-    }
-
-    const wrongCount = Math.max(0, totalAnswered - correctCount);
-    const masteryPct = totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0;
-    const avgTimeSec = timedCount > 0 ? Number((totalTimeMs / timedCount / 1000).toFixed(1)) : 0;
-    const totalRounds = participantRows.filter((p) => Boolean(p.finishedAt)).length;
-    const winsCount = participantRows.filter((p) => p.isWinner).length;
-    const unresolvedMistakes = mistakeRow?.count ?? 0;
-
-    const lessons = Array.from(lessonMap.values())
-      .map((b) => {
-        const lPct = b.totalAnswered > 0 ? Math.round((b.correctCount / b.totalAnswered) * 100) : 0;
-        const concepts = Array.from(b.concepts.entries())
-          .map(([concept, cs]) => ({
-            concept,
-            totalAnswered: cs.totalAnswered,
-            correctCount: cs.correctCount,
-            wrongCount: cs.totalAnswered - cs.correctCount,
-            masteryPct: cs.totalAnswered > 0 ? Math.round((cs.correctCount / cs.totalAnswered) * 100) : 0,
-          }))
-          .sort((a, b2) => b2.masteryPct - a.masteryPct || b2.totalAnswered - a.totalAnswered);
-
-        return {
-          unit: b.unit,
-          lesson: b.lesson,
-          totalAnswered: b.totalAnswered,
-          correctCount: b.correctCount,
-          wrongCount: b.totalAnswered - b.correctCount,
-          masteryPct: lPct,
-          concepts,
-        };
-      })
-      .sort((a, b) => b.totalAnswered - a.totalAnswered || b.masteryPct - a.masteryPct);
-
-    const allConcepts = Array.from(globalConceptMap.values())
-      .map((c) => ({
-        concept: c.concept,
-        unit: c.unit,
-        lesson: c.lesson,
-        totalAnswered: c.totalAnswered,
-        correctCount: c.correctCount,
-        wrongCount: c.totalAnswered - c.correctCount,
-        masteryPct: c.totalAnswered > 0 ? Math.round((c.correctCount / c.totalAnswered) * 100) : 0,
-      }))
-      .sort((a, b) => b.masteryPct - a.masteryPct || b.totalAnswered - a.totalAnswered);
-
-    const weakConcepts = [...allConcepts]
-      .filter((c) => c.masteryPct < 80)
-      .sort((a, b) => a.masteryPct - b.masteryPct || b.wrongCount - a.wrongCount)
-      .slice(0, 3);
-
-    const weakestLesson =
-      lessons.length > 0
-        ? [...lessons].sort((a, b) => a.masteryPct - b.masteryPct || b.wrongCount - a.wrongCount)[0]
-        : null;
-
-    let recommendationText = "العب أول جولة في أي درس عشان نطلّعلك تحليل كامل لمستواك ونقط القوة والمراجعة!";
-    if (totalAnswered > 0) {
-      if (weakConcepts.length >= 2) {
-        recommendationText = `محتاج تراجع «${weakConcepts[0].concept}» و«${weakConcepts[1].concept}»، وبعدها تدخل تحدي مخصص للنقط دي عشان ترفع إتقانك فوق 85%.`;
-      } else if (weakConcepts.length === 1) {
-        recommendationText = `مستواك حلو جداً! محتاج بس تراجع «${weakConcepts[0].concept}»، وبعدها تدخل تحدي سريع تقفّل بيه النقطة دي.`;
-      } else {
-        recommendationText = "عاش يا بطل! مستواك ممتاز في كل المفاهيم اللي حلّيتها لحد دلوقتي — جرّب تدخل دروس جديدة أو تتحدى زمايلك لايف!";
-      }
-    }
-
-    res.json({
-      subject,
-      track,
-      summary: {
-        totalAnswered,
-        correctCount,
-        wrongCount,
-        masteryPct,
-        avgTimeSec,
-        totalRounds,
-        winsCount,
-        unresolvedMistakes,
-        levelLabel: getMasteryLevelLabel(masteryPct, totalAnswered),
-      },
-      lessons,
-      allConcepts,
-      nextStep: {
-        recommendationText,
-        weakestLesson: weakestLesson
-          ? { unit: weakestLesson.unit, lesson: weakestLesson.lesson, masteryPct: weakestLesson.masteryPct }
-          : null,
-        weakConcepts: weakConcepts.map((c) => ({
-          concept: c.concept,
-          masteryPct: c.masteryPct,
-          lesson: c.lesson,
-        })),
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
 
 export default router;
