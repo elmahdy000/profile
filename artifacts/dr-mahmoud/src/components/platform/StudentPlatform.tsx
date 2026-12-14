@@ -120,6 +120,9 @@ const DuelsTab = lazy(() =>
 const OfflineVaultTab = lazy(() =>
   import("./tabs/OfflineVaultTab").then((m) => ({ default: m.OfflineVaultTab })),
 );
+const DiagnosticAssessmentTab = lazy(() =>
+  import("./tabs/DiagnosticAssessmentTab").then((m) => ({ default: m.DiagnosticAssessmentTab })),
+);
 
 function TabSuspenseFallback() {
   return (
@@ -408,6 +411,7 @@ export type PlatformTab =
   | "question-search"
   | "solved-questions"
   | "duels"
+  | "diagnostic"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -441,6 +445,10 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
     case "compete":
     case "arena":
       return "duels";
+    case "diagnostic":
+    case "study-plan":
+    case "placement":
+      return "diagnostic";
     case "mistakes":
       return "mistakes";
     case "essay-exams":
@@ -501,6 +509,7 @@ export function StudentPlatform() {
       "question-search": "ابحث عن سؤال وإجابته",
       "solved-questions": "سجل ما تم حله",
       duels: "ساحة التنافس الفردي (1 ضد 1)",
+      diagnostic: "التقييم الشامل وخطة المذاكرة",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -2042,6 +2051,7 @@ export function StudentPlatform() {
       id: "performance",
       title: "مستواك الدراسي",
       items: [
+        { id: "diagnostic" as const, label: "التقييم الشامل وخطة المذاكرة", icon: Target },
         { id: "solved-questions" as const, label: "ما تم حله", icon: ClipboardCheck },
         ...(canAccessDuelsBeta
           ? [{ id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords }]
@@ -2068,6 +2078,7 @@ export function StudentPlatform() {
     "question-search": "ابحث عن سؤال وإجابته",
     "solved-questions": "سجل ما تم حله",
     duels: "التنافس (1 ضد 1)",
+    diagnostic: "التقييم الشامل وخطة المذاكرة",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2204,8 +2215,9 @@ export function StudentPlatform() {
                   {!isCollapsed && (
                     <div className="space-y-0.5 pt-0.5">
                       {section.items.map((item) => {
-                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "question-search", "mistakes", "files", "summaries"].includes(item.id);
+                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "question-search", "mistakes", "files", "summaries", "diagnostic"].includes(item.id);
                         const isPreviewTab = isUnpaid && item.id === "lessons";
+                        const isDiagnosticRed = item.id === "diagnostic";
                         const isActive = tab === item.id;
                         const Icon = item.icon;
                         return (
@@ -2218,16 +2230,41 @@ export function StudentPlatform() {
                             }}
                             aria-current={isActive ? "page" : undefined}
                             className={`group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-xl px-2.5 text-right text-[12.5px] font-bold transition-colors duration-150 cursor-pointer ${
-                              isActive
-                                ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 font-extrabold border border-blue-500/25"
-                                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
+                              isDiagnosticRed
+                                ? isActive
+                                  ? "bg-gradient-to-l from-rose-600 to-red-600 text-white font-black shadow-md shadow-rose-600/25 border border-rose-500"
+                                  : "bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-extrabold border border-rose-500/30"
+                                : isActive
+                                  ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 font-extrabold border border-blue-500/25"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
                             }`}
                           >
-                            {isActive && (
+                            {isActive && !isDiagnosticRed && (
                               <span className="absolute right-0 top-1.5 bottom-1.5 w-1 rounded-l-full bg-blue-600 dark:bg-blue-500" />
                             )}
-                            <Icon className={`h-[16px] w-[16px] shrink-0 transition-colors ${isActive ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground group-hover:text-foreground"}`} />
+                            <Icon
+                              className={`h-[16px] w-[16px] shrink-0 transition-colors ${
+                                isDiagnosticRed
+                                  ? isActive
+                                    ? "text-white"
+                                    : "text-rose-600 dark:text-rose-400"
+                                  : isActive
+                                    ? "text-blue-600 dark:text-blue-400"
+                                    : "text-muted-foreground group-hover:text-foreground"
+                              }`}
+                            />
                             <span className="truncate flex-1">{item.label}</span>
+                            {isDiagnosticRed && !isLockedTab && (
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[9px] font-black shrink-0 ${
+                                  isActive
+                                    ? "bg-white/20 text-white"
+                                    : "bg-rose-600 text-white"
+                                }`}
+                              >
+                                مهم
+                              </span>
+                            )}
                             {isLockedTab && (
                               <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-700 dark:text-amber-400 border border-amber-500/20 flex items-center gap-1 shrink-0">
                                 <Lock className="h-2.5 w-2.5" /> مقفول
@@ -2688,6 +2725,26 @@ export function StudentPlatform() {
               </Suspense>
             </PaidGate>
             )
+          ) : tab === "diagnostic" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="التقييم التشخيصي الشامل وخطة المذاكرة"
+              description="تم قفل التقييم الشامل وخطة المذاكرة الذكية لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <DiagnosticAssessmentTab
+                  studentName={student.name}
+                  onOpenKholasaLesson={(unit, lesson) => {
+                    setKholasaTarget({ unit, lesson });
+                    setTab("kholasa");
+                  }}
+                  onOpenMistakes={() => setTab("mistakes")}
+                  onOpenDuels={() => setTab("duels")}
+                />
+              </Suspense>
+            </PaidGate>
           ) : tab === "mistakes" ? (
             <PaidGate
               isUnpaid={isUnpaid}

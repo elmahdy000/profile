@@ -747,3 +747,127 @@ export const studentBookmarksTable = pgTable("student_bookmarks", {
 export type InsertStudentBookmark = typeof studentBookmarksTable.$inferInsert;
 export type StudentBookmark = typeof studentBookmarksTable.$inferSelect;
 
+// ── Comprehensive Diagnostic Assessment & Personalized Study Plan ─────────────
+export interface DiagnosticQuestionItem {
+  questionBankId: number;
+  unit: string;
+  lesson: string;
+  concept: string;
+  pillar: string;
+  slotRole: "ministry_1" | "ministry_2" | "core_concept" | "high_mistake" | "tf_precision";
+  questionType: "mcq" | "true_false";
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string | null;
+  difficulty?: string;
+}
+
+export interface DiagnosticAnswerEntry {
+  selectedIndex: number;
+  timeMs: number;
+  answeredAt: string;
+}
+
+export interface DiagnosticReportData {
+  readinessPct: number;
+  readinessLevel: "ready" | "strong" | "rescue" | "foundation";
+  readinessLabel: string;
+  totalQuestions: number;
+  correctCount: number;
+  wrongCount: number;
+  avgTimeSec: number;
+  rushedWrongCount: number;
+  diagnosisSummary: string;
+  unitScores: Array<{
+    unit: string;
+    total: number;
+    correct: number;
+    pct: number;
+    status: "mastered" | "moderate" | "weak";
+  }>;
+  lessonScores: Array<{
+    unit: string;
+    lesson: string;
+    total: number;
+    correct: number;
+    pct: number;
+    status: "mastered" | "moderate" | "weak";
+    concepts: Array<{
+      concept: string;
+      isCorrect: boolean;
+      slotRole: string;
+    }>;
+  }>;
+  weakConcepts: Array<{
+    concept: string;
+    unit: string;
+    lesson: string;
+    wrongCount: number;
+  }>;
+}
+
+export interface StudyPlanDayTask {
+  dayNumber: number;
+  title: string;
+  unit: string;
+  lesson: string;
+  currentPct: number;
+  priority: "urgent" | "medium" | "review";
+  weakConcepts: string[];
+  estimatedMinutes: number;
+  steps: Array<{
+    id: string;
+    kind: "kholasa" | "mistakes" | "practice";
+    label: string;
+    minutes: number;
+    done: boolean;
+    doneAt?: string | null;
+  }>;
+  completed: boolean;
+}
+
+export const diagnosticAssessmentsTable = pgTable("diagnostic_assessments", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull().references(() => studentsTable.id, { onDelete: "cascade" }),
+  track: varchar("track", { length: 16 }).notNull().default("ar"), // ar | en
+  mode: varchar("mode", { length: 32 }).notNull().default("full_70"), // full_70 | unit_focus
+  targetUnit: text("target_unit"),
+  attemptNumber: integer("attempt_number").notNull().default(1),
+  status: varchar("status", { length: 24 }).notNull().default("in_progress"), // in_progress | completed
+  totalQuestions: integer("total_questions").notNull().default(70),
+  questionSnapshot: jsonb("question_snapshot").$type<DiagnosticQuestionItem[]>().notNull().default([]),
+  answers: jsonb("answers").$type<Record<string, DiagnosticAnswerEntry>>().notNull().default({}),
+  readinessPct: integer("readiness_pct"),
+  correctCount: integer("correct_count"),
+  reportData: jsonb("report_data").$type<DiagnosticReportData | null>(),
+  startedAt: timestamp("started_at").notNull().defaultNow(),
+  completedAt: timestamp("completed_at"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  studentIdx: index("idx_diagnostic_assessments_student_id").on(table.studentId),
+  statusIdx: index("idx_diagnostic_assessments_status").on(table.status),
+  trackIdx: index("idx_diagnostic_assessments_track").on(table.track),
+}));
+
+export const studentStudyPlansTable = pgTable("student_study_plans", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull().references(() => studentsTable.id, { onDelete: "cascade" }),
+  assessmentId: integer("assessment_id").notNull().references(() => diagnosticAssessmentsTable.id, { onDelete: "cascade" }),
+  track: varchar("track", { length: 16 }).notNull().default("ar"),
+  durationDays: integer("duration_days").notNull().default(7),
+  planLabel: text("plan_label").notNull(),
+  tasks: jsonb("tasks").$type<StudyPlanDayTask[]>().notNull().default([]),
+  progressPct: integer("progress_pct").notNull().default(0),
+  status: varchar("status", { length: 24 }).notNull().default("active"), // active | completed | superseded
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  studentIdx: index("idx_student_study_plans_student_id").on(table.studentId),
+  assessmentIdx: index("idx_student_study_plans_assessment_id").on(table.assessmentId),
+}));
+
+export type DiagnosticAssessment = typeof diagnosticAssessmentsTable.$inferSelect;
+export type StudentStudyPlan = typeof studentStudyPlansTable.$inferSelect;
+
+

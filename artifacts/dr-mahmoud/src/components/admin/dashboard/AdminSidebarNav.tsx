@@ -212,6 +212,13 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
           active: activeTab === "guest-challengers",
         },
         {
+          id: "diagnostic-analytics",
+          label: "التقييم التشخيصي وخطط المذاكرة",
+          icon: ClipboardCheck,
+          onClick: () => setActiveTab("diagnostic-analytics"),
+          active: activeTab === "diagnostic-analytics",
+        },
+        {
           id: "quizzes",
           label: "إدارة ونشر الاختبارات",
           icon: ClipboardCheck,

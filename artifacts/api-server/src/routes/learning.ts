@@ -16,6 +16,7 @@ import kholasaRouter from "./learning/kholasa";
 import offlineVaultRouter from "./learning/offline-vault";
 import progressCountersRouter from "./learning/progress-counters";
 import duelsRouter from "./learning/duels";
+import diagnosticRouter from "./learning/diagnostic";
 
 const router: IRouter = Router();
 
@@ -35,6 +36,7 @@ router.use(kholasaRouter);
 router.use(offlineVaultRouter);
 router.use(progressCountersRouter);
 router.use(duelsRouter);
+router.use(diagnosticRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";

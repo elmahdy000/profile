@@ -1,0 +1,1065 @@
+import { Router, type IRouter } from "express";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  db,
+  diagnosticAssessmentsTable,
+  lessonKholasaMaterialsTable,
+  questionBankTable,
+  studentMistakesTable,
+  studentStudyPlansTable,
+  studentsTable,
+  type DiagnosticAnswerEntry,
+  type DiagnosticQuestionItem,
+  type DiagnosticReportData,
+  type StudyPlanDayTask,
+} from "@workspace/db";
+import { requireAdmin } from "../../middleware/auth";
+import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
+import { recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
+
+const router: IRouter = Router();
+
+const QUESTIONS_PER_LESSON = 5;
+
+function getDiagnosticTrack(student: ApprovedStudent): "ar" | "en" {
+  const blob = [
+    student.languageTrack,
+    student.schoolType,
+    student.academicTrack,
+    student.grade,
+    ...(Array.isArray(student.enrolledCategories) ? student.enrolledCategories : []),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  if (/(لغات|languages|english|lang|experimental|تجريبي)/.test(blob)) {
+    return "en";
+  }
+  return "ar";
+}
+
+function isEnQuestionRow(stage: string | null, unit: string | null, lesson: string | null): boolean {
+  const s = `${stage || ""} ${unit || ""} ${lesson || ""}`.toLowerCase();
+  return /(لغات|languages|english|lesson 1-|lesson 2-|lesson 3-|lesson 4-)/.test(s);
+}
+
+function getUnitOrderKey(unit: string): number {
+  const u = unit || "";
+  if (/الأولى|unit\s*1/i.test(u)) return 1;
+  if (/الثانية|unit\s*2/i.test(u)) return 2;
+  if (/الثالثة|unit\s*3/i.test(u)) return 3;
+  if (/الرابعة|unit\s*4/i.test(u)) return 4;
+  return 99;
+}
+
+function getLessonOrderKey(lesson: string): number {
+  const m = lesson.match(/lesson\s+\d+-(\d+)/i);
+  if (m) return Number(m[1]);
+  if (/الأول\b/.test(lesson)) return 1;
+  if (/الثاني\b/.test(lesson)) return 2;
+  if (/الثالث\b/.test(lesson)) return 3;
+  if (/الرابع\b/.test(lesson)) return 4;
+  if (/الخامس\b/.test(lesson)) return 5;
+  return 99;
+}
+
+const GENERIC_TAGS = new Set([
+  "kholasa",
+  "mcq",
+  "true_false",
+  "matching",
+  "definitions",
+  "unit 1",
+  "unit 2",
+  "unit 3",
+  "unit 4",
+  "textbook bank",
+  "official ministry assessment",
+  "official assessments",
+  "weekly assessment",
+  "classwork",
+  "homework",
+  "تقييمات الوزارة الرسمية",
+  "عام",
+]);
+
+function extractConceptName(
+  conceptCol: string | null | undefined,
+  qJson: Record<string, unknown>,
+  tags: unknown,
+  lesson: string,
+): string {
+  const c1 = String(conceptCol || "").trim();
+  if (c1.length >= 2) return c1;
+  const c2 = String(qJson.concept || "").trim();
+  if (c2.length >= 2) return c2;
+  if (Array.isArray(tags)) {
+    for (const raw of tags) {
+      const t = String(raw || "").trim();
+      const tl = t.toLowerCase();
+      if (!t || t.length < 3 || t.length > 80) continue;
+      if (GENERIC_TAGS.has(tl) || tl.startsWith("weekly assessment")) continue;
+      if (/^(lesson\s+\d|الوحدة\s|الدرس\s|البكالوريا)/i.test(t)) continue;
+      return t;
+    }
+  }
+  return lesson.replace(/^Lesson\s+\d+-\d+\s*:\s*/i, "").replace(/^الدرس\s+[^:]+\s*:\s*/i, "").trim() || lesson;
+}
+
+function extractConceptPillar(concept: string): string {
+  // Collapse sub-variants like "AR vs. VR – Immersion" & "AR vs. VR – Overlay" into one pillar
+  const head = concept.split(/\s*[–—:\-]\s*/)[0]?.trim() || concept.trim();
+  return head.toLowerCase().replace(/\s+/g, " ");
+}
+
+function isMinistryAssessmentRow(tags: unknown, category: string | null): boolean {
+  const blob = `${category || ""} ${Array.isArray(tags) ? tags.join(" ") : ""}`.toLowerCase();
+  return /(official ministry assessment|تقييمات الوزارة|weekly assessment|classwork|homework)/.test(blob);
+}
+
+interface CandidateQ {
+  id: number;
+  unit: string;
+  lesson: string;
+  concept: string;
+  pillar: string;
+  questionType: "mcq" | "true_false";
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string | null;
+  difficulty: string;
+  isMinistry: boolean;
+  matchesKeyConcept: boolean;
+  mistakeHits: number;
+}
+
+function buildLessonDiagnosticQuestions(
+  candidates: CandidateQ[],
+  avoidIds: Set<number>,
+): DiagnosticQuestionItem[] {
+  if (candidates.length === 0) return [];
+
+  // Prefer fresh questions not used in the previous attempt, falling back cleanly if needed
+  const freshPool = candidates.filter((c) => !avoidIds.has(c.id));
+  const pool = freshPool.length >= QUESTIONS_PER_LESSON ? freshPool : candidates;
+
+  const picked: DiagnosticQuestionItem[] = [];
+  const usedIds = new Set<number>();
+  const usedPillars = new Set<string>();
+
+  const pickOne = (
+    list: CandidateQ[],
+    slotRole: DiagnosticQuestionItem["slotRole"],
+    requireDistinctPillar: boolean,
+  ): boolean => {
+    for (const c of list) {
+      if (usedIds.has(c.id)) continue;
+      if (requireDistinctPillar && usedPillars.has(c.pillar)) continue;
+      usedIds.add(c.id);
+      usedPillars.add(c.pillar);
+      picked.push({
+        questionBankId: c.id,
+        unit: c.unit,
+        lesson: c.lesson,
+        concept: c.concept,
+        pillar: c.pillar,
+        slotRole,
+        questionType: c.questionType,
+        prompt: c.prompt,
+        options: c.options,
+        correctIndex: c.correctIndex,
+        explanation: c.explanation,
+        difficulty: c.difficulty,
+      });
+      return true;
+    }
+    return false;
+  };
+
+  const mcqs = pool.filter((c) => c.questionType === "mcq");
+  const tfs = pool.filter((c) => c.questionType === "true_false");
+
+  const ministryMcqs = mcqs
+    .filter((c) => c.isMinistry)
+    .sort((a, b) => Number(b.matchesKeyConcept) - Number(a.matchesKeyConcept) || b.mistakeHits - a.mistakeHits);
+  const coreMcqs = mcqs
+    .filter((c) => c.matchesKeyConcept)
+    .sort((a, b) => b.mistakeHits - a.mistakeHits);
+  const trapMcqs = [...mcqs].sort(
+    (a, b) => b.mistakeHits - a.mistakeHits || Number(b.difficulty === "hard") - Number(a.difficulty === "hard"),
+  );
+  const rankedTfs = [...tfs].sort(
+    (a, b) => Number(b.isMinistry) - Number(a.isMinistry) || Number(b.matchesKeyConcept) - Number(a.matchesKeyConcept) || b.mistakeHits - a.mistakeHits,
+  );
+
+  // Slot 1: Official Ministry Assessment MCQ #1
+  pickOne(ministryMcqs, "ministry_1", true) || pickOne(coreMcqs, "ministry_1", true) || pickOne(mcqs, "ministry_1", true);
+  // Slot 2: Official Ministry Assessment MCQ #2 (distinct concept pillar!)
+  pickOne(ministryMcqs, "ministry_2", true) || pickOne(coreMcqs, "ministry_2", true) || pickOne(mcqs, "ministry_2", true);
+  // Slot 3: Core textbook concept MCQ (distinct pillar!)
+  pickOne(coreMcqs, "core_concept", true) || pickOne(mcqs, "core_concept", true);
+  // Slot 4: Highest student mistake-rate trap MCQ (distinct pillar!)
+  pickOne(trapMcqs, "high_mistake", true) || pickOne(mcqs, "high_mistake", true);
+  // Slot 5: Precision True/False on a 5th distinct pillar!
+  pickOne(rankedTfs, "tf_precision", true) || pickOne(mcqs, "tf_precision", true);
+
+  // Guarantee 5 questions if lesson has >= 5 total
+  while (picked.length < QUESTIONS_PER_LESSON) {
+    const added =
+      pickOne(pool, "core_concept", true) ||
+      pickOne(pool, "core_concept", false) ||
+      pickOne(candidates, "core_concept", false);
+    if (!added) break;
+  }
+
+  return picked;
+}
+
+function sanitizeQuestionsForClient(questions: DiagnosticQuestionItem[]) {
+  return questions.map((q, idx) => ({
+    index: idx,
+    questionBankId: q.questionBankId,
+    unit: q.unit,
+    lesson: q.lesson,
+    concept: q.concept,
+    slotRole: q.slotRole,
+    questionType: q.questionType,
+    prompt: q.prompt,
+    options: q.options,
+    difficulty: q.difficulty,
+  }));
+}
+
+function buildReportAndStudyPlan(
+  questions: DiagnosticQuestionItem[],
+  answers: Record<string, DiagnosticAnswerEntry>,
+): { report: DiagnosticReportData; durationDays: number; planLabel: string; tasks: StudyPlanDayTask[] } {
+  let correctCount = 0;
+  let totalTimeMs = 0;
+  let timedCount = 0;
+  let rushedWrongCount = 0;
+
+  const unitMap = new Map<string, { total: number; correct: number }>();
+  const lessonMap = new Map<
+    string,
+    {
+      unit: string;
+      lesson: string;
+      total: number;
+      correct: number;
+      concepts: Array<{ concept: string; isCorrect: boolean; slotRole: string }>;
+    }
+  >();
+  const weakConceptMap = new Map<string, { concept: string; unit: string; lesson: string; wrongCount: number }>();
+
+  questions.forEach((q, idx) => {
+    const ans = answers[String(idx)];
+    const isCorrect = Boolean(ans && ans.selectedIndex === q.correctIndex);
+    if (isCorrect) correctCount += 1;
+    if (ans && ans.timeMs > 0 && ans.timeMs < 300_000) {
+      totalTimeMs += ans.timeMs;
+      timedCount += 1;
+      if (!isCorrect && ans.timeMs < 5_000) {
+        rushedWrongCount += 1;
+      }
+    }
+
+    const uStat = unitMap.get(q.unit) || { total: 0, correct: 0 };
+    uStat.total += 1;
+    if (isCorrect) uStat.correct += 1;
+    unitMap.set(q.unit, uStat);
+
+    const lKey = `${q.unit}|||${q.lesson}`;
+    const lStat = lessonMap.get(lKey) || { unit: q.unit, lesson: q.lesson, total: 0, correct: 0, concepts: [] };
+    lStat.total += 1;
+    if (isCorrect) lStat.correct += 1;
+    lStat.concepts.push({ concept: q.concept, isCorrect, slotRole: q.slotRole });
+    lessonMap.set(lKey, lStat);
+
+    if (!isCorrect) {
+      const cKey = `${lKey}|||${q.concept.toLowerCase()}`;
+      const prev = weakConceptMap.get(cKey) || { concept: q.concept, unit: q.unit, lesson: q.lesson, wrongCount: 0 };
+      prev.wrongCount += 1;
+      weakConceptMap.set(cKey, prev);
+    }
+  });
+
+  const totalQuestions = questions.length;
+  const wrongCount = Math.max(0, totalQuestions - correctCount);
+  const readinessPct = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+  const avgTimeSec = timedCount > 0 ? Number((totalTimeMs / timedCount / 1000).toFixed(1)) : 0;
+
+  let readinessLevel: DiagnosticReportData["readinessLevel"] = "foundation";
+  let readinessLabel = "خطة تأسيس شاملة (14 يوم)";
+  if (readinessPct >= 85) {
+    readinessLevel = "ready";
+    readinessLabel = "جاهز للامتحان بامتياز";
+  } else if (readinessPct >= 70) {
+    readinessLevel = "strong";
+    readinessLabel = "مستوى قوي — لمسات أخيرة";
+  } else if (readinessPct >= 50) {
+    readinessLevel = "rescue";
+    readinessLabel = "خطة إنقاذ مركّزة";
+  }
+
+  const classify = (pct: number): "mastered" | "moderate" | "weak" =>
+    pct >= 80 ? "mastered" : pct >= 60 ? "moderate" : "weak";
+
+  const unitScores = Array.from(unitMap.entries())
+    .map(([unit, s]) => {
+      const pct = s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0;
+      return { unit, total: s.total, correct: s.correct, pct, status: classify(pct) };
+    })
+    .sort((a, b) => getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit));
+
+  const lessonScores = Array.from(lessonMap.values())
+    .map((l) => {
+      const pct = l.total > 0 ? Math.round((l.correct / l.total) * 100) : 0;
+      return {
+        unit: l.unit,
+        lesson: l.lesson,
+        total: l.total,
+        correct: l.correct,
+        pct,
+        status: classify(pct),
+        concepts: l.concepts,
+      };
+    })
+    .sort((a, b) => getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit) || getLessonOrderKey(a.lesson) - getLessonOrderKey(b.lesson));
+
+  const weakConcepts = Array.from(weakConceptMap.values())
+    .sort((a, b) => b.wrongCount - a.wrongCount)
+    .slice(0, 12);
+
+  const weakestUnit = [...unitScores].sort((a, b) => a.pct - b.pct)[0];
+  let diagnosisSummary = "";
+  if (readinessPct >= 85) {
+    diagnosisSummary = `عاش يا بطل! جاهزيتك ${readinessPct}% — مستواك ممتاز في المنهج، ركّز بس على مراجعة سريعة للغلطات البسيطة عشان تقفّل الدرجة النهائية.`;
+  } else if (rushedWrongCount >= Math.max(3, Math.round(wrongCount * 0.4))) {
+    diagnosisSummary = `جزء كبير من غلطاتك (${rushedWrongCount} سؤال) كان بسبب التسرّع في أقل من 5 ثوانٍ! اقرأ السؤال بهدوء وابدأ بأضعف وحدة عندك (${weakestUnit?.unit || ""}) في خطة المذاكرة تحت.`;
+  } else {
+    diagnosisSummary = `جاهزيتك الحالية ${readinessPct}% — أضعف نقطة محتاجة تبدأ بيها فوراً هي «${weakestUnit?.unit || ""}» (${weakestUnit?.pct ?? 0}%). جهّزنالك خطة يوم بيوم تبدأ بأضعف الدروس عشان ترفع مستواك فوق 85%.`;
+  }
+
+  // Build Priority-First Study Plan (weakest lessons first!)
+  const prioritizedLessons = [...lessonScores]
+    .filter((l) => l.pct < 100)
+    .sort((a, b) => a.pct - b.pct || getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit));
+
+  const planLessons =
+    prioritizedLessons.length > 0
+      ? prioritizedLessons.slice(0, readinessPct < 55 ? 14 : 10)
+      : lessonScores.slice(0, Math.min(4, lessonScores.length));
+
+  const tasks: StudyPlanDayTask[] = planLessons.map((l, idx) => {
+    const dayNumber = idx + 1;
+    const priority: StudyPlanDayTask["priority"] =
+      l.pct < 60 ? "urgent" : l.pct < 80 ? "medium" : "review";
+    const weakList = l.concepts.filter((c) => !c.isCorrect).map((c) => c.concept);
+    const shortLesson = l.lesson
+      .replace(/^Lesson\s+\d+-\d+\s*:\s*/i, "")
+      .replace(/^الدرس\s+[^:]+\s*:\s*/i, "")
+      .trim();
+
+    return {
+      dayNumber,
+      title: `اليوم ${dayNumber}: ${shortLesson || l.lesson}`,
+      unit: l.unit,
+      lesson: l.lesson,
+      currentPct: l.pct,
+      priority,
+      weakConcepts: weakList,
+      estimatedMinutes: priority === "urgent" ? 35 : 25,
+      completed: false,
+      steps: [
+        {
+          id: `d${dayNumber}-kholasa`,
+          kind: "kholasa",
+          label: "اقرأ الزتونة والخريطة الذهنية للدرس",
+          minutes: 10,
+          done: false,
+          doneAt: null,
+        },
+        {
+          id: `d${dayNumber}-mistakes`,
+          kind: "mistakes",
+          label: weakList.length > 0 ? `راجع غلطاتك في: ${weakList.slice(0, 2).join(" · ")}` : "راجع أسئلة التقييمات الرسمية للدرس",
+          minutes: 10,
+          done: false,
+          doneAt: null,
+        },
+        {
+          id: `d${dayNumber}-practice`,
+          kind: "practice",
+          label: "ادخل تحدي تثبيت 10–15 سؤال على الدرس (الهدف 80%+)",
+          minutes: priority === "urgent" ? 15 : 10,
+          done: false,
+          doneAt: null,
+        },
+      ],
+    };
+  });
+
+  const durationDays = Math.max(1, tasks.length);
+  const planLabel =
+    readinessPct >= 85
+      ? `خطة تثبيت القمة (${durationDays} أيام)`
+      : readinessPct >= 70
+        ? `خطة تقفيل النقط الضعيفة (${durationDays} أيام)`
+        : readinessPct >= 50
+          ? `خطة إنقاذ مركّزة (${durationDays} أيام)`
+          : `خطة تأسيس شاملة (${durationDays} يوم)`;
+
+  return {
+    report: {
+      readinessPct,
+      readinessLevel,
+      readinessLabel,
+      totalQuestions,
+      correctCount,
+      wrongCount,
+      avgTimeSec,
+      rushedWrongCount,
+      diagnosisSummary,
+      unitScores,
+      lessonScores,
+      weakConcepts,
+    },
+    durationDays,
+    planLabel,
+    tasks,
+  };
+}
+
+// ── 1. GET /api/learning/diagnostic/overview ─────────────────────────────────
+router.get("/learning/diagnostic/overview", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+
+    // Fetch distinct units/lessons in this track
+    const qbMeta = await db
+      .select({
+        stage: questionBankTable.stage,
+        unit: questionBankTable.unit,
+        lesson: questionBankTable.lesson,
+      })
+      .from(questionBankTable);
+
+    const unitLessonSet = new Map<string, Set<string>>();
+    for (const row of qbMeta) {
+      if (!row.unit || !row.lesson) continue;
+      const isEn = isEnQuestionRow(row.stage, row.unit, row.lesson);
+      if ((track === "en") !== isEn) continue;
+      if (!unitLessonSet.has(row.unit)) unitLessonSet.set(row.unit, new Set());
+      unitLessonSet.get(row.unit)!.add(row.lesson);
+    }
+
+    const units = Array.from(unitLessonSet.entries())
+      .map(([unit, lessonsSet]) => ({
+        unit,
+        lessonCount: lessonsSet.size,
+        questionCount: lessonsSet.size * QUESTIONS_PER_LESSON,
+      }))
+      .sort((a, b) => getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit));
+
+    const totalLessons = units.reduce((acc, u) => acc + u.lessonCount, 0);
+
+    const attempts = await db
+      .select()
+      .from(diagnosticAssessmentsTable)
+      .where(eq(diagnosticAssessmentsTable.studentId, student.id))
+      .orderBy(desc(diagnosticAssessmentsTable.id))
+      .limit(10);
+
+    const inProgress = attempts.find((a) => a.status === "in_progress") || null;
+    const completedList = attempts.filter((a) => a.status === "completed");
+    const latestCompleted = completedList[0] || null;
+    const previousCompleted = completedList[1] || null;
+
+    let activePlan = null;
+    if (latestCompleted) {
+      const [planRow] = await db
+        .select()
+        .from(studentStudyPlansTable)
+        .where(
+          and(
+            eq(studentStudyPlansTable.studentId, student.id),
+            eq(studentStudyPlansTable.assessmentId, latestCompleted.id),
+          ),
+        )
+        .orderBy(desc(studentStudyPlansTable.id))
+        .limit(1);
+      activePlan = planRow || null;
+    }
+
+    res.json({
+      track,
+      questionsPerLesson: QUESTIONS_PER_LESSON,
+      totalLessons,
+      fullExamQuestionCount: totalLessons * QUESTIONS_PER_LESSON,
+      units,
+      inProgress: inProgress
+        ? {
+            id: inProgress.id,
+            mode: inProgress.mode,
+            targetUnit: inProgress.targetUnit,
+            totalQuestions: inProgress.totalQuestions,
+            answeredCount: Object.keys(inProgress.answers || {}).length,
+            startedAt: inProgress.startedAt,
+            questions: sanitizeQuestionsForClient(inProgress.questionSnapshot || []),
+            answers: inProgress.answers || {},
+          }
+        : null,
+      latestCompleted: latestCompleted
+        ? {
+            id: latestCompleted.id,
+            mode: latestCompleted.mode,
+            targetUnit: latestCompleted.targetUnit,
+            attemptNumber: latestCompleted.attemptNumber,
+            readinessPct: latestCompleted.readinessPct ?? 0,
+            correctCount: latestCompleted.correctCount ?? 0,
+            totalQuestions: latestCompleted.totalQuestions,
+            completedAt: latestCompleted.completedAt,
+            report: latestCompleted.reportData,
+          }
+        : null,
+      comparison:
+        latestCompleted && previousCompleted
+          ? {
+              previousAttemptNumber: previousCompleted.attemptNumber,
+              previousReadinessPct: previousCompleted.readinessPct ?? 0,
+              currentReadinessPct: latestCompleted.readinessPct ?? 0,
+              deltaPct: (latestCompleted.readinessPct ?? 0) - (previousCompleted.readinessPct ?? 0),
+            }
+          : null,
+      activePlan,
+      completedAttemptsCount: completedList.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 2. POST /api/learning/diagnostic/start ───────────────────────────────────
+router.post("/learning/diagnostic/start", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+    const mode = req.body?.mode === "unit_focus" ? "unit_focus" : "full_70";
+    const targetUnit = mode === "unit_focus" ? String(req.body?.targetUnit || "").trim() : null;
+    const forceNew = Boolean(req.body?.forceNew);
+
+    if (mode === "unit_focus" && !targetUnit) {
+      res.status(400).json({ error: "اختر الوحدة المطلوب تقييمها أولًا." });
+      return;
+    }
+
+    // Check existing in_progress attempt
+    const existingAttempts = await db
+      .select()
+      .from(diagnosticAssessmentsTable)
+      .where(eq(diagnosticAssessmentsTable.studentId, student.id))
+      .orderBy(desc(diagnosticAssessmentsTable.id))
+      .limit(5);
+
+    const existingInProgress = existingAttempts.find(
+      (a) => a.status === "in_progress" && a.mode === mode && (a.targetUnit || null) === (targetUnit || null),
+    );
+    if (existingInProgress && !forceNew) {
+      res.json({
+        id: existingInProgress.id,
+        resumed: true,
+        mode: existingInProgress.mode,
+        targetUnit: existingInProgress.targetUnit,
+        totalQuestions: existingInProgress.totalQuestions,
+        questions: sanitizeQuestionsForClient(existingInProgress.questionSnapshot || []),
+        answers: existingInProgress.answers || {},
+      });
+      return;
+    }
+
+    // Collect previously used question IDs from last completed attempt so re-tests bring fresh questions
+    const lastCompleted = existingAttempts.find((a) => a.status === "completed");
+    const avoidIds = new Set<number>(
+      (lastCompleted?.questionSnapshot || []).map((q) => q.questionBankId).filter(Boolean),
+    );
+
+    // Load all candidate questions + kholasa key concepts + real student mistake counts
+    const [allQb, kholasaRows, mistakeCounts] = await Promise.all([
+      db.select().from(questionBankTable),
+      db.select().from(lessonKholasaMaterialsTable),
+      db
+        .select({
+          questionBankId: studentMistakesTable.questionBankId,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(studentMistakesTable)
+        .groupBy(studentMistakesTable.questionBankId),
+    ]);
+
+    const mistakeMap = new Map<number, number>();
+    for (const m of mistakeCounts) {
+      if (m.questionBankId) mistakeMap.set(m.questionBankId, m.cnt);
+    }
+
+    // Map lesson -> lowercase anchor keywords from official Kholasa keyConcepts & definitions
+    const lessonAnchors = new Map<string, string[]>();
+    for (const km of kholasaRows) {
+      const sd = km.summaryData;
+      const keywords: string[] = [];
+      if (Array.isArray(sd?.keyConcepts)) {
+        for (const kc of sd.keyConcepts) {
+          if (kc?.title) keywords.push(String(kc.title).toLowerCase());
+        }
+      }
+      if (Array.isArray(sd?.definitions)) {
+        for (const df of sd.definitions) {
+          if (df?.term) keywords.push(String(df.term).toLowerCase());
+        }
+      }
+      lessonAnchors.set(`${km.unit}|||${km.lesson}`, keywords);
+    }
+
+    // Group valid MCQ/TF questions by (unit, lesson) for this track
+    const lessonCandidates = new Map<string, CandidateQ[]>();
+    for (const row of allQb) {
+      if (!row.unit || !row.lesson) continue;
+      const isEn = isEnQuestionRow(row.stage, row.unit, row.lesson);
+      if ((track === "en") !== isEn) continue;
+      if (targetUnit && row.unit !== targetUnit) continue;
+
+      const qObj = (row.question || {}) as unknown as Record<string, unknown>;
+      const qType = String(qObj.questionType || "mcq");
+      if (qType !== "mcq" && qType !== "true_false") continue;
+      const prompt = String(qObj.prompt || "").trim();
+      const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "").trim()).filter(Boolean) : [];
+      const correctIndex = Number(qObj.correctIndex);
+      if (!prompt || options.length < 2 || !Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
+        continue;
+      }
+
+      const concept = extractConceptName(row.concept, qObj, row.tags, row.lesson);
+      const pillar = extractConceptPillar(concept);
+      const lKey = `${row.unit}|||${row.lesson}`;
+      const anchors = lessonAnchors.get(lKey) || [];
+      const cl = concept.toLowerCase();
+      const matchesKeyConcept = anchors.some((a) => a.length >= 3 && (cl.includes(a) || a.includes(cl)));
+
+      if (!lessonCandidates.has(lKey)) lessonCandidates.set(lKey, []);
+      lessonCandidates.get(lKey)!.push({
+        id: row.id,
+        unit: row.unit,
+        lesson: row.lesson,
+        concept,
+        pillar,
+        questionType: qType as "mcq" | "true_false",
+        prompt,
+        options,
+        correctIndex,
+        explanation: qObj.explanation ? String(qObj.explanation) : null,
+        difficulty: String(row.difficulty || qObj.difficulty || "medium"),
+        isMinistry: isMinistryAssessmentRow(row.tags, row.category),
+        matchesKeyConcept,
+        mistakeHits: mistakeMap.get(row.id) ?? 0,
+      });
+    }
+
+    const orderedLessonKeys = Array.from(lessonCandidates.keys()).sort((a, b) => {
+      const [uA, lA] = a.split("|||");
+      const [uB, lB] = b.split("|||");
+      return getUnitOrderKey(uA) - getUnitOrderKey(uB) || getLessonOrderKey(lA) - getLessonOrderKey(lB);
+    });
+
+    const selectedQuestions: DiagnosticQuestionItem[] = [];
+    for (const lKey of orderedLessonKeys) {
+      const picked = buildLessonDiagnosticQuestions(lessonCandidates.get(lKey) || [], avoidIds);
+      selectedQuestions.push(...picked);
+    }
+
+    if (selectedQuestions.length < 5) {
+      res.status(400).json({ error: "لا توجد أسئلة كافية حاليًا لبدء الاختبار التشخيصي." });
+      return;
+    }
+
+    // Close any stale in-progress attempt if starting fresh
+    if (forceNew) {
+      await db
+        .delete(diagnosticAssessmentsTable)
+        .where(
+          and(
+            eq(diagnosticAssessmentsTable.studentId, student.id),
+            eq(diagnosticAssessmentsTable.status, "in_progress"),
+          ),
+        );
+    }
+
+    const nextAttemptNumber = (existingAttempts[0]?.attemptNumber ?? 0) + 1;
+    const [created] = await db
+      .insert(diagnosticAssessmentsTable)
+      .values({
+        studentId: student.id,
+        track,
+        mode,
+        targetUnit,
+        attemptNumber: nextAttemptNumber,
+        status: "in_progress",
+        totalQuestions: selectedQuestions.length,
+        questionSnapshot: selectedQuestions,
+        answers: {},
+      })
+      .returning();
+
+    res.status(201).json({
+      id: created.id,
+      resumed: false,
+      mode: created.mode,
+      targetUnit: created.targetUnit,
+      totalQuestions: created.totalQuestions,
+      questions: sanitizeQuestionsForClient(selectedQuestions),
+      answers: {},
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 3. PATCH /api/learning/diagnostic/:id/answer (Auto-Save per question) ────
+router.patch("/learning/diagnostic/:id/answer", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const id = Number(req.params.id);
+    const questionIndex = Number(req.body?.questionIndex);
+    const selectedIndex = Number(req.body?.selectedIndex);
+    const timeMs = Math.max(0, Math.min(300_000, Number(req.body?.timeMs || 0)));
+
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(questionIndex) || questionIndex < 0 || !Number.isInteger(selectedIndex) || selectedIndex < 0) {
+      res.status(400).json({ error: "بيانات الإجابة غير صالحة." });
+      return;
+    }
+
+    const [attempt] = await db
+      .select()
+      .from(diagnosticAssessmentsTable)
+      .where(and(eq(diagnosticAssessmentsTable.id, id), eq(diagnosticAssessmentsTable.studentId, student.id)))
+      .limit(1);
+
+    if (!attempt || attempt.status !== "in_progress") {
+      res.status(404).json({ error: "جلسة التقييم غير متاحة أو تم تسليمها بالفعل." });
+      return;
+    }
+
+    if (questionIndex >= (attempt.questionSnapshot?.length || 0)) {
+      res.status(400).json({ error: "رقم السؤال غير صالح." });
+      return;
+    }
+
+    const nextAnswers: Record<string, DiagnosticAnswerEntry> = {
+      ...(attempt.answers || {}),
+      [String(questionIndex)]: {
+        selectedIndex,
+        timeMs,
+        answeredAt: new Date().toISOString(),
+      },
+    };
+
+    await db
+      .update(diagnosticAssessmentsTable)
+      .set({ answers: nextAnswers, updatedAt: new Date() })
+      .where(eq(diagnosticAssessmentsTable.id, attempt.id));
+
+    res.json({ ok: true, answeredCount: Object.keys(nextAnswers).length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 4. POST /api/learning/diagnostic/:id/submit ──────────────────────────────
+router.post("/learning/diagnostic/:id/submit", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف التقييم غير صالح." });
+      return;
+    }
+
+    const [attempt] = await db
+      .select()
+      .from(diagnosticAssessmentsTable)
+      .where(and(eq(diagnosticAssessmentsTable.id, id), eq(diagnosticAssessmentsTable.studentId, student.id)))
+      .limit(1);
+
+    if (!attempt) {
+      res.status(404).json({ error: "جلسة التقييم غير موجودة." });
+      return;
+    }
+
+    // Merge any final answers sent in submit body with auto-saved answers
+    const bodyAnswers = (req.body?.answers && typeof req.body.answers === "object"
+      ? req.body.answers
+      : {}) as Record<string, DiagnosticAnswerEntry>;
+    const mergedAnswers: Record<string, DiagnosticAnswerEntry> = {
+      ...(attempt.answers || {}),
+      ...bodyAnswers,
+    };
+
+    const questions = attempt.questionSnapshot || [];
+    const { report, durationDays, planLabel, tasks } = buildReportAndStudyPlan(questions, mergedAnswers);
+    const now = new Date();
+
+    await db
+      .update(diagnosticAssessmentsTable)
+      .set({
+        status: "completed",
+        answers: mergedAnswers,
+        readinessPct: report.readinessPct,
+        correctCount: report.correctCount,
+        reportData: report,
+        completedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(diagnosticAssessmentsTable.id, attempt.id));
+
+    // Record wrong answers into «ركن غلطاتي» and promote mastered ones automatically (non-fatal)
+    try {
+      const mistakeItems: MistakeRecordingItem[] = questions.map((q, idx) => {
+        const ans = mergedAnswers[String(idx)];
+        const selectedOption = ans ? ans.selectedIndex : -1;
+        const isCorrect = selectedOption === q.correctIndex;
+        return {
+          question: {
+            prompt: q.prompt,
+            options: q.options,
+            correctIndex: q.correctIndex,
+            explanation: q.explanation ?? undefined,
+            questionType: q.questionType,
+            unit: q.unit,
+            lesson: q.lesson,
+            concept: q.concept,
+          },
+          questionBankId: q.questionBankId,
+          selectedOption,
+          isCorrect,
+          unit: q.unit,
+          lesson: q.lesson,
+          concept: q.concept,
+        };
+      });
+      if (mistakeItems.length > 0) {
+        await recordSubmissionMistakes({
+          studentId: student.id,
+          sourceType: "self_assessment",
+          sourceId: attempt.id,
+          items: mistakeItems,
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    // Mark previous active plans as superseded and insert fresh personalized study plan
+    await db
+      .update(studentStudyPlansTable)
+      .set({ status: "superseded", updatedAt: now })
+      .where(and(eq(studentStudyPlansTable.studentId, student.id), eq(studentStudyPlansTable.status, "active")));
+
+    const [studyPlan] = await db
+      .insert(studentStudyPlansTable)
+      .values({
+        studentId: student.id,
+        assessmentId: attempt.id,
+        track: attempt.track,
+        durationDays,
+        planLabel,
+        tasks,
+        progressPct: 0,
+        status: "active",
+      })
+      .returning();
+
+    res.json({
+      ok: true,
+      assessmentId: attempt.id,
+      report,
+      studyPlan,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5. PATCH /api/learning/diagnostic/plan/:planId/step ──────────────────────
+router.patch("/learning/diagnostic/plan/:planId/step", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const planId = Number(req.params.planId);
+    const dayNumber = Number(req.body?.dayNumber);
+    const stepId = String(req.body?.stepId || "").trim();
+    const done = Boolean(req.body?.done);
+
+    if (!Number.isInteger(planId) || planId <= 0 || !Number.isInteger(dayNumber) || !stepId) {
+      res.status(400).json({ error: "بيانات التحديث غير صالحة." });
+      return;
+    }
+
+    const [plan] = await db
+      .select()
+      .from(studentStudyPlansTable)
+      .where(and(eq(studentStudyPlansTable.id, planId), eq(studentStudyPlansTable.studentId, student.id)))
+      .limit(1);
+
+    if (!plan) {
+      res.status(404).json({ error: "خطة المذاكرة غير موجودة." });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let totalSteps = 0;
+    let doneSteps = 0;
+    const nextTasks = (plan.tasks || []).map((day) => {
+      const nextSteps = day.steps.map((s) => {
+        const updated =
+          day.dayNumber === dayNumber && s.id === stepId
+            ? { ...s, done, doneAt: done ? nowIso : null }
+            : s;
+        totalSteps += 1;
+        if (updated.done) doneSteps += 1;
+        return updated;
+      });
+      return {
+        ...day,
+        steps: nextSteps,
+        completed: nextSteps.every((s) => s.done),
+      };
+    });
+
+    const progressPct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+    const nextStatus = progressPct >= 100 ? "completed" : "active";
+
+    const [updated] = await db
+      .update(studentStudyPlansTable)
+      .set({ tasks: nextTasks, progressPct, status: nextStatus, updatedAt: new Date() })
+      .where(eq(studentStudyPlansTable.id, plan.id))
+      .returning();
+
+    res.json({ ok: true, studyPlan: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 6. GET /api/admin/learning/diagnostic/overview (Admin Cohort Analytics) ──
+router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res, next) => {
+  try {
+    const completedRows = await db
+      .select({
+        id: diagnosticAssessmentsTable.id,
+        studentId: diagnosticAssessmentsTable.studentId,
+        studentName: studentsTable.name,
+        studentPhone: studentsTable.phone,
+        track: diagnosticAssessmentsTable.track,
+        mode: diagnosticAssessmentsTable.mode,
+        attemptNumber: diagnosticAssessmentsTable.attemptNumber,
+        readinessPct: diagnosticAssessmentsTable.readinessPct,
+        correctCount: diagnosticAssessmentsTable.correctCount,
+        totalQuestions: diagnosticAssessmentsTable.totalQuestions,
+        reportData: diagnosticAssessmentsTable.reportData,
+        completedAt: diagnosticAssessmentsTable.completedAt,
+      })
+      .from(diagnosticAssessmentsTable)
+      .innerJoin(studentsTable, eq(diagnosticAssessmentsTable.studentId, studentsTable.id))
+      .where(eq(diagnosticAssessmentsTable.status, "completed"))
+      .orderBy(desc(diagnosticAssessmentsTable.completedAt));
+
+    const plans = await db
+      .select()
+      .from(studentStudyPlansTable)
+      .where(inArray(studentStudyPlansTable.status, ["active", "completed"]));
+    const planByStudent = new Map<number, typeof plans[number]>();
+    for (const p of plans) {
+      if (!planByStudent.has(p.studentId)) planByStudent.set(p.studentId, p);
+    }
+
+    // Aggregate per student (latest & first attempt) and cohort weakest units
+    const byStudent = new Map<
+      number,
+      {
+        studentId: number;
+        name: string;
+        phone: string;
+        track: string;
+        attempts: number;
+        firstPct: number;
+        latestPct: number;
+        weakestUnit: string;
+        planProgressPct: number;
+        lastCompletedAt: Date | null;
+      }
+    >();
+    const unitCohort = new Map<string, { track: string; unit: string; totalPct: number; count: number }>();
+
+    for (const r of completedRows) {
+      const pct = r.readinessPct ?? 0;
+      const units = r.reportData?.unitScores || [];
+      const weakest = [...units].sort((a, b) => a.pct - b.pct)[0]?.unit || "—";
+
+      const existing = byStudent.get(r.studentId);
+      if (!existing) {
+        const plan = planByStudent.get(r.studentId);
+        byStudent.set(r.studentId, {
+          studentId: r.studentId,
+          name: r.studentName,
+          phone: r.studentPhone,
+          track: r.track,
+          attempts: 1,
+          firstPct: pct,
+          latestPct: pct,
+          weakestUnit: weakest,
+          planProgressPct: plan?.progressPct ?? 0,
+          lastCompletedAt: r.completedAt,
+        });
+        for (const u of units) {
+          const uk = `${r.track}|||${u.unit}`;
+          const prev = unitCohort.get(uk) || { track: r.track, unit: u.unit, totalPct: 0, count: 0 };
+          prev.totalPct += u.pct;
+          prev.count += 1;
+          unitCohort.set(uk, prev);
+        }
+      } else {
+        existing.attempts += 1;
+        existing.firstPct = pct; // since rows are DESC, older attempts overwrite firstPct
+      }
+    }
+
+    const studentsList = Array.from(byStudent.values());
+    const avgReadiness =
+      studentsList.length > 0
+        ? Math.round(studentsList.reduce((acc, s) => acc + s.latestPct, 0) / studentsList.length)
+        : 0;
+
+    const cohortUnits = Array.from(unitCohort.values())
+      .map((u) => ({
+        track: u.track,
+        unit: u.unit,
+        avgPct: u.count > 0 ? Math.round(u.totalPct / u.count) : 0,
+        studentsCount: u.count,
+      }))
+      .sort((a, b) => a.avgPct - b.avgPct);
+
+    res.json({
+      totalStudentsDiagnosed: studentsList.length,
+      totalCompletedExams: completedRows.length,
+      avgReadinessPct: avgReadiness,
+      arStudentsCount: studentsList.filter((s) => s.track === "ar").length,
+      enStudentsCount: studentsList.filter((s) => s.track === "en").length,
+      cohortUnits,
+      students: studentsList,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
