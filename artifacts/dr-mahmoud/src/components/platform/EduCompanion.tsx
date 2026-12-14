@@ -8,6 +8,8 @@ import {
   Flame,
   Loader2,
   MessageCircle,
+  Minimize2,
+  Move,
   Pause,
   Play,
   RefreshCw,
@@ -118,6 +120,30 @@ function formatTimerMMSS(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+const EDU_POS_STORAGE_KEY = "drelmahdy_edu_pos_v1";
+const EDU_COMPACT_STORAGE_KEY = "drelmahdy_edu_compact_v1";
+
+function clampEduPos(x: number, y: number, compact: boolean): { x: number; y: number } {
+  if (typeof window === "undefined") return { x, y };
+  const w = compact ? 44 : 68;
+  const h = compact ? 44 : 80;
+  const maxX = Math.max(12, window.innerWidth - w - 12);
+  const maxY = Math.max(12, window.innerHeight - h - 12);
+  return {
+    x: Math.min(Math.max(12, x), maxX),
+    y: Math.min(Math.max(12, y), maxY),
+  };
+}
+
+function getDefaultEduPos(): { x: number; y: number } {
+  if (typeof window === "undefined") return { x: 20, y: 500 };
+  const bottomOffset = window.innerWidth < 1024 ? 156 : 104;
+  return {
+    x: window.innerWidth < 1024 ? 12 : 20,
+    y: Math.max(16, window.innerHeight - bottomOffset),
+  };
+}
+
 export function EduCompanion({
   studentName,
   activeTab,
@@ -128,6 +154,36 @@ export function EduCompanion({
 }: EduCompanionProps) {
   const [busyInActivity, setBusyInActivity] = useState(false);
   const [open, setOpen] = useState(false);
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(EDU_COMPACT_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
+    try {
+      const raw = window.localStorage.getItem(EDU_POS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: number; y?: number };
+        if (typeof parsed.x === "number" && typeof parsed.y === "number") {
+          return clampEduPos(parsed.x, parsed.y, false);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return getDefaultEduPos();
+  });
+  const [dragging, setDragging] = useState(false);
+  const dragStateRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+  }>({ active: false, moved: false, startClientX: 0, startClientY: 0, originX: 0, originY: 0 });
   const [mode, setMode] = useState<"coach" | "ask" | "quiz">("coach");
   const [askSubMode, setAskSubMode] = useState<"search" | "compare">("search");
   const [selectedCompareId, setSelectedCompareId] = useState<string>(EDU_TEXTBOOK_COMPARISONS[0].id);
@@ -165,6 +221,83 @@ export function EduCompanion({
       setCelebration(null);
     }, 4500);
   }, []);
+
+  // Keep إيدو safely inside viewport on window resize
+  useEffect(() => {
+    const onResize = () => {
+      setPos((p) => clampEduPos(p.x, p.y, compact));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [compact]);
+
+  const setCompactPersisted = useCallback((next: boolean) => {
+    setCompact(next);
+    if (next) setOpen(false);
+    try {
+      window.localStorage.setItem(EDU_COMPACT_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    // Only primary button / touch
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragStateRef.current;
+    if (!st.active) return;
+    const dx = e.clientX - st.startClientX;
+    const dy = e.clientY - st.startClientY;
+    if (!st.moved && Math.hypot(dx, dy) > 6) {
+      st.moved = true;
+      setDragging(true);
+    }
+    if (st.moved) {
+      const next = clampEduPos(st.originX + dx, st.originY + dy, compact);
+      setPos(next);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragStateRef.current;
+    if (!st.active) return;
+    st.active = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (st.moved) {
+      setDragging(false);
+      setPos((curr) => {
+        try {
+          window.localStorage.setItem(EDU_POS_STORAGE_KEY, JSON.stringify(curr));
+        } catch {
+          // ignore
+        }
+        return curr;
+      });
+      return;
+    }
+    // Regular tap/click (not a drag)
+    setCelebration(null);
+    if (compact) {
+      setCompactPersisted(false);
+      setOpen(true);
+    } else {
+      setOpen((v) => !v);
+    }
+  };
 
   // Auto-hide smoothly whenever student enters an active exam or live game
   useEffect(() => {
@@ -295,103 +428,157 @@ export function EduCompanion({
   const activeComparison =
     EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
 
+  const isPanelOnRightSide = typeof window !== "undefined" && pos.x > window.innerWidth / 2;
+  const isPanelNearTop = typeof window !== "undefined" && pos.y < window.innerHeight * 0.45;
+
   return (
-    <div
-      dir="rtl"
-      className="fixed bottom-[76px] lg:bottom-5 left-3 lg:left-5 z-40 pointer-events-none flex items-end gap-2.5 max-w-[calc(100vw-24px)] print:hidden"
-    >
-      {/* Floating إيدو Avatar Button + Optional Live Pomodoro Pill */}
-      <div className="pointer-events-auto flex flex-col items-center gap-1 shrink-0">
-        {focusRunning && !open && (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-mono font-black shadow-md flex items-center gap-1 cursor-pointer"
-          >
-            <Timer className="h-3 w-3 animate-pulse" />
-            {formatTimerMMSS(focusRemainingSec)}
-          </button>
-        )}
-        <motion.button
-          type="button"
-          onClick={() => {
-            setCelebration(null);
-            setOpen((v) => !v);
-          }}
-          animate={{ y: [0, -4, 0] }}
-          transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-          aria-label="إيدو — مساعدك الذكي في المذاكرة"
-          title="إيدو — اسأله، قارن، ذاكر بمؤقت، أو اختبر نفسك"
-          className="relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center cursor-pointer focus:outline-none group"
-        >
-          {!open && (
-            <span className="absolute -top-0.5 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse z-10" />
+    <>
+      {/* Draggable Floating إيدو Avatar (can be moved anywhere or shrunk to tiny pill) */}
+      <div
+        dir="rtl"
+        style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+        className="fixed z-40 select-none touch-none print:hidden"
+      >
+        <div className="relative flex flex-col items-center gap-1">
+          {focusRunning && !open && (
+            <button
+              type="button"
+              onClick={() => {
+                setCompactPersisted(false);
+                setOpen(true);
+              }}
+              className="rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-mono font-black shadow-md flex items-center gap-1 cursor-pointer"
+            >
+              <Timer className="h-3 w-3 animate-pulse" />
+              {formatTimerMMSS(focusRemainingSec)}
+            </button>
           )}
-          <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md transition-transform group-hover:scale-105">
-            <defs>
-              <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#2563EB" />
-                <stop offset="100%" stopColor="#4F46E5" />
-              </linearGradient>
-              <linearGradient id="eduVisorGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#0F172A" />
-                <stop offset="100%" stopColor="#1E293B" />
-              </linearGradient>
-            </defs>
-            <ellipse cx="50" cy="103" rx="22" ry="4.5" fill="#2563EB" opacity="0.22" />
-            <line x1="50" y1="18" x2="50" y2="10" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-            <circle cx="50" cy="8" r="5" fill={celebration ? "#FBBF24" : "#38BDF8"} />
-            <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
-            <rect x="13" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
-            <rect x="80" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
-            <rect x="27" y="26" width="46" height="30" rx="11" fill="url(#eduVisorGrad)" />
-            <circle cx="40" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
-            <circle cx="60" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
-            <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
-            <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
-            <path
-              d={celebration ? "M 40 48 Q 50 57 60 48" : "M 42 49 Q 50 55 58 49"}
-              fill="none"
-              stroke="#34D399"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-            <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
-            <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
-            <circle cx="50" cy="80" r="3" fill="#34D399" />
-            <path d="M 70 72 Q 86 64 89 52" fill="none" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
-            <path d="M 30 72 Q 19 78 21 86" fill="none" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
-          </svg>
-          <span className="mt-[-6px] rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs">
-            إيدو
-          </span>
-        </motion.button>
+
+          {compact ? (
+            /* Ultra-compact minimized pill — unobtrusive & still draggable */
+            <button
+              type="button"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              aria-label="إظهار إيدو"
+              title="اضغط لفتح إيدو أو اسحبه لأي مكان"
+              className={`h-10 w-10 rounded-full bg-[#2563EB]/90 hover:bg-[#1D4ED8] text-white shadow-lg ring-2 ring-background/80 grid place-items-center transition ${
+                dragging ? "cursor-grabbing scale-110" : "cursor-grab"
+              }`}
+            >
+              <Sparkles className="h-4 w-4 text-sky-200" />
+            </button>
+          ) : (
+            <div className="relative group">
+              {/* Quick 1-click Minimize button on top-left corner of إيدو */}
+              {!open && !dragging && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCompactPersisted(true);
+                  }}
+                  aria-label="تصغير إيدو"
+                  title="تصغير إيدو عشان ما يضايقكش"
+                  className="absolute -top-1 -left-1 z-20 h-5 w-5 rounded-full bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted shadow-sm grid place-items-center transition cursor-pointer"
+                >
+                  <Minimize2 className="h-2.5 w-2.5" />
+                </button>
+              )}
+
+              <motion.button
+                type="button"
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                animate={dragging ? { y: 0 } : { y: [0, -4, 0] }}
+                transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+                aria-label="إيدو — اسحبه لأي مكان أو اضغط لفتحه"
+                title="اسحب إيدو لأي مكان في الشاشة أو اضغط عليه لفتحه"
+                className={`relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center focus:outline-none ${
+                  dragging ? "cursor-grabbing scale-105" : "cursor-grab"
+                }`}
+              >
+                {!open && (
+                  <span className="absolute -top-0.5 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background animate-pulse z-10" />
+                )}
+                <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md pointer-events-none">
+                  <defs>
+                    <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#2563EB" />
+                      <stop offset="100%" stopColor="#4F46E5" />
+                    </linearGradient>
+                    <linearGradient id="eduVisorGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#0F172A" />
+                      <stop offset="100%" stopColor="#1E293B" />
+                    </linearGradient>
+                  </defs>
+                  <ellipse cx="50" cy="103" rx="22" ry="4.5" fill="#2563EB" opacity="0.22" />
+                  <line x1="50" y1="18" x2="50" y2="10" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
+                  <circle cx="50" cy="8" r="5" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+                  <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
+                  <rect x="13" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
+                  <rect x="80" y="33" width="7" height="16" rx="3.5" fill="#38BDF8" />
+                  <rect x="27" y="26" width="46" height="30" rx="11" fill="url(#eduVisorGrad)" />
+                  <circle cx="40" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+                  <circle cx="60" cy="40" r="4.6" fill={celebration ? "#FBBF24" : "#38BDF8"} />
+                  <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+                  <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+                  <path
+                    d={celebration ? "M 40 48 Q 50 57 60 48" : "M 42 49 Q 50 55 58 49"}
+                    fill="none"
+                    stroke="#34D399"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
+                  <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
+                  <circle cx="50" cy="80" r="3" fill="#34D399" />
+                  <path d="M 70 72 Q 86 64 89 52" fill="none" stroke="#38BDF8" strokeWidth="6" strokeLinecap="round" />
+                  <path d="M 30 72 Q 19 78 21 86" fill="none" stroke="#60A5FA" strokeWidth="6" strokeLinecap="round" />
+                </svg>
+                <span className="mt-[-6px] rounded-full bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-0.5 pointer-events-none">
+                  <Move className="h-2.5 w-2.5 opacity-80" />
+                  إيدو
+                </span>
+              </motion.button>
+            </div>
+          )}
+
+          {/* Live Celebration Toast (auto-dismisses after 4.5s) */}
+          <AnimatePresence>
+            {celebration && !open && (
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.94 }}
+                className={`absolute ${isPanelOnRightSide ? "right-full mr-2" : "left-full ml-2"} bottom-0 w-[230px] rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-card/95 backdrop-blur-md p-3 shadow-xl space-y-1`}
+              >
+                <p className="text-xs font-black text-emerald-700 dark:text-emerald-300">{celebration.title}</p>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{celebration.message}</p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
-      {/* Live Celebration Toast (auto-dismisses after 4.5s) */}
-      <AnimatePresence>
-        {celebration && !open && (
-          <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.94 }}
-            className="pointer-events-auto max-w-[260px] rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-card/95 backdrop-blur-md p-3 shadow-xl space-y-1"
-          >
-            <p className="text-xs font-black text-emerald-700 dark:text-emerald-300">{celebration.title}</p>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">{celebration.message}</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Interactive 3-Tab Assistant Panel */}
+      {/* Interactive 3-Tab Assistant Panel (anchored smartly to stay 100% inside screen) */}
       <AnimatePresence>
         {open && (
           <motion.div
+            dir="rtl"
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.94, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="pointer-events-auto w-[315px] sm:w-[375px] rounded-3xl border border-blue-200/80 dark:border-blue-500/30 bg-card shadow-2xl shadow-slate-900/15 overflow-hidden"
+            className={`fixed z-40 ${
+              isPanelOnRightSide ? "right-3 lg:right-5" : "left-3 lg:left-5"
+            } ${
+              isPanelNearTop ? "top-20" : "bottom-[152px] lg:bottom-24"
+            } w-[min(365px,calc(100vw-24px))] rounded-3xl border border-blue-200/80 dark:border-blue-500/30 bg-card shadow-2xl shadow-slate-900/15 overflow-hidden print:hidden`}
           >
             {/* Header */}
             <div className="bg-gradient-to-l from-[#2563EB] to-indigo-700 px-4 py-3 text-white flex items-center justify-between gap-2">
@@ -399,17 +586,29 @@ export function EduCompanion({
                 <Sparkles className="h-4 w-4 text-sky-300 shrink-0" />
                 <div className="min-w-0">
                   <p className="text-xs font-black truncate">إيدو · مساعدك الشخصي</p>
-                  <p className="text-[10px] text-white/80 truncate">أهلاً يا {firstName} — جاهز ننجز سوا!</p>
+                  <p className="text-[10px] text-white/80 truncate">اسحب إيدو لأي مكان أو صغّره براحتك</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="إغلاق إيدو"
-                className="h-7 w-7 rounded-lg bg-white/15 hover:bg-white/25 grid place-items-center transition cursor-pointer shrink-0"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCompactPersisted(true)}
+                  aria-label="تصغير إيدو"
+                  title="تصغير إيدو لأيقونة صغيرة"
+                  className="h-7 px-2 rounded-lg bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-[10px] font-bold transition cursor-pointer"
+                >
+                  <Minimize2 className="h-3 w-3" />
+                  تصغير
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="إغلاق إيدو"
+                  className="h-7 w-7 rounded-lg bg-white/15 hover:bg-white/25 grid place-items-center transition cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* 3 Superpower Mode Tabs */}
@@ -969,6 +1168,6 @@ export function EduCompanion({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
