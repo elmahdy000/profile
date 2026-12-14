@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   Calendar,
   CalendarClock,
@@ -52,6 +53,7 @@ import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStat
 import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import { GroupBattleView } from "./GroupBattleView";
+import { StudentLevelReportView } from "./StudentLevelReportView";
 import {
   fireVictoryConfetti,
   getComboBadge,
@@ -73,7 +75,7 @@ import type {
   DuelResultResponse,
 } from "./types";
 
-type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history";
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -2126,6 +2128,28 @@ export function DuelsTab({
     );
   }
 
+  if (view === "report") {
+    return (
+      <StudentLevelReportView
+        subject={activeSubject}
+        onBack={() => setView("map")}
+        onOpenMistakes={handleGoToMistakeHub}
+        onStartTargetedLesson={(unit, lesson) => {
+          const matched = overview?.units
+            .flatMap((u) => u.lessons)
+            .find((l) => l.unit === unit && l.lesson === lesson);
+          if (matched) {
+            setSelectedLesson(matched);
+            setView("lobby");
+            void loadLobby(activeSubject, matched.unit, matched.lesson);
+          } else {
+            setView("map");
+          }
+        }}
+      />
+    );
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // VIEW 0: GROUP BATTLE ROYALE / KAHOOT LIVE (3-30 PLAYERS)
   // ═══════════════════════════════════════════════════════════════════════════
@@ -3226,6 +3250,14 @@ export function DuelsTab({
               العب جولة تانية مع {result.opponent.name.split(" ")[0]}
             </Button>
           )}
+          <Button
+            variant="outline"
+            className="w-full h-11 rounded-2xl border-emerald-300/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-bold text-sm gap-2"
+            onClick={() => setView("report")}
+          >
+            <BarChart3 className="h-4 w-4" />
+            شوف تقرير مستواك وتحليل المفاهيم
+          </Button>
           <Button
             className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base gap-2"
             onClick={() => handleShareWhatsApp(result)}
@@ -4594,22 +4626,30 @@ export function DuelsTab({
         )}
 
         {/* Quick Nav Pills Row */}
-        <div className="grid grid-cols-2 gap-2 pt-0.5">
+        <div className="grid grid-cols-3 gap-2 pt-0.5">
           <button
             type="button"
             onClick={handleOpenLeaderboard}
-            className="h-10 rounded-xl bg-[#EFF6FF] hover:bg-blue-100/80 dark:bg-[#2563EB]/15 dark:hover:bg-[#2563EB]/25 border border-blue-200/80 dark:border-blue-500/30 text-[#1D4ED8] dark:text-blue-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            className="h-10 rounded-xl bg-[#EFF6FF] hover:bg-blue-100/80 dark:bg-[#2563EB]/15 dark:hover:bg-[#2563EB]/25 border border-blue-200/80 dark:border-blue-500/30 text-[#1D4ED8] dark:text-blue-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Trophy className="h-4 w-4 text-amber-500" />
-            لوحة الأبطال
+            <Trophy className="h-4 w-4 text-amber-500 shrink-0" />
+            <span className="truncate">لوحة الأبطال</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("report")}
+            className="h-10 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <BarChart3 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="truncate">تقرير مستواي</span>
           </button>
           <button
             type="button"
             onClick={handleOpenHistory}
-            className="h-10 rounded-xl bg-muted/60 hover:bg-muted border border-border/70 text-foreground font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            className="h-10 rounded-xl bg-muted/60 hover:bg-muted border border-border/70 text-foreground font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            <History className="h-4 w-4 text-[#2563EB]" />
-            سجلي
+            <History className="h-4 w-4 text-[#2563EB] shrink-0" />
+            <span className="truncate">سجلي</span>
           </button>
         </div>
       </div>
