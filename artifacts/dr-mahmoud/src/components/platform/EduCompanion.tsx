@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { EDU_TEXTBOOK_COMPARISONS } from "./eduComparisons";
+import { pickEduMotivation, type EduGender } from "./eduMotivations";
 
 interface EduCompanionProps {
   studentName: string;
@@ -140,6 +141,7 @@ const EDU_POS_STORAGE_KEY = "drelmahdy_edu_pos_v1";
 const EDU_COMPACT_STORAGE_KEY = "drelmahdy_edu_compact_v1";
 const EDU_SKIN_STORAGE_KEY = "drelmahdy_edu_skin_v1";
 const EDU_ACC_STORAGE_KEY = "drelmahdy_edu_acc_v1";
+const EDU_GENDER_STORAGE_KEY = "drelmahdy_edu_gender_v1";
 
 type EduSkinId = "royal" | "emerald" | "violet" | "gold";
 type EduAccessoryId = "none" | "glasses" | "headphones" | "cap" | "crown";
@@ -245,6 +247,19 @@ export function EduCompanion({
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
+  // Edu Gender Personalization (boy / girl) + Periodic Motivational Quotes
+  const [gender, setGender] = useState<EduGender | null>(() => {
+    try {
+      const v = window.localStorage.getItem(EDU_GENDER_STORAGE_KEY);
+      return v === "boy" || v === "girl" ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const [dailyMotivation, setDailyMotivation] = useState<{ idx: number; title: string; message: string }>(() =>
+    pickEduMotivation("boy", getFirstName(studentName)),
+  );
+
   // Edu Wardrobe (Skins & Accessories unlocked by real studying)
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [selectedSkin, setSelectedSkin] = useState<EduSkinId>(() => {
@@ -323,6 +338,43 @@ export function EduCompanion({
       setCelebration(null);
     }, 5000);
   }, []);
+
+  // Sync motivation pool whenever gender or studentName changes
+  useEffect(() => {
+    if (gender) {
+      setDailyMotivation(pickEduMotivation(gender, getFirstName(studentName)));
+    }
+  }, [gender, studentName]);
+
+  // Periodic gentle motivational toast every 4.5 minutes when browsing calmly
+  useEffect(() => {
+    if (!gender || isHidden || busyInActivity) return;
+    const interval = window.setInterval(() => {
+      if (open || compact || dragging) return;
+      const next = pickEduMotivation(gender, getFirstName(studentName), dailyMotivation.idx);
+      setDailyMotivation(next);
+      setShakeTick((t) => t + 1);
+      triggerCelebration(next.title, next.message, "happy");
+    }, 270_000);
+    return () => window.clearInterval(interval);
+  }, [gender, isHidden, busyInActivity, open, compact, dragging, studentName, dailyMotivation.idx, triggerCelebration]);
+
+  const handleSelectGender = (chosen: EduGender) => {
+    setGender(chosen);
+    try {
+      window.localStorage.setItem(EDU_GENDER_STORAGE_KEY, chosen);
+    } catch {}
+    const welcome = pickEduMotivation(chosen, firstName);
+    setDailyMotivation(welcome);
+    setShakeTick((t) => t + 1);
+    triggerCelebration(
+      chosen === "girl" ? `أهلاً بيكي يا أشطر بطلة ${firstName} ✨` : `أهلاً بيك يا بطل ${firstName} 🔥`,
+      chosen === "girl"
+        ? "مبسوط جداً إني معاكي! هنقفل المنهج سوا بهدوء وشطارة 🌸"
+        : "جاهزين نكسر الدنيا ونقفل المنهج سوا يا وحش! 💪",
+      "happy",
+    );
+  };
 
   // Keep إيدو safely inside viewport on window resize
   useEffect(() => {
@@ -976,11 +1028,23 @@ export function EduCompanion({
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="h-4 w-4 text-sky-300 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-xs font-black truncate">إيدو · مساعدك الشخصي</p>
+                  <p className="text-xs font-black truncate">
+                    إيدو · {gender === "girl" ? "رفيقك يا بطلة ✨" : gender === "boy" ? "صاحبك يا بطل 🔥" : "مساعدك الشخصي"}
+                  </p>
                   <p className="text-[10px] text-white/80 truncate">اسحب إيدو لأي مكان أو صغّره براحتك</p>
                 </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                {gender && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGender(gender === "girl" ? "boy" : "girl")}
+                    title="تبديل أسلوب الكلام (ولد / بنت)"
+                    className="h-7 px-2 rounded-lg bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-[10px] font-bold transition cursor-pointer"
+                  >
+                    {gender === "girl" ? "👧 بطلة" : "👦 بطل"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCompactPersisted(true)}
@@ -1054,14 +1118,83 @@ export function EduCompanion({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      {/* First-time Gender Prompt: Ask Boy or Girl */}
+                      {!gender ? (
+                        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/35 bg-gradient-to-l from-blue-50 via-indigo-50/60 to-pink-50/40 dark:from-blue-500/15 dark:to-pink-500/10 p-3 space-y-2.5">
+                          <div className="space-y-0.5">
+                            <p className="text-xs font-black text-foreground">
+                              أهلاً يا {firstName} 😊 إنت ولد ولا بنت؟
+                            </p>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                              اختار عشان إيدو يكلّمك بأحلى أسلوب ويبعتلك رسائل تحفيزية مخصوصة ليك!
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectGender("boy")}
+                              className="h-9 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black transition cursor-pointer shadow-xs"
+                            >
+                              👦 ولد (بطل)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectGender("girl")}
+                              className="h-9 rounded-xl bg-gradient-to-l from-pink-500 to-rose-500 hover:brightness-105 text-white text-xs font-black transition cursor-pointer shadow-xs"
+                            >
+                              👧 بنت (بطلة)
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Personalized Motivational Card with Refresh Button */
+                        <div
+                          className={`rounded-2xl border p-3 space-y-1.5 ${
+                            gender === "girl"
+                              ? "border-pink-200/90 dark:border-pink-500/30 bg-gradient-to-l from-pink-50/80 via-rose-50/40 to-amber-50/40 dark:from-pink-500/15 dark:to-amber-500/10"
+                              : "border-blue-200/90 dark:border-blue-500/30 bg-gradient-to-l from-blue-50/80 via-indigo-50/40 to-sky-50/40 dark:from-blue-500/15 dark:to-indigo-500/10"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p
+                              className={`text-xs font-black ${
+                                gender === "girl"
+                                  ? "text-rose-700 dark:text-pink-300"
+                                  : "text-[#1D4ED8] dark:text-blue-300"
+                              }`}
+                            >
+                              {dailyMotivation.title}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = pickEduMotivation(gender, firstName, dailyMotivation.idx);
+                                setDailyMotivation(next);
+                                setShakeTick((t) => t + 1);
+                              }}
+                              className="shrink-0 rounded-lg bg-card/80 border border-border px-2 py-0.5 text-[10px] font-extrabold text-muted-foreground hover:text-foreground transition cursor-pointer"
+                            >
+                              كلام تاني ✨
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-foreground/90 leading-relaxed">
+                            {dailyMotivation.message}
+                          </p>
+                        </div>
+                      )}
+
                       {/* Empathetic Mood Banner inside Coach Tab */}
                       {isSadMood ? (
                         <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/15 p-3 space-y-2">
                           <p className="text-xs font-black text-rose-800 dark:text-rose-200">
-                            زعلان منك يا {firstName} 😔 (حلّيت {status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)
+                            {gender === "girl"
+                              ? `زعلان منك يا بطلة ${firstName} 😔 (حلّيتي ${status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)`
+                              : `زعلان منك يا بطل ${firstName} 😔 (حلّيت ${status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)`}
                           </p>
                           <p className="text-[11px] text-rose-900/85 dark:text-rose-200/85 leading-relaxed">
-                            يلا شد حيلك وحل 5 أسئلة سريعة دلوقتي — وأنا هرجع أزرق ومبسوط بيك فوراً!
+                            {gender === "girl"
+                              ? "يلا شدي حيلك وحلي 5 أسئلة سريعة دلوقتي — وأنا هرجع مبسوط بيكي فوراً!"
+                              : "يلا شد حيلك وحل 5 أسئلة سريعة دلوقتي — وأنا هرجع مبسوط بيك فوراً!"}
                           </p>
                           <button
                             type="button"
@@ -1074,7 +1207,9 @@ export function EduCompanion({
                       ) : isProudMood ? (
                         <div className="rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5">
                           <p className="text-xs font-black text-emerald-800 dark:text-emerald-300">
-                            جامد يا {firstName}! 🔥 حلّيت {status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيك!
+                            {gender === "girl"
+                              ? `شاطرة جداً يا ${firstName}! ✨ حلّيتي ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيكي!`
+                              : `جامد يا ${firstName}! 🔥 حلّيت ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيك!`}
                           </p>
                         </div>
                       ) : null}
