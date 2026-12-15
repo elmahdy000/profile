@@ -7,6 +7,8 @@ import {
   Square,
   Calculator,
   GitCompare,
+  Headphones,
+  Play,
 } from "lucide-react";
 import { BidiStatement } from "./BidiStatement";
 import { isPrimarilyEnglish } from "./kholasa-speech";
@@ -21,6 +23,7 @@ export function hasZatonaContent(material?: KholasaMaterial | null): boolean {
   if (!material) return false;
   const s = material.summaryData || {};
   return (
+    Boolean(material.audioUrl) ||
     (Array.isArray(material.objectives) && material.objectives.filter(Boolean).length > 0) ||
     (Array.isArray(s.formulas) && s.formulas.length > 0) ||
     (Array.isArray(s.comparisons) && s.comparisons.length > 0) ||
@@ -102,6 +105,52 @@ export function KholasaSummaryView({ material, darkSurface = false }: KholasaSum
           </h3>
         </div>
       </div>
+
+      {/* Zatoona Audio Card (Linked with Edu & قعدة المصطبة) */}
+      {material.audioUrl && (
+        <section
+          className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            darkSurface
+              ? "border-blue-400/30 bg-gradient-to-l from-blue-950/70 to-slate-900/90 text-white"
+              : "border-blue-200 dark:border-blue-500/30 bg-gradient-to-l from-blue-50 via-white to-amber-50/40 dark:from-blue-950/40 dark:via-card dark:to-amber-950/20"
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-black text-[#1D4ED8] dark:text-blue-300">
+              <Headphones className="h-4 w-4 text-amber-500 shrink-0" />
+              <span>الزتونة الصوتية — بصوت إيدو (قعدة المصطبة)</span>
+            </div>
+            <p className={`text-[11px] leading-relaxed ${mutedClass}`}>
+              اسمع شرح الدرس كله بالعامية المصرية وتريكات بنك الأسئلة — وهيفضل شغال معاك في الخلفية وأنت بتقرأ الملخص!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const za = ((material.summaryData as Record<string, unknown> | undefined)?.zatoonaAudio || {}) as {
+                durationSec?: number;
+                script?: string;
+              };
+              window.dispatchEvent(
+                new CustomEvent("edu:play-zatoona", {
+                  detail: {
+                    id: material.id,
+                    unit: material.unit,
+                    lesson: material.lesson,
+                    audioUrl: material.audioUrl,
+                    durationSec: typeof za.durationSec === "number" ? za.durationSec : null,
+                    script: typeof za.script === "string" ? za.script : null,
+                  },
+                }),
+              );
+            }}
+            className="shrink-0 h-10 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black inline-flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 transition cursor-pointer"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            اسمع الزتونة مع إيدو
+          </button>
+        </section>
+      )}
 
       {/* 0. Lesson Learning Objectives */}
       {objectives.length > 0 && (

@@ -49,6 +49,7 @@ import {
   Flag,
   CalendarDays,
   Swords,
+  Headphones,
 } from "lucide-react";
 import {
   formatExamDayAndTime,
@@ -125,6 +126,9 @@ const OfflineVaultTab = lazy(() =>
 );
 const DiagnosticAssessmentTab = lazy(() =>
   import("./tabs/DiagnosticAssessmentTab").then((m) => ({ default: m.DiagnosticAssessmentTab })),
+);
+const MastabaTab = lazy(() =>
+  import("./tabs/MastabaTab").then((m) => ({ default: m.MastabaTab })),
 );
 
 function TabSuspenseFallback() {
@@ -411,6 +415,7 @@ export type PlatformTab =
   | "lessons"
   | "offline-vault"
   | "kholasa"
+  | "mastaba"
   | "question-search"
   | "solved-questions"
   | "duels"
@@ -437,6 +442,9 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
       return "offline-vault";
     case "kholasa":
       return "kholasa";
+    case "mastaba":
+    case "zatoona":
+      return "mastaba";
     case "question-search":
     case "search":
     case "search-questions":
@@ -513,6 +521,7 @@ export function StudentPlatform() {
       "solved-questions": "سجل ما تم حله",
       duels: "ساحة التنافس الفردي (1 ضد 1)",
       diagnostic: "التقييم الشامل وخطة المذاكرة",
+      mastaba: "قعدة المصطبة — الزتونة الصوتية",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
       summaries: "مذكراتي وتلخيصاتي",
@@ -2035,6 +2044,7 @@ export function StudentPlatform() {
       items: [
         { id: "lessons" as const, label: "فيديوهات الشرح", icon: BookOpen },
         { id: "kholasa" as const, label: "الخلاصة والخرائط", icon: Sparkles },
+        { id: "mastaba" as const, label: "قعدة المصطبة", icon: Headphones },
         { id: "question-search" as const, label: "ابحث عن سؤال", icon: Search },
         { id: "files" as const, label: "الملازم والملفات", icon: FolderOpen },
         { id: "summaries" as const, label: "مذكراتي وتلخيصاتي", icon: FileText },
@@ -2079,6 +2089,7 @@ export function StudentPlatform() {
     homework: "الواجب المنزلي",
     "offline-vault": "محفظة الأوفلاين",
     kholasa: "الخلاصة والخرائط",
+    mastaba: "قعدة المصطبة",
     "question-search": "ابحث عن سؤال وإجابته",
     "solved-questions": "سجل ما تم حله",
     duels: "التنافس (1 ضد 1)",
@@ -2219,7 +2230,7 @@ export function StudentPlatform() {
                   {!isCollapsed && (
                     <div className="space-y-0.5 pt-0.5">
                       {section.items.map((item) => {
-                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "question-search", "mistakes", "files", "summaries", "diagnostic"].includes(item.id);
+                        const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "mastaba", "question-search", "mistakes", "files", "summaries", "diagnostic"].includes(item.id);
                         const isPreviewTab = isUnpaid && item.id === "lessons";
                         const isDiagnosticRed = item.id === "diagnostic";
                         const isActive = tab === item.id;
@@ -2743,6 +2754,24 @@ export function StudentPlatform() {
               </Suspense>
             </PaidGate>
             )
+          ) : tab === "mastaba" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="قعدة المصطبة — الزتونة الصوتية"
+              description="تم قفل قعدة المصطبة والزتونة الصوتية للدروس لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <MastabaTab
+                  studentName={student.name}
+                  onOpenKholasaLesson={(unit, lesson) => {
+                    setKholasaTarget({ unit, lesson });
+                    setTab("kholasa");
+                  }}
+                />
+              </Suspense>
+            </PaidGate>
           ) : tab === "diagnostic" ? (
             <PaidGate
               isUnpaid={isUnpaid}

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Compass,
   Flame,
+  Headphones,
   Loader2,
   MessageCircle,
   Minimize2,
@@ -14,6 +15,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Scale,
   Search,
   ShieldCheck,
@@ -198,6 +200,22 @@ export function EduCompanion({
   // Live coach status
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
+
+  // Global Zatoona Audio Player (linked with قعدة المصطبة & background playback)
+  const [zatoonaTrack, setZatoonaTrack] = useState<{
+    id: number;
+    unit: string;
+    lesson: string;
+    audioUrl: string;
+    durationSec?: number | null;
+    script?: string | null;
+  } | null>(null);
+  const [zatoonaPlaying, setZatoonaPlaying] = useState(false);
+  const [zatoonaTime, setZatoonaTime] = useState(0);
+  const [zatoonaDuration, setZatoonaDuration] = useState(0);
+  const [zatoonaRate, setZatoonaRate] = useState<number>(1);
+  const zatoonaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const zatoonaListenedSentRef = useRef<Set<number>>(new Set());
 
   // Instant textbook & question bank lookup
   const [searchQuery, setSearchQuery] = useState("");
@@ -403,6 +421,101 @@ export function EduCompanion({
       void fetchStatus();
     }
   }, [open, mode, activeTab, fetchStatus]);
+
+  const broadcastZatoonaState = useCallback((id: number | null, playing: boolean) => {
+    window.dispatchEvent(new CustomEvent("edu:zatoona-state", { detail: { id, playing } }));
+  }, []);
+
+  const markZatoonaListened = useCallback((lessonId: number, lessonTitle: string) => {
+    if (zatoonaListenedSentRef.current.has(lessonId)) return;
+    zatoonaListenedSentRef.current.add(lessonId);
+    try {
+      const raw = localStorage.getItem("drelmahdy_zatoona_listened_v1");
+      const arr: number[] = raw ? JSON.parse(raw) : [];
+      if (!arr.includes(lessonId)) {
+        arr.push(lessonId);
+        localStorage.setItem("drelmahdy_zatoona_listened_v1", JSON.stringify(arr));
+      }
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event("edu:zatoona-listened"));
+    window.dispatchEvent(
+      new CustomEvent("edu:celebrate", {
+        detail: {
+          title: "جامد يا بطل! سمعت الزتونة 🎧🔥",
+          message: `خلّصت شرح «${lessonTitle}» — يلا حل 5 أسئلة دلوقتي وثبّت الدرس!`,
+          tone: "happy",
+        },
+      }),
+    );
+  }, []);
+
+  useEffect(() => {
+    const onPlayZatoona = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        id: number;
+        unit: string;
+        lesson: string;
+        audioUrl: string;
+        durationSec?: number | null;
+        script?: string | null;
+      }>).detail;
+      if (!detail?.audioUrl) return;
+      setZatoonaTrack(detail);
+      setZatoonaTime(0);
+      setZatoonaDuration(detail.durationSec || 0);
+      setTimeout(() => {
+        const el = zatoonaAudioRef.current;
+        if (!el) return;
+        el.src = detail.audioUrl;
+        el.playbackRate = zatoonaRate;
+        void el.play().then(() => {
+          setZatoonaPlaying(true);
+          broadcastZatoonaState(detail.id, true);
+        }).catch(() => {
+          setZatoonaPlaying(false);
+          broadcastZatoonaState(detail.id, false);
+        });
+      }, 20);
+    };
+
+    const onToggleZatoona = () => {
+      const el = zatoonaAudioRef.current;
+      if (!el || !zatoonaTrack) return;
+      if (el.paused) {
+        void el.play().then(() => {
+          setZatoonaPlaying(true);
+          broadcastZatoonaState(zatoonaTrack.id, true);
+        }).catch(() => {});
+      } else {
+        el.pause();
+        setZatoonaPlaying(false);
+        broadcastZatoonaState(zatoonaTrack.id, false);
+      }
+    };
+
+    const onQueryState = () => {
+      broadcastZatoonaState(zatoonaTrack ? zatoonaTrack.id : null, zatoonaPlaying);
+    };
+
+    window.addEventListener("edu:play-zatoona", onPlayZatoona);
+    window.addEventListener("edu:zatoona-toggle", onToggleZatoona);
+    window.addEventListener("edu:zatoona-query-state", onQueryState);
+    return () => {
+      window.removeEventListener("edu:play-zatoona", onPlayZatoona);
+      window.removeEventListener("edu:zatoona-toggle", onToggleZatoona);
+      window.removeEventListener("edu:zatoona-query-state", onQueryState);
+    };
+  }, [broadcastZatoonaState, zatoonaPlaying, zatoonaRate, zatoonaTrack]);
+
+  useEffect(() => {
+    if ((isHidden || busyInActivity) && zatoonaAudioRef.current && !zatoonaAudioRef.current.paused) {
+      zatoonaAudioRef.current.pause();
+      setZatoonaPlaying(false);
+      if (zatoonaTrack) broadcastZatoonaState(zatoonaTrack.id, false);
+    }
+  }, [isHidden, busyInActivity, zatoonaTrack, broadcastZatoonaState]);
 
   const runSearch = useCallback(
     async (q: string, filterOverride?: "all" | "questions" | "definitions") => {
@@ -992,6 +1105,28 @@ export function EduCompanion({
                       )}
 
                       {/* Quick Shortcuts Row */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onNavigateTab("mastaba");
+                        }}
+                        className="w-full rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-gradient-to-l from-indigo-50 via-blue-50/70 to-amber-50/50 dark:from-indigo-500/15 dark:via-blue-500/10 dark:to-amber-500/10 p-3 text-right hover:brightness-98 transition cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
+                            <Headphones className="h-4 w-4 text-amber-500 shrink-0" />
+                            قعدة المصطبة — اسمع الزتونة
+                          </p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">
+                            شرح الدروس صوتياً بالعامية المصرية وتريكات الامتحان
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-xl bg-[#2563EB] text-white px-2.5 py-1 text-[10px] font-black">
+                          افتح
+                        </span>
+                      </button>
+
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -1457,6 +1592,173 @@ export function EduCompanion({
                   )}
                 </div>
               )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Hidden Global Audio Element for Zatoona (persists across tabs) */}
+      <audio
+        ref={zatoonaAudioRef}
+        preload="metadata"
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          setZatoonaTime(el.currentTime || 0);
+          if (el.duration && Number.isFinite(el.duration)) {
+            setZatoonaDuration(el.duration);
+            if (zatoonaTrack && el.currentTime / el.duration >= 0.85) {
+              markZatoonaListened(zatoonaTrack.id, zatoonaTrack.lesson);
+            }
+          }
+        }}
+        onLoadedMetadata={(e) => {
+          const el = e.currentTarget;
+          if (el.duration && Number.isFinite(el.duration)) {
+            setZatoonaDuration(el.duration);
+          }
+        }}
+        onEnded={() => {
+          setZatoonaPlaying(false);
+          if (zatoonaTrack) {
+            broadcastZatoonaState(zatoonaTrack.id, false);
+            markZatoonaListened(zatoonaTrack.id, zatoonaTrack.lesson);
+          }
+        }}
+      />
+
+      {/* Floating Mini Zatoona Player Bar (shows whenever a lesson audio is active) */}
+      <AnimatePresence>
+        {zatoonaTrack && (
+          <motion.div
+            dir="rtl"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 18 }}
+            transition={{ duration: 0.2 }}
+            className="fixed bottom-3 right-3 sm:right-5 z-40 w-[min(360px,calc(100vw-24px))] rounded-2xl border border-blue-200 dark:border-blue-500/35 bg-card/95 backdrop-blur-md shadow-2xl shadow-slate-900/20 p-3 space-y-2 print:hidden"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="h-8 w-8 rounded-xl bg-gradient-to-br from-[#2563EB] to-indigo-600 text-white grid place-items-center shrink-0 shadow-xs">
+                  <Headphones className={`h-4 w-4 ${zatoonaPlaying ? "animate-pulse" : ""}`} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black text-amber-600 dark:text-amber-400">
+                    الزتونة الصوتية · إيدو بيشرحلك
+                  </p>
+                  <p className="text-xs font-extrabold text-foreground truncate">{zatoonaTrack.lesson}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("mastaba")}
+                  className="h-6 px-2 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 text-[10px] font-black cursor-pointer hover:bg-blue-100"
+                >
+                  المصطبة
+                </button>
+                <button
+                  type="button"
+                  aria-label="إغلاق مشغل الزتونة"
+                  onClick={() => {
+                    if (zatoonaAudioRef.current) {
+                      zatoonaAudioRef.current.pause();
+                      zatoonaAudioRef.current.currentTime = 0;
+                    }
+                    setZatoonaPlaying(false);
+                    setZatoonaTrack(null);
+                    broadcastZatoonaState(null, false);
+                  }}
+                  className="h-6 w-6 rounded-lg hover:bg-muted text-muted-foreground grid place-items-center cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Progress bar */}
+            <div className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground tabular-nums">
+              <span>
+                {Math.floor(zatoonaTime / 60)}:{String(Math.floor(zatoonaTime % 60)).padStart(2, "0")}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, Math.floor(zatoonaDuration || 1))}
+                value={Math.min(Math.floor(zatoonaTime), Math.floor(zatoonaDuration || 1))}
+                onChange={(e) => {
+                  const t = Number(e.target.value);
+                  setZatoonaTime(t);
+                  if (zatoonaAudioRef.current) zatoonaAudioRef.current.currentTime = t;
+                }}
+                aria-label="التحكم في وقت الشرح"
+                className="flex-1 accent-[#2563EB] h-1.5 cursor-pointer"
+              />
+              <span>
+                {Math.floor(zatoonaDuration / 60)}:{String(Math.floor(zatoonaDuration % 60)).padStart(2, "0")}
+              </span>
+            </div>
+
+            {/* Controls */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (zatoonaAudioRef.current) {
+                      zatoonaAudioRef.current.currentTime = Math.max(0, zatoonaAudioRef.current.currentTime - 10);
+                    }
+                  }}
+                  title="ترجيع 10 ثواني"
+                  className="h-8 w-8 rounded-xl border border-border bg-background hover:bg-muted grid place-items-center text-foreground cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event("edu:zatoona-toggle"))}
+                  className="h-8 px-3.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {zatoonaPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+                  {zatoonaPlaying ? "إيقاف" : "تشغيل"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (zatoonaAudioRef.current) {
+                      zatoonaAudioRef.current.currentTime = Math.min(
+                        zatoonaDuration || 9999,
+                        zatoonaAudioRef.current.currentTime + 10,
+                      );
+                    }
+                  }}
+                  title="تقديم 10 ثواني"
+                  className="h-8 w-8 rounded-xl border border-border bg-background hover:bg-muted grid place-items-center text-foreground cursor-pointer"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Speed toggle */}
+              <div className="flex items-center gap-1">
+                {[1, 1.25, 1.5, 2].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => {
+                      setZatoonaRate(rate);
+                      if (zatoonaAudioRef.current) zatoonaAudioRef.current.playbackRate = rate;
+                    }}
+                    className={`h-7 px-2 rounded-lg text-[10px] font-black border transition cursor-pointer ${
+                      zatoonaRate === rate
+                        ? "bg-[#2563EB] text-white border-[#2563EB]"
+                        : "bg-background text-muted-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
             </div>
           </motion.div>
         )}

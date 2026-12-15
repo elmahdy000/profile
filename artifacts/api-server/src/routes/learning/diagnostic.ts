@@ -1696,4 +1696,60 @@ router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next)
   }
 });
 
+router.get("/learning/edu/mastaba", requireStudent, async (_req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getDiagnosticTrack(student);
+
+    const rows = await db
+      .select({
+        id: lessonKholasaMaterialsTable.id,
+        stage: lessonKholasaMaterialsTable.stage,
+        unit: lessonKholasaMaterialsTable.unit,
+        lesson: lessonKholasaMaterialsTable.lesson,
+        lessonOrder: lessonKholasaMaterialsTable.lessonOrder,
+        audioUrl: lessonKholasaMaterialsTable.audioUrl,
+        summaryData: lessonKholasaMaterialsTable.summaryData,
+        isPublished: lessonKholasaMaterialsTable.isPublished,
+      })
+      .from(lessonKholasaMaterialsTable);
+
+    const filtered = rows
+      .filter((r) => r.isPublished !== false && (track === "en") === isEnQuestionRow(r.stage, r.unit, r.lesson))
+      .sort((a, b) => (a.lessonOrder || 999) - (b.lessonOrder || 999) || a.id - b.id);
+
+    const items = filtered.map((r) => {
+      const sd = (r.summaryData || {}) as Record<string, unknown>;
+      const za = (sd.zatoonaAudio || {}) as {
+        durationSec?: number;
+        script?: string;
+        coveredQuestions?: number;
+        voice?: string;
+        updatedAt?: string;
+      };
+      return {
+        id: r.id,
+        unit: r.unit,
+        lesson: r.lesson,
+        lessonOrder: r.lessonOrder,
+        audioUrl: r.audioUrl || null,
+        durationSec: typeof za.durationSec === "number" ? za.durationSec : null,
+        script: typeof za.script === "string" ? za.script : null,
+        coveredQuestions: typeof za.coveredQuestions === "number" ? za.coveredQuestions : null,
+        voice: za.voice || "Puck",
+      };
+    });
+
+    const readyCount = items.filter((i) => Boolean(i.audioUrl)).length;
+    res.json({
+      track,
+      totalCount: items.length,
+      readyCount,
+      items,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
