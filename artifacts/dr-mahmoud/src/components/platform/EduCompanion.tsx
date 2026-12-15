@@ -5,12 +5,15 @@ import {
   Calendar,
   CheckCircle2,
   Compass,
+  Crown,
   Flame,
   Headphones,
   Loader2,
+  Lock,
   MessageCircle,
   Minimize2,
   Move,
+  Palette,
   Pause,
   Play,
   RefreshCw,
@@ -48,6 +51,10 @@ interface EduStatusResponse {
   solvedLast48h?: number;
   accuracyLast48h?: number;
   moodState?: "proud" | "normal" | "sad";
+  streakDays?: number;
+  solvedToday?: number;
+  streakAtRisk?: boolean;
+  totalSolvedEver?: number;
   hasCompletedDiagnostic: boolean;
   latestReadinessPct: number | null;
   inProgressDiagnostic: {
@@ -131,6 +138,43 @@ function formatTimerMMSS(sec: number): string {
 
 const EDU_POS_STORAGE_KEY = "drelmahdy_edu_pos_v1";
 const EDU_COMPACT_STORAGE_KEY = "drelmahdy_edu_compact_v1";
+const EDU_SKIN_STORAGE_KEY = "drelmahdy_edu_skin_v1";
+const EDU_ACC_STORAGE_KEY = "drelmahdy_edu_acc_v1";
+
+type EduSkinId = "royal" | "emerald" | "violet" | "gold";
+type EduAccessoryId = "none" | "glasses" | "headphones" | "cap" | "crown";
+
+const EDU_SKINS: Array<{
+  id: EduSkinId;
+  label: string;
+  start: string;
+  end: string;
+  accent: string;
+  reqSolved: number;
+  reqStreak?: number;
+  hint: string;
+}> = [
+  { id: "royal", label: "الأزرق الملكي", start: "#2563EB", end: "#4F46E5", accent: "#38BDF8", reqSolved: 0, hint: "متاح للجميع" },
+  { id: "emerald", label: "الزمردي", start: "#10B981", end: "#047857", accent: "#6EE7B7", reqSolved: 20, reqStreak: 2, hint: "حل 20 سؤال أو سلسلة يومين" },
+  { id: "violet", label: "البنفسجي النيون", start: "#8B5CF6", end: "#5B21B6", accent: "#DDD6FE", reqSolved: 60, reqStreak: 5, hint: "حل 60 سؤال أو سلسلة 5 أيام" },
+  { id: "gold", label: "الذهبي الأسطوري", start: "#F59E0B", end: "#B45309", accent: "#FDE68A", reqSolved: 120, reqStreak: 7, hint: "حل 120 سؤال أو سلسلة 7 أيام" },
+];
+
+const EDU_ACCESSORIES: Array<{
+  id: EduAccessoryId;
+  label: string;
+  emoji: string;
+  reqSolved: number;
+  reqStreak?: number;
+  reqListened?: boolean;
+  hint: string;
+}> = [
+  { id: "none", label: "كلاسيك", emoji: "🤖", reqSolved: 0, hint: "متاح للجميع" },
+  { id: "glasses", label: "نضارة مبرمج", emoji: "🕶️", reqSolved: 10, hint: "حل 10 أسئلة" },
+  { id: "headphones", label: "سماعة المصطبة", emoji: "🎧", reqSolved: 25, reqListened: true, hint: "حل 25 سؤال أو اسمع زتونة درس" },
+  { id: "cap", label: "كاب الشطار", emoji: "🧢", reqSolved: 50, reqStreak: 3, hint: "حل 50 سؤال أو سلسلة 3 أيام" },
+  { id: "crown", label: "تاج الأبطال", emoji: "👑", reqSolved: 100, reqStreak: 7, hint: "حل 100 سؤال أو سلسلة 7 أيام" },
+];
 
 function clampEduPos(x: number, y: number, compact: boolean): { x: number; y: number } {
   if (typeof window === "undefined") return { x, y };
@@ -200,6 +244,34 @@ export function EduCompanion({
   // Live coach status
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
+
+  // Edu Wardrobe (Skins & Accessories unlocked by real studying)
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [selectedSkin, setSelectedSkin] = useState<EduSkinId>(() => {
+    try {
+      const v = window.localStorage.getItem(EDU_SKIN_STORAGE_KEY) as EduSkinId | null;
+      return v && EDU_SKINS.some((s) => s.id === v) ? v : "royal";
+    } catch {
+      return "royal";
+    }
+  });
+  const [selectedAcc, setSelectedAcc] = useState<EduAccessoryId>(() => {
+    try {
+      const v = window.localStorage.getItem(EDU_ACC_STORAGE_KEY) as EduAccessoryId | null;
+      return v && EDU_ACCESSORIES.some((a) => a.id === v) ? v : "none";
+    } catch {
+      return "none";
+    }
+  });
+  const [listenedZatoonaCount, setListenedZatoonaCount] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem("drelmahdy_zatoona_listened_v1");
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch {
+      return 0;
+    }
+  });
 
   // Global Zatoona Audio Player (linked with قعدة المصطبة & background playback)
   const [zatoonaTrack, setZatoonaTrack] = useState<{
@@ -579,8 +651,19 @@ export function EduCompanion({
       setStatus((prev) => {
         if (!prev) return prev;
         const nextSolved = (prev.solvedLast48h ?? 0) + 1;
+        const nextToday = (prev.solvedToday ?? 0) + 1;
+        const nextTotal = (prev.totalSolvedEver ?? 0) + 1;
+        const nextStreak = prev.streakAtRisk ? (prev.streakDays ?? 0) + 1 : Math.max(prev.streakDays ?? 0, 1);
         const nextMood = nextSolved >= 12 ? "proud" : nextSolved >= 5 ? "normal" : prev.moodState;
-        return { ...prev, solvedLast48h: nextSolved, moodState: nextMood };
+        return {
+          ...prev,
+          solvedLast48h: nextSolved,
+          solvedToday: nextToday,
+          totalSolvedEver: nextTotal,
+          streakDays: nextStreak,
+          streakAtRisk: false,
+          moodState: nextMood,
+        };
       });
     }
     void studentApi("/api/learning/edu/quick-answer", {
@@ -610,9 +693,27 @@ export function EduCompanion({
 
   const isSadMood = status?.moodState === "sad" && celebration?.tone !== "happy";
   const isProudMood = status?.moodState === "proud" || celebration?.tone === "happy";
-  const bodyColorStart = isSadMood ? "#DC2626" : isProudMood ? "#2563EB" : "#2563EB";
-  const bodyColorEnd = isSadMood ? "#991B1B" : isProudMood ? "#059669" : "#4F46E5";
-  const accentGlow = isSadMood ? "#FCA5A5" : isProudMood ? "#FBBF24" : "#38BDF8";
+  const totalSolvedEver = status?.totalSolvedEver ?? status?.solvedLast48h ?? 0;
+  const streakDays = status?.streakDays ?? 0;
+  const streakAtRisk = Boolean(status?.streakAtRisk);
+
+  const isSkinUnlocked = (s: (typeof EDU_SKINS)[number]) =>
+    totalSolvedEver >= s.reqSolved || (s.reqStreak !== undefined && streakDays >= s.reqStreak);
+  const isAccUnlocked = (a: (typeof EDU_ACCESSORIES)[number]) =>
+    totalSolvedEver >= a.reqSolved ||
+    (a.reqStreak !== undefined && streakDays >= a.reqStreak) ||
+    Boolean(a.reqListened && listenedZatoonaCount > 0);
+
+  const activeSkinObj =
+    EDU_SKINS.find((s) => s.id === selectedSkin && isSkinUnlocked(s)) || EDU_SKINS[0];
+  const activeAccId: EduAccessoryId =
+    EDU_ACCESSORIES.find((a) => a.id === selectedAcc && isAccUnlocked(a))?.id || "none";
+  const unlockedWardrobeCount =
+    EDU_SKINS.filter(isSkinUnlocked).length + EDU_ACCESSORIES.filter(isAccUnlocked).length;
+
+  const bodyColorStart = isSadMood ? "#DC2626" : activeSkinObj.start;
+  const bodyColorEnd = isSadMood ? "#991B1B" : activeSkinObj.end;
+  const accentGlow = isSadMood ? "#FCA5A5" : isProudMood ? "#FBBF24" : activeSkinObj.accent;
   const eyeColor = isSadMood ? "#FCA5A5" : isProudMood ? "#FBBF24" : "#38BDF8";
   const mouthColor = isSadMood ? "#FCA5A5" : "#34D399";
   const mouthPath = isSadMood
@@ -743,6 +844,45 @@ export function EduCompanion({
                   <circle cx="60" cy="40" r="4.6" fill={eyeColor} />
                   <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
                   <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+
+                  {/* Unlocked SVG Accessories rendered directly on إيدو */}
+                  {activeAccId === "glasses" && (
+                    <g>
+                      <rect x="30" y="34" width="17" height="11" rx="3.5" fill="#020617" fillOpacity="0.88" stroke="#38BDF8" strokeWidth="1.8" />
+                      <rect x="53" y="34" width="17" height="11" rx="3.5" fill="#020617" fillOpacity="0.88" stroke="#38BDF8" strokeWidth="1.8" />
+                      <line x1="47" y1="39" x2="53" y2="39" stroke="#38BDF8" strokeWidth="1.8" />
+                      <line x1="33" y1="37" x2="37" y2="37" stroke="#FFFFFF" strokeWidth="1.2" opacity="0.7" strokeLinecap="round" />
+                      <line x1="56" y1="37" x2="60" y2="37" stroke="#FFFFFF" strokeWidth="1.2" opacity="0.7" strokeLinecap="round" />
+                    </g>
+                  )}
+                  {activeAccId === "headphones" && (
+                    <g>
+                      <path d="M 16 38 C 16 8, 84 8, 84 38" fill="none" stroke="#F59E0B" strokeWidth="4.2" strokeLinecap="round" />
+                      <rect x="9" y="31" width="9" height="19" rx="4.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2" />
+                      <rect x="82" y="31" width="9" height="19" rx="4.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2" />
+                    </g>
+                  )}
+                  {activeAccId === "cap" && (
+                    <g>
+                      <path d="M 22 22 C 25 9, 75 9, 78 22 Z" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.8" />
+                      <path d="M 20 22 L 88 24 C 86 28, 76 28, 68 25 L 22 24 Z" fill="#F59E0B" />
+                      <circle cx="50" cy="15" r="2.2" fill="#FDE68A" />
+                    </g>
+                  )}
+                  {activeAccId === "crown" && (
+                    <g>
+                      <path
+                        d="M 31 19 L 35 6 L 44 14 L 50 4 L 56 14 L 65 6 L 69 19 Z"
+                        fill="#FBBF24"
+                        stroke="#B45309"
+                        strokeWidth="1.6"
+                        strokeLinejoin="round"
+                      />
+                      <circle cx="50" cy="13" r="2.2" fill="#EF4444" />
+                      <circle cx="38" cy="15" r="1.6" fill="#38BDF8" />
+                      <circle cx="62" cy="15" r="1.6" fill="#38BDF8" />
+                    </g>
+                  )}
                   <path
                     d={mouthPath}
                     fill="none"
@@ -763,12 +903,12 @@ export function EduCompanion({
                   <path d="M 30 72 Q 19 78 21 86" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
                 </svg>
                 <span
-                  className={`mt-[-6px] rounded-full text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-0.5 pointer-events-none ${
+                  className={`mt-[-6px] rounded-full text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none ${
                     isSadMood ? "bg-rose-700" : isProudMood ? "bg-emerald-600" : "bg-[#1D4ED8]"
                   }`}
                 >
                   <Move className="h-2.5 w-2.5 opacity-80" />
-                  {isSadMood ? "زعلان" : "إيدو"}
+                  {isSadMood ? "زعلان" : streakDays > 0 ? `إيدو 🔥${streakDays}` : "إيدو"}
                 </span>
               </motion.button>
             </div>
@@ -938,6 +1078,177 @@ export function EduCompanion({
                           </p>
                         </div>
                       ) : null}
+
+                      {/* Streak Protection & Live Counter Card */}
+                      {streakAtRisk ? (
+                        <div className="rounded-2xl border border-orange-300 dark:border-orange-500/40 bg-gradient-to-l from-orange-50 to-amber-50/70 dark:from-orange-500/15 dark:to-amber-500/10 p-3 space-y-2">
+                          <p className="text-xs font-black text-orange-900 dark:text-orange-200 flex items-center gap-1.5">
+                            <Flame className="h-4 w-4 text-orange-500 shrink-0 animate-pulse" />
+                            سلسلة الـ {streakDays} أيام هتضيع النهارده يا {firstName}!
+                          </p>
+                          <p className="text-[11px] text-orange-900/80 dark:text-orange-200/80 leading-relaxed">
+                            حلّ سؤال سريع دلوقتي بس عشان تنقذ السلسلة وتكمّل رقمك القياسي!
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setMode("quiz")}
+                            className="w-full h-8 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-black cursor-pointer"
+                          >
+                            أنقذ السلسلة دلوقتي 🔥
+                          </button>
+                        </div>
+                      ) : streakDays > 0 ? (
+                        <div className="rounded-2xl border border-amber-200/90 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/10 px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <Flame className="h-4 w-4 text-orange-500 shrink-0" />
+                            سلسلة {streakDays} {streakDays === 1 ? "يوم" : streakDays === 2 ? "يومين" : "أيام"} متواصلة!
+                          </span>
+                          <span className="text-[10px] font-extrabold text-amber-800/80 dark:text-amber-300">
+                            إجمالي حلك: {totalSolvedEver} سؤال
+                          </span>
+                        </div>
+                      ) : null}
+
+                      {/* Edu Wardrobe (Skins & Accessories unlocked by studying) */}
+                      <div className="rounded-2xl border border-border bg-background overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              const raw = window.localStorage.getItem("drelmahdy_zatoona_listened_v1");
+                              const arr = raw ? JSON.parse(raw) : [];
+                              setListenedZatoonaCount(Array.isArray(arr) ? arr.length : 0);
+                            } catch {}
+                            setWardrobeOpen((v) => !v);
+                          }}
+                          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-muted/40 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="h-7 w-7 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white grid place-items-center shrink-0">
+                              <Crown className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="text-right min-w-0">
+                              <p className="text-xs font-black text-foreground">دولاب إيدو ✨</p>
+                              <p className="text-[10px] text-muted-foreground">
+                                مفتوحلك {unlockedWardrobeCount} من {EDU_SKINS.length + EDU_ACCESSORIES.length} (بمذاكرتك)
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-black text-[#1D4ED8] dark:text-blue-300 shrink-0">
+                            {wardrobeOpen ? "إغلاق" : "لبّس إيدو"}
+                          </span>
+                        </button>
+
+                        {wardrobeOpen && (
+                          <div className="px-3 pb-3 pt-1.5 border-t border-border/60 space-y-2.5">
+                            {/* Accessories */}
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] font-black text-muted-foreground flex items-center gap-1">
+                                <Sparkles className="h-3 w-3 text-amber-500" />
+                                الإكسسوارات
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {EDU_ACCESSORIES.map((acc) => {
+                                  const unlocked = isAccUnlocked(acc);
+                                  const equipped = activeAccId === acc.id;
+                                  return (
+                                    <button
+                                      key={acc.id}
+                                      type="button"
+                                      disabled={!unlocked}
+                                      onClick={() => {
+                                        setSelectedAcc(acc.id);
+                                        try {
+                                          window.localStorage.setItem(EDU_ACC_STORAGE_KEY, acc.id);
+                                        } catch {}
+                                        setShakeTick((t) => t + 1);
+                                        triggerCelebration("إيه الشياكة دي! 😎✨", `لبّست إيدو «${acc.label}»!`, "happy");
+                                      }}
+                                      title={unlocked ? `اضغط للبس ${acc.label}` : acc.hint}
+                                      className={`rounded-xl border p-2 text-right transition ${
+                                        equipped
+                                          ? "border-[#2563EB] bg-blue-50/80 dark:bg-blue-500/15"
+                                          : unlocked
+                                            ? "border-border bg-card hover:bg-muted/60 cursor-pointer"
+                                            : "border-border/50 bg-muted/30 opacity-65 cursor-not-allowed"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-[11px] font-black text-foreground">
+                                          {acc.emoji} {acc.label}
+                                        </span>
+                                        {!unlocked ? (
+                                          <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
+                                        ) : equipped ? (
+                                          <CheckCircle2 className="h-3 w-3 text-[#2563EB] shrink-0" />
+                                        ) : null}
+                                      </div>
+                                      <p className="text-[9px] text-muted-foreground mt-0.5 truncate">
+                                        {unlocked ? (equipped ? "مُفعّل الآن ✓" : "مفتوح — اضغط") : acc.hint}
+                                      </p>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Body Skins */}
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] font-black text-muted-foreground flex items-center gap-1">
+                                <Palette className="h-3 w-3 text-[#2563EB]" />
+                                ألوان إيدو
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {EDU_SKINS.map((skin) => {
+                                  const unlocked = isSkinUnlocked(skin);
+                                  const equipped = activeSkinObj.id === skin.id;
+                                  return (
+                                    <button
+                                      key={skin.id}
+                                      type="button"
+                                      disabled={!unlocked}
+                                      onClick={() => {
+                                        setSelectedSkin(skin.id);
+                                        try {
+                                          window.localStorage.setItem(EDU_SKIN_STORAGE_KEY, skin.id);
+                                        } catch {}
+                                        setShakeTick((t) => t + 1);
+                                        triggerCelebration("لون جامد! 🎨🔥", `غيّرت لون إيدو لـ «${skin.label}»!`, "happy");
+                                      }}
+                                      title={unlocked ? `اضغط لاختيار ${skin.label}` : skin.hint}
+                                      className={`rounded-xl border p-2 text-right transition ${
+                                        equipped
+                                          ? "border-[#2563EB] bg-blue-50/80 dark:bg-blue-500/15"
+                                          : unlocked
+                                            ? "border-border bg-card hover:bg-muted/60 cursor-pointer"
+                                            : "border-border/50 bg-muted/30 opacity-65 cursor-not-allowed"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="flex items-center gap-1.5 text-[11px] font-black text-foreground">
+                                          <span
+                                            className="h-3 w-3 rounded-full shrink-0 border border-white/50 shadow-xs"
+                                            style={{ background: `linear-gradient(135deg, ${skin.start}, ${skin.end})` }}
+                                          />
+                                          {skin.label}
+                                        </span>
+                                        {!unlocked ? (
+                                          <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
+                                        ) : equipped ? (
+                                          <CheckCircle2 className="h-3 w-3 text-[#2563EB] shrink-0" />
+                                        ) : null}
+                                      </div>
+                                      <p className="text-[9px] text-muted-foreground mt-0.5 truncate">
+                                        {unlocked ? (equipped ? "مُفعّل الآن ✓" : "مفتوح — اضغط") : skin.hint}
+                                      </p>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
                       {/* Pomodoro Focus Timer Card */}
                       <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-500/10 p-3 flex items-center justify-between gap-2">

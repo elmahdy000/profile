@@ -1131,7 +1131,17 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
 
     const todayKey = getCairoDayKey();
     const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
-    const [attempts, activePlanRows, mistakeRow, dailyRow, waRow, recentAnswersRow] = await Promise.all([
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [
+      attempts,
+      activePlanRows,
+      mistakeRow,
+      dailyRow,
+      waRow,
+      recentAnswersRow,
+      totalEverRow,
+      recentDaysRows,
+    ] = await Promise.all([
       db
         .select()
         .from(diagnosticAssessmentsTable)
@@ -1189,16 +1199,65 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
           ),
         )
         .then((r) => r[0]),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(duelAnswersTable)
+        .where(eq(duelAnswersTable.studentId, student.id))
+        .then((r) => r[0]),
+      db
+        .select({
+          dayKey: sql<string>`to_char(${duelAnswersTable.answeredAt} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`,
+          cnt: sql<number>`count(*)::int`,
+        })
+        .from(duelAnswersTable)
+        .where(
+          and(
+            eq(duelAnswersTable.studentId, student.id),
+            gte(duelAnswersTable.answeredAt, thirtyDaysAgo),
+          ),
+        )
+        .groupBy(sql`to_char(${duelAnswersTable.answeredAt} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`),
     ]);
     const whatsappDigits = String(waRow?.value || "201066711545").replace(/\D/g, "") || "201066711545";
 
-    // Count recent diagnostic answers in last 48h as well
+    // Compute real Cairo-timezone Streak & totalSolvedEver
+    const dayCounts = new Map<string, number>();
+    for (const r of recentDaysRows) {
+      if (r.dayKey) dayCounts.set(r.dayKey, (dayCounts.get(r.dayKey) ?? 0) + (r.cnt ?? 0));
+    }
+    let allDiagAnswers = 0;
     let recentDiagAnswers = 0;
     for (const a of attempts) {
-      if (a.updatedAt && new Date(a.updatedAt).getTime() >= fortyEightHoursAgo.getTime()) {
-        recentDiagAnswers += Object.keys(a.answers || {}).length;
+      const cnt = Object.keys(a.answers || {}).length;
+      allDiagAnswers += cnt;
+      if (a.updatedAt) {
+        const d = new Date(a.updatedAt);
+        if (d.getTime() >= fortyEightHoursAgo.getTime()) {
+          recentDiagAnswers += cnt;
+        }
+        const diagDayKey = getCairoDayKey(d);
+        if (cnt > 0) {
+          dayCounts.set(diagDayKey, (dayCounts.get(diagDayKey) ?? 0) + cnt);
+        }
       }
     }
+    const solvedToday = dayCounts.get(todayKey) ?? 0;
+    const totalSolvedEver = (totalEverRow?.total ?? 0) + allDiagAnswers;
+
+    const shiftCairoDayKey = (daysBack: number): string =>
+      getCairoDayKey(new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000));
+
+    let streakDays = 0;
+    let startOffset = solvedToday > 0 ? 0 : 1;
+    for (let offset = startOffset; offset < 30; offset++) {
+      const key = shiftCairoDayKey(offset);
+      if ((dayCounts.get(key) ?? 0) > 0) {
+        streakDays += 1;
+      } else {
+        break;
+      }
+    }
+    const streakAtRisk = streakDays > 0 && solvedToday === 0;
     const solvedLast48h = (recentAnswersRow?.total ?? 0) + recentDiagAnswers;
     const accuracyLast48h =
       (recentAnswersRow?.total ?? 0) > 0
@@ -1256,6 +1315,10 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       solvedLast48h,
       accuracyLast48h,
       moodState,
+      streakDays,
+      solvedToday,
+      streakAtRisk,
+      totalSolvedEver,
       hasCompletedDiagnostic: Boolean(latestCompleted),
       latestReadinessPct: latestCompleted?.readinessPct ?? null,
       inProgressDiagnostic: inProgress
