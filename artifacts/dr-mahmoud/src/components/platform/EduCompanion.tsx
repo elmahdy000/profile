@@ -72,10 +72,14 @@ interface EduStatusResponse {
 interface EduSearchResult {
   term: string;
   meaning: string;
+  explanation?: string | null;
   translation: string | null;
+  options?: string[];
+  correctIndex?: number | null;
+  concept?: string | null;
   unit: string;
   lesson: string;
-  kind: "definition" | "concept";
+  kind: "definition" | "concept" | "mcq" | "true_false" | "essay";
 }
 
 interface EduQuickQuestion {
@@ -195,8 +199,10 @@ export function EduCompanion({
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
-  // Instant textbook lookup
+  // Instant textbook & question bank lookup
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFilter, setSearchFilter] = useState<"all" | "questions" | "definitions">("all");
+  const [searchCounts, setSearchCounts] = useState<{ all: number; definitions: number; questions: number } | null>(null);
   const [searchResults, setSearchResults] = useState<EduSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -398,26 +404,37 @@ export function EduCompanion({
     }
   }, [open, mode, activeTab, fetchStatus]);
 
-  const runSearch = useCallback(async (q: string) => {
-    const trimmed = q.trim();
-    if (trimmed.length < 2) {
-      setSearchResults([]);
-      setHasSearched(false);
-      return;
-    }
-    setSearching(true);
-    setHasSearched(true);
-    try {
-      const res = await studentApi<{ query: string; results: EduSearchResult[] }>(
-        `/api/learning/edu/ask?q=${encodeURIComponent(trimmed)}`,
-      );
-      setSearchResults(res.results || []);
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setSearching(false);
-    }
-  }, []);
+  const runSearch = useCallback(
+    async (q: string, filterOverride?: "all" | "questions" | "definitions") => {
+      const trimmed = q.trim();
+      const activeFilter = filterOverride ?? searchFilter;
+      if (trimmed.length < 2) {
+        setSearchResults([]);
+        setSearchCounts(null);
+        setHasSearched(false);
+        return;
+      }
+      setSearching(true);
+      setHasSearched(true);
+      try {
+        const res = await studentApi<{
+          query: string;
+          counts?: { all: number; definitions: number; questions: number };
+          results: EduSearchResult[];
+        }>(
+          `/api/learning/edu/ask?q=${encodeURIComponent(trimmed)}&type=${encodeURIComponent(activeFilter)}`,
+        );
+        setSearchResults(res.results || []);
+        setSearchCounts(res.counts || null);
+      } catch {
+        setSearchResults([]);
+        setSearchCounts(null);
+      } finally {
+        setSearching(false);
+      }
+    },
+    [searchFilter],
+  );
 
   const fetchQuickQuestion = useCallback(async (excludeId?: number) => {
     setLoadingQ(true);
@@ -1025,7 +1042,7 @@ export function EduCompanion({
                       }`}
                     >
                       <Search className="h-3 w-3" />
-                      بحث المصطلحات
+                      بحث أسئلة وتعريفات
                     </button>
                     <button
                       type="button"
@@ -1052,7 +1069,7 @@ export function EduCompanion({
                           type="text"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="اسأل عن أي مصطلح (TLS، PDCA، التشفير...)"
+                          placeholder="اكتب أي سؤال أو مصطلح (Firewall، التشفير، ما هو...)"
                           className="flex-1 h-9 rounded-xl border border-border bg-background px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
                         />
                         <button
@@ -1063,6 +1080,41 @@ export function EduCompanion({
                           {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ابحث"}
                         </button>
                       </form>
+
+                      {/* Filter pills: All / Questions & Answers / Definitions */}
+                      <div className="flex items-center gap-1 text-[10px] font-extrabold">
+                        {(
+                          [
+                            { id: "all", label: "الكل" },
+                            {
+                              id: "questions",
+                              label: `أسئلة وإجابات${searchCounts ? ` (${searchCounts.questions})` : ""}`,
+                            },
+                            {
+                              id: "definitions",
+                              label: `تعريفات${searchCounts ? ` (${searchCounts.definitions})` : ""}`,
+                            },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchFilter(f.id);
+                              if (searchQuery.trim().length >= 2) {
+                                void runSearch(searchQuery, f.id);
+                              }
+                            }}
+                            className={`rounded-lg px-2 py-1 border transition cursor-pointer ${
+                              searchFilter === f.id
+                                ? "bg-[#2563EB] text-white border-[#2563EB]"
+                                : "bg-background text-muted-foreground border-border hover:bg-muted"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-1">
                         {suggestionChips.map((chip) => (
@@ -1086,46 +1138,141 @@ export function EduCompanion({
                         </div>
                       ) : hasSearched && searchResults.length === 0 ? (
                         <p className="text-xs text-muted-foreground text-center py-4">
-                          ملقتش مصطلح مطابق لـ «{searchQuery}» — جرّب كلمة أقصر أو ابعت سؤالك لد. محمود تحت.
+                          ملقتش سؤال أو مصطلح مطابق لـ «{searchQuery}» — جرّب كلمة أقصر أو ابعت سؤالك لد. محمود تحت.
                         </p>
                       ) : (
                         <div className="space-y-2">
                           {searchResults.map((r, idx) => {
-                            const isEn = isEnglishText(r.meaning);
+                            const isQuestion = r.kind === "mcq" || r.kind === "true_false" || r.kind === "essay";
+                            const termIsEn = isEnglishText(r.term);
+                            const meaningIsEn = isEnglishText(r.meaning);
+                            const expIsEn = isEnglishText(r.explanation);
+                            const kindBadge =
+                              r.kind === "mcq"
+                                ? { label: "سؤال اختياري", cls: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30" }
+                                : r.kind === "true_false"
+                                ? { label: "صح وغلط", cls: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" }
+                                : r.kind === "essay"
+                                ? { label: "سؤال مقالي", cls: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30" }
+                                : r.kind === "concept"
+                                ? { label: "مفهوم أساسي", cls: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30" }
+                                : { label: "تعريف رسمي", cls: "bg-blue-50 text-[#1D4ED8] border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30" };
+
                             return (
-                              <div key={idx} className="rounded-2xl border border-border/80 bg-background p-3 space-y-1.5">
+                              <div key={idx} className="rounded-2xl border border-border/80 bg-background p-3 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-1.5 min-w-0">
                                     <button
                                       type="button"
                                       onClick={() => speakTerm(`${r.term}. ${r.meaning}`)}
-                                      title="اسمع النطق والشرح"
-                                      aria-label="نطق المصطلح"
+                                      title="اسمع النطق والإجابة"
+                                      aria-label="نطق النتيجة"
                                       className="h-6 w-6 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] grid place-items-center shrink-0 hover:bg-blue-100 cursor-pointer"
                                     >
                                       <Volume2 className="h-3.5 w-3.5" />
                                     </button>
-                                    <span dir={isEnglishText(r.term) ? "ltr" : "rtl"} className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 truncate">
-                                      {r.term}
+                                    <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black shrink-0 ${kindBadge.cls}`}>
+                                      {kindBadge.label}
                                     </span>
+                                    {r.lesson && (
+                                      <span className="text-[10px] font-bold text-muted-foreground truncate">
+                                        {r.lesson}
+                                      </span>
+                                    )}
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpen(false);
-                                      onOpenKholasaLesson(r.unit, r.lesson);
-                                    }}
-                                    className="shrink-0 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                                  >
-                                    <BookOpen className="h-3 w-3" />
-                                    افتح الدرس
-                                  </button>
+                                  {r.unit && r.lesson && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpen(false);
+                                        onOpenKholasaLesson(r.unit, r.lesson);
+                                      }}
+                                      className="shrink-0 inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                    >
+                                      <BookOpen className="h-3 w-3" />
+                                      افتح الدرس
+                                    </button>
+                                  )}
                                 </div>
-                                <p dir={isEn ? "ltr" : "rtl"} className={`text-[11px] text-foreground/90 leading-relaxed ${isEn ? "text-left" : "text-right"}`}>
-                                  {r.meaning}
+
+                                <p
+                                  dir={termIsEn ? "ltr" : "rtl"}
+                                  className={`text-xs font-black text-foreground leading-relaxed ${
+                                    termIsEn ? "text-left" : "text-right"
+                                  }`}
+                                >
+                                  {r.term}
                                 </p>
+
+                                {isQuestion ? (
+                                  <>
+                                    {Array.isArray(r.options) && r.options.length > 0 ? (
+                                      <div className="space-y-1">
+                                        {r.options.map((opt, oi) => {
+                                          const isCorrect = oi === r.correctIndex;
+                                          const optIsEn = isEnglishText(opt);
+                                          return (
+                                            <div
+                                              key={oi}
+                                              dir={optIsEn ? "ltr" : "rtl"}
+                                              className={`rounded-lg px-2.5 py-1.5 text-[11px] leading-snug border flex items-center justify-between gap-2 ${
+                                                isCorrect
+                                                  ? "border-emerald-400/80 bg-emerald-50/90 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 font-extrabold"
+                                                  : "border-border/60 bg-muted/25 text-muted-foreground font-medium"
+                                              }`}
+                                            >
+                                              <span className={optIsEn ? "text-left" : "text-right"}>{opt}</span>
+                                              {isCorrect && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : (
+                                      <div className="rounded-xl border border-emerald-300/70 bg-emerald-50/80 dark:bg-emerald-500/10 p-2.5 space-y-1">
+                                        <p className="text-[10px] font-black text-emerald-800 dark:text-emerald-300">
+                                          الإجابة النموذجية ✓
+                                        </p>
+                                        <p
+                                          dir={meaningIsEn ? "ltr" : "rtl"}
+                                          className={`text-[11px] text-foreground/90 leading-relaxed whitespace-pre-line ${
+                                            meaningIsEn ? "text-left" : "text-right"
+                                          }`}
+                                        >
+                                          {r.meaning}
+                                        </p>
+                                      </div>
+                                    )}
+
+                                    {r.explanation && (
+                                      <p
+                                        dir={expIsEn ? "ltr" : "rtl"}
+                                        className={`text-[11px] text-foreground/85 bg-blue-50/60 dark:bg-blue-500/10 rounded-xl px-2.5 py-1.5 leading-relaxed ${
+                                          expIsEn ? "text-left" : "text-right"
+                                        }`}
+                                      >
+                                        <span className="font-black text-[#1D4ED8] dark:text-blue-300">
+                                          {expIsEn ? "Why: " : "الشرح: "}
+                                        </span>
+                                        {r.explanation}
+                                      </p>
+                                    )}
+                                  </>
+                                ) : (
+                                  <p
+                                    dir={meaningIsEn ? "ltr" : "rtl"}
+                                    className={`text-[11px] text-foreground/90 leading-relaxed ${
+                                      meaningIsEn ? "text-left" : "text-right"
+                                    }`}
+                                  >
+                                    {r.meaning}
+                                  </p>
+                                )}
+
                                 {r.translation && (
-                                  <p className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/50 pt-1">
+                                  <p
+                                    dir={isEnglishText(r.translation) ? "ltr" : "rtl"}
+                                    className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/50 pt-1 text-right"
+                                  >
                                     {r.translation}
                                   </p>
                                 )}

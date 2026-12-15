@@ -4,6 +4,7 @@ import {
   db,
   diagnosticAssessmentsTable,
   duelAnswersTable,
+  essayQuestionBankTable,
   lessonKholasaMaterialsTable,
   questionBankTable,
   siteSettingsTable,
@@ -1274,31 +1275,124 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
   }
 });
 
+const EDU_SEARCH_STOP_WORDS = new Set([
+  "ما", "هو", "هي", "هم", "في", "من", "الي", "علي", "عن", "مع", "او", "و", "ان", "التي", "الذي", "الذين",
+  "هل", "كم", "كيف", "لماذا", "اين", "متي", "اذكر", "عرف", "وضح", "اشرح", "اختر", "الاجابه", "الصحيحه", "مما", "يلي",
+  "the", "is", "are", "was", "were", "of", "in", "to", "a", "an", "and", "or", "for", "on", "at", "by", "with",
+  "what", "which", "who", "how", "why", "does", "do", "did", "can", "from", "that", "this", "following", "true", "false",
+]);
+
+function normalizeEduSearchText(input: string): string {
+  return String(input || "")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function scoreEduSearchMatch(
+  normQ: string,
+  allTokens: string[],
+  keyTokens: string[],
+  primaryText: string,
+  secondaryText: string,
+): number {
+  const normPrimary = normalizeEduSearchText(primaryText);
+  const normSecondary = normalizeEduSearchText(secondaryText);
+  const normHay = normSecondary ? `${normPrimary} ${normSecondary}` : normPrimary;
+  if (!normPrimary) return 0;
+
+  if (normPrimary === normQ) return 120;
+  if (normPrimary.includes(normQ)) return 85;
+  if (normHay.includes(normQ)) return 55;
+
+  const activeTokens = keyTokens.length > 0 ? keyTokens : allTokens;
+  if (activeTokens.length === 0) return 0;
+
+  let primaryHits = 0;
+  let hayHits = 0;
+  for (const t of activeTokens) {
+    if (normPrimary.includes(t)) {
+      primaryHits += 1;
+      hayHits += 1;
+    } else if (normHay.includes(t)) {
+      hayHits += 1;
+    }
+  }
+
+  if (primaryHits === activeTokens.length) return 68;
+  if (hayHits === activeTokens.length) return 45;
+
+  // Partial overlap for pasted full questions (3+ meaningful words)
+  if (activeTokens.length >= 3) {
+    const primaryRatio = primaryHits / activeTokens.length;
+    const hayRatio = hayHits / activeTokens.length;
+    if (primaryHits >= 2 && primaryRatio >= 0.55) {
+      return 30 + Math.round(primaryRatio * 34);
+    }
+    if (hayHits >= 2 && hayRatio >= 0.65) {
+      return 22 + Math.round(hayRatio * 24);
+    }
+  }
+
+  return 0;
+}
+
 router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getDiagnosticTrack(student);
     const rawQ = String(req.query.q || "").trim();
+    const filterType = String(req.query.type || "all").trim().toLowerCase();
     if (rawQ.length < 2) {
       res.json({ query: rawQ, results: [] });
       return;
     }
 
-    const qLower = rawQ.toLowerCase();
-    const tokens = qLower.split(/\s+/).filter((t) => t.length >= 2);
-    const kholasaRows = await db.select().from(lessonKholasaMaterialsTable);
+    const normQ = normalizeEduSearchText(rawQ);
+    if (normQ.length < 2) {
+      res.json({ query: rawQ, results: [] });
+      return;
+    }
+
+    const allTokens = Array.from(new Set(normQ.split(" ").filter((t) => t.length >= 2)));
+    const keyTokens = allTokens.filter((t) => !EDU_SEARCH_STOP_WORDS.has(t));
+    const looksLikeQuestion =
+      rawQ.includes("?") ||
+      rawQ.includes("؟") ||
+      allTokens.length >= 4 ||
+      /^(what|which|how|why|who|when|where|define|explain|compare|ما |هل |كيف |لماذا |اذكر |عرف |وضح |اشرح |اختر )/i.test(rawQ);
+
+    const includeDefinitions = filterType === "all" || filterType === "definitions";
+    const includeQuestions = filterType === "all" || filterType === "questions";
+
+    const [kholasaRows, qbRows, essayRows] = await Promise.all([
+      includeDefinitions ? db.select().from(lessonKholasaMaterialsTable) : Promise.resolve([]),
+      includeQuestions ? db.select().from(questionBankTable) : Promise.resolve([]),
+      includeQuestions ? db.select().from(essayQuestionBankTable) : Promise.resolve([]),
+    ]);
 
     type EduSearchResult = {
       term: string;
       meaning: string;
+      explanation?: string | null;
       translation: string | null;
+      options?: string[];
+      correctIndex?: number | null;
+      concept?: string | null;
       unit: string;
       lesson: string;
-      kind: "definition" | "concept";
+      kind: "definition" | "concept" | "mcq" | "true_false" | "essay";
       score: number;
     };
 
-    const hits: EduSearchResult[] = [];
+    const definitionHits: EduSearchResult[] = [];
+    const questionHits: EduSearchResult[] = [];
+
     for (const km of kholasaRows) {
       const isEn = isEnQuestionRow(km.stage, km.unit, km.lesson);
       if ((track === "en") !== isEn) continue;
@@ -1310,14 +1404,18 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
           const meaning = String((d as Record<string, unknown>)?.meaning || d?.definition || "").trim();
           const translation = d?.translation ? String(d.translation).trim() : null;
           if (!term || !meaning) continue;
-          const hay = `${term} ${meaning} ${translation || ""}`.toLowerCase();
-          let score = 0;
-          if (term.toLowerCase() === qLower) score += 100;
-          else if (term.toLowerCase().includes(qLower)) score += 60;
-          else if (hay.includes(qLower)) score += 35;
-          else if (tokens.length > 0 && tokens.every((t) => hay.includes(t))) score += 25;
+          const score = scoreEduSearchMatch(normQ, allTokens, keyTokens, term, `${meaning} ${translation || ""}`);
           if (score > 0) {
-            hits.push({ term, meaning, translation, unit: km.unit, lesson: km.lesson, kind: "definition", score });
+            definitionHits.push({
+              term,
+              meaning,
+              explanation: null,
+              translation,
+              unit: km.unit,
+              lesson: km.lesson,
+              kind: "definition",
+              score: score + (looksLikeQuestion ? 0 : 8),
+            });
           }
         }
       }
@@ -1328,32 +1426,152 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
           const meaning = String(kc?.description || "").trim();
           const translation = kc?.translation ? String(kc.translation).trim() : null;
           if (!term || !meaning) continue;
-          const hay = `${term} ${meaning} ${translation || ""}`.toLowerCase();
-          let score = 0;
-          if (term.toLowerCase() === qLower) score += 85;
-          else if (term.toLowerCase().includes(qLower)) score += 50;
-          else if (hay.includes(qLower)) score += 28;
-          else if (tokens.length > 0 && tokens.every((t) => hay.includes(t))) score += 20;
+          const score = scoreEduSearchMatch(normQ, allTokens, keyTokens, term, `${meaning} ${translation || ""}`);
           if (score > 0) {
-            hits.push({ term, meaning, translation, unit: km.unit, lesson: km.lesson, kind: "concept", score });
+            definitionHits.push({
+              term,
+              meaning,
+              explanation: null,
+              translation,
+              unit: km.unit,
+              lesson: km.lesson,
+              kind: "concept",
+              score: Math.max(1, score - 5),
+            });
           }
         }
       }
     }
 
-    // Deduplicate by term+lesson and return top 4
-    const seen = new Set<string>();
-    const results = hits
-      .sort((a, b) => b.score - a.score)
-      .filter((h) => {
-        const k = `${h.lesson}|||${h.term.toLowerCase()}`;
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      })
-      .slice(0, 4);
+    for (const row of qbRows) {
+      const isEn = isEnQuestionRow(row.stage, row.unit, row.lesson);
+      if ((track === "en") !== isEn) continue;
+      const qObj = row.question;
+      const prompt = String(qObj?.prompt || "").trim();
+      const options = Array.isArray(qObj?.options)
+        ? qObj.options.map((o) => String(o || "").trim()).filter(Boolean)
+        : [];
+      if (!prompt || options.length < 2) continue;
 
-    res.json({ query: rawQ, results });
+      const correctIndex =
+        typeof qObj?.correctIndex === "number" && qObj.correctIndex >= 0 && qObj.correctIndex < options.length
+          ? qObj.correctIndex
+          : 0;
+      const correctText = options[correctIndex] || "";
+      const explanation = qObj?.explanation ? String(qObj.explanation).trim() : null;
+      const translation = String(row.translation || qObj?.translation || "").trim() || null;
+      const concept = String(row.concept || qObj?.concept || "").trim() || null;
+      const isTrueFalse =
+        qObj?.questionType === "true_false" ||
+        (options.length === 2 &&
+          options.every((o) => /^(صح|خطأ|صواب|غلط|true|false)$/i.test(o.trim())));
+
+      const score = scoreEduSearchMatch(
+        normQ,
+        allTokens,
+        keyTokens,
+        prompt,
+        `${options.join(" ")} ${explanation || ""} ${translation || ""} ${concept || ""}`,
+      );
+      if (score > 0) {
+        questionHits.push({
+          term: prompt,
+          meaning: correctText,
+          explanation,
+          translation,
+          options,
+          correctIndex,
+          concept,
+          unit: row.unit || "",
+          lesson: row.lesson || "",
+          kind: isTrueFalse ? "true_false" : "mcq",
+          score: score + (looksLikeQuestion ? 12 : 0),
+        });
+      }
+    }
+
+    for (const er of essayRows) {
+      const isEn = isEnQuestionRow(er.stage, er.unit, er.lesson);
+      if ((track === "en") !== isEn) continue;
+      const prompt = String(er.prompt || "").trim();
+      const modelAnswer = String(er.modelAnswer || "").trim();
+      if (!prompt || !modelAnswer) continue;
+      const explanation = er.explanation ? String(er.explanation).trim() : null;
+      const translation = er.translation ? String(er.translation).trim() : null;
+
+      const score = scoreEduSearchMatch(
+        normQ,
+        allTokens,
+        keyTokens,
+        prompt,
+        `${modelAnswer} ${explanation || ""} ${translation || ""}`,
+      );
+      if (score > 0) {
+        questionHits.push({
+          term: prompt,
+          meaning: modelAnswer,
+          explanation,
+          translation,
+          unit: er.unit || "",
+          lesson: er.lesson || "",
+          kind: "essay",
+          score: score + (looksLikeQuestion ? 10 : 0),
+        });
+      }
+    }
+
+    const dedupeAndSort = (list: EduSearchResult[]) => {
+      const seen = new Set<string>();
+      return list
+        .sort((a, b) => b.score - a.score)
+        .filter((h) => {
+          const k = `${h.kind}|||${h.lesson}|||${normalizeEduSearchText(h.term).slice(0, 90)}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+    };
+
+    const topDefs = dedupeAndSort(definitionHits);
+    const topQuestions = dedupeAndSort(questionHits);
+
+    let results: EduSearchResult[];
+    if (filterType === "definitions") {
+      results = topDefs.slice(0, 8);
+    } else if (filterType === "questions") {
+      results = topQuestions.slice(0, 8);
+    } else if (looksLikeQuestion) {
+      // Student typed/pasted a question: prioritize matching questions first, then up to 2 definitions
+      const pickedQuestions = topQuestions.slice(0, 6);
+      const pickedDefs = topDefs.slice(0, Math.max(2, 8 - pickedQuestions.length));
+      results = [...pickedQuestions, ...pickedDefs].sort((a, b) => b.score - a.score).slice(0, 8);
+    } else {
+      // Keyword / concept search: balanced mix of definitions + questions with answers
+      const pickedDefs = topDefs.slice(0, 3);
+      const pickedQuestions = topQuestions.slice(0, 5);
+      const combined = [...pickedDefs, ...pickedQuestions];
+      if (combined.length < 8) {
+        const used = new Set(combined);
+        for (const extra of [...topDefs, ...topQuestions].sort((a, b) => b.score - a.score)) {
+          if (combined.length >= 8) break;
+          if (!used.has(extra)) {
+            used.add(extra);
+            combined.push(extra);
+          }
+        }
+      }
+      results = combined.sort((a, b) => b.score - a.score).slice(0, 8);
+    }
+
+    res.json({
+      query: rawQ,
+      counts: {
+        all: results.length,
+        definitions: topDefs.length,
+        questions: topQuestions.length,
+      },
+      results,
+    });
   } catch (err) {
     next(err);
   }
