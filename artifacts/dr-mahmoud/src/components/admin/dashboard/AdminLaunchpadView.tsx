@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import type { AdminTopTab } from "../../AdminDashboard";
 import type { AdminLearningTab } from "../../AdminLearning";
+import { isAdminItemAllowed } from "../subadminPermissions";
 
 export interface LaunchpadCardItem {
   id: string;
@@ -72,18 +73,20 @@ interface AdminLaunchpadViewProps {
     pendingReceiptsCount?: number;
   };
   adminRole?: "superadmin" | "subadmin";
+  adminPermissions?: string[] | null;
 }
 
 export function AdminLaunchpadView({
   onNavigate,
   stats = {},
   adminRole = "superadmin",
+  adminPermissions,
 }: AdminLaunchpadViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
 
   const cards: LaunchpadCardItem[] = useMemo(() => {
-    return [
+    const allCards: LaunchpadCardItem[] = [
       // ── 1. منظومة الامتحانات والمولد الذكي ──
       {
         id: "unified-exams-hub",
@@ -442,7 +445,8 @@ export function AdminLaunchpadView({
         target: { tab: "settings" },
       },
     ];
-  }, [stats]);
+    return allCards.filter((card) => isAdminItemAllowed(card.id, adminRole, adminPermissions));
+  }, [stats, adminRole, adminPermissions]);
 
   // Categories metadata
   const categories = [

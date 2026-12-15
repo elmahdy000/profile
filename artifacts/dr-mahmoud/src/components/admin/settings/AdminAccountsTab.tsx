@@ -1,14 +1,105 @@
-import React from "react";
-import { Loader2, CheckCircle2, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
+import React, { useState } from "react";
+import { Loader2, CheckCircle2, Eye, EyeOff, Plus, Trash2, X, ShieldCheck, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import {
+  DEFAULT_SUBADMIN_PERMISSIONS,
+  PERMISSION_LABEL_MAP,
+  SUBADMIN_PERMISSION_OPTIONS,
+  type SubadminPermissionKey,
+} from "../subadminPermissions";
 
 export interface SubAdminAccount {
   id: number;
   username: string;
   displayName: string;
+  permissions?: SubadminPermissionKey[];
   isActive: boolean;
   createdAt: string;
 }
+
+const PermissionsPicker: React.FC<{
+  selected: SubadminPermissionKey[];
+  onChange: (next: SubadminPermissionKey[]) => void;
+}> = ({ selected, onChange }) => {
+  const selectedSet = new Set(selected);
+  const toggle = (key: SubadminPermissionKey) => {
+    if (selectedSet.has(key)) {
+      onChange(selected.filter((k) => k !== key));
+    } else {
+      onChange([...selected, key]);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="font-extrabold text-foreground flex items-center gap-1.5">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          صلاحيات المشرف المساعد ({selected.length} مختارة)
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChange(["attendance"])}
+            className="rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer"
+          >
+            غياب وحضور فقط
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange(["attendance", "students", "center-bookings", "parents"])}
+            className="rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer"
+          >
+            شؤون طلاب وسنتر
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange([...DEFAULT_SUBADMIN_PERMISSIONS])}
+            className="rounded-lg border border-border bg-muted/60 hover:bg-muted text-foreground px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer"
+          >
+            مشرف مساعد كامل
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+        {SUBADMIN_PERMISSION_OPTIONS.map((opt) => {
+          const checked = selectedSet.has(opt.key);
+          return (
+            <label
+              key={opt.key}
+              className={`flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition ${
+                checked
+                  ? "border-primary/60 bg-primary/5"
+                  : "border-border/80 bg-background hover:bg-muted/30"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggle(opt.key)}
+                className="mt-0.5 h-4 w-4 rounded accent-primary cursor-pointer shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="font-extrabold text-foreground text-[11px] leading-snug">
+                  {opt.label}
+                </div>
+                <div className="text-[10px] text-muted-foreground leading-relaxed mt-0.5">
+                  {opt.description}
+                </div>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      {selected.length === 0 && (
+        <p className="text-[11px] font-bold text-red-600">
+          يجب اختيار صلاحية واحدة على الأقل.
+        </p>
+      )}
+    </div>
+  );
+};
 
 export interface AdminAccountsTabProps {
   role?: "superadmin" | "subadmin";
@@ -66,6 +157,27 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
   setIsCreatingSubAdmin,
 }) => {
   const { toast } = useToast();
+  const [newSubAdminPermissions, setNewSubAdminPermissions] = useState<SubadminPermissionKey[]>([
+    "attendance",
+  ]);
+  const [editingAccount, setEditingAccount] = useState<SubAdminAccount | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editPermissions, setEditPermissions] = useState<SubadminPermissionKey[]>([]);
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editPassword, setEditPassword] = useState("");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  const openEditModal = (acc: SubAdminAccount) => {
+    setEditingAccount(acc);
+    setEditDisplayName(acc.displayName);
+    setEditPermissions(
+      acc.permissions && acc.permissions.length > 0
+        ? [...acc.permissions]
+        : [...DEFAULT_SUBADMIN_PERMISSIONS],
+    );
+    setEditIsActive(acc.isActive);
+    setEditPassword("");
+  };
 
   return (
     <div className="space-y-6">
@@ -223,67 +335,112 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
                     <tr>
                       <th className="p-3">اسم المشرف (الاسم الظاهر)</th>
                       <th className="p-3">اسم المستخدم (Username)</th>
-                      <th className="p-3">تاريخ الإنشاء</th>
+                      <th className="p-3">الصلاحيات المسموحة</th>
                       <th className="p-3">الحالة</th>
                       <th className="p-3 text-left">الإجراءات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {subAdminAccounts.map((acc) => (
+                    {subAdminAccounts.map((acc) => {
+                      const perms =
+                        acc.permissions && acc.permissions.length > 0
+                          ? acc.permissions
+                          : DEFAULT_SUBADMIN_PERMISSIONS;
+                      const isAttendanceOnly = perms.length === 1 && perms[0] === "attendance";
+                      return (
                       <tr key={acc.id} className="hover:bg-muted/30 transition-colors">
                         <td className="p-3 font-extrabold text-foreground">
-                          👤 {acc.displayName}
+                          <div>👤 {acc.displayName}</div>
+                          <div className="text-[10px] font-medium text-muted-foreground mt-0.5">
+                            أُنشئ في {new Date(acc.createdAt).toLocaleDateString("ar-EG")}
+                          </div>
                         </td>
                         <td className="p-3 font-mono text-primary font-bold dir-ltr text-right">
                           @{acc.username}
                         </td>
-                        <td className="p-3 text-muted-foreground">
-                          {new Date(acc.createdAt).toLocaleDateString("ar-EG")}
+                        <td className="p-3">
+                          {isAttendanceOnly ? (
+                            <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                              غياب وحضور فقط
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1 max-w-xs">
+                              {perms.slice(0, 3).map((p) => (
+                                <span
+                                  key={p}
+                                  className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold bg-muted text-foreground border border-border"
+                                >
+                                  {PERMISSION_LABEL_MAP[p] || p}
+                                </span>
+                              ))}
+                              {perms.length > 3 && (
+                                <span className="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-extrabold bg-primary/10 text-primary">
+                                  +{perms.length - 3} أخرى
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="p-3">
-                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200">
-                            نشط ومفعّل
-                          </span>
+                          {acc.isActive ? (
+                            <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200">
+                              نشط ومفعّل
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold bg-red-500/10 text-red-700 border border-red-200">
+                              موقوف مؤقتاً
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 text-left">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (
-                                !confirm(
-                                  `هل أنت تأكد من حذف حساب المشرف (${acc.displayName})؟`,
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(acc)}
+                              className="h-8 px-2.5 rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-100 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> تعديل الصلاحيات
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (
+                                  !confirm(
+                                    `هل أنت متأكد من حذف حساب المشرف (${acc.displayName})؟`,
+                                  )
                                 )
-                              )
-                                return;
-                              try {
-                                const res = await fetch(
-                                  `/api/admin/subadmins/${acc.id}`,
-                                  {
-                                    method: "DELETE",
-                                    credentials: "include",
-                                  },
-                                );
-                                if (!res.ok) throw new Error("فشل حذف الحساب");
-                                toast({
-                                  variant: "success",
-                                  title: "تم حذف حساب المشرف بنجاح",
-                                });
-                                fetchSubAdminAccounts();
-                              } catch (err: any) {
-                                toast({
-                                  title: "خطأ",
-                                  description: err.message,
-                                  variant: "destructive",
-                                });
-                              }
-                            }}
-                            className="h-8 px-2.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition flex items-center gap-1 ml-auto"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> حذف الحساب
-                          </button>
+                                  return;
+                                try {
+                                  const res = await fetch(
+                                    `/api/admin/subadmins/${acc.id}`,
+                                    {
+                                      method: "DELETE",
+                                      credentials: "include",
+                                    },
+                                  );
+                                  if (!res.ok) throw new Error("فشل حذف الحساب");
+                                  toast({
+                                    variant: "success",
+                                    title: "تم حذف حساب المشرف بنجاح",
+                                  });
+                                  fetchSubAdminAccounts();
+                                } catch (err: any) {
+                                  toast({
+                                    title: "خطأ",
+                                    description: err.message,
+                                    variant: "destructive",
+                                  });
+                                }
+                              }}
+                              className="h-8 px-2.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> حذف
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -295,7 +452,7 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
       {/* Modal: Create Subadmin Account */}
       {showSubAdminModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs dir-rtl">
-          <div className="w-full max-w-md bg-card border border-border rounded-3xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-border rounded-3xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-extrabold text-base text-foreground flex items-center gap-2">
                 <span>👤</span> إضافة حساب مشرف مساعد جديد
@@ -312,6 +469,13 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (newSubAdminPermissions.length === 0) {
+                  toast({
+                    title: "اختر صلاحية واحدة على الأقل",
+                    variant: "destructive",
+                  });
+                  return;
+                }
                 setIsCreatingSubAdmin(true);
                 try {
                   const res = await fetch("/api/admin/subadmins", {
@@ -322,6 +486,7 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
                       username: newSubAdminUsername,
                       displayName: newSubAdminDisplayName,
                       password: newSubAdminPassword,
+                      permissions: newSubAdminPermissions,
                     }),
                   });
                   const data = await res.json();
@@ -336,6 +501,7 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
                   setNewSubAdminUsername("");
                   setNewSubAdminDisplayName("");
                   setNewSubAdminPassword("");
+                  setNewSubAdminPermissions(["attendance"]);
                   fetchSubAdminAccounts();
                 } catch (err: any) {
                   toast({
@@ -349,32 +515,34 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
               }}
               className="space-y-4 text-xs"
             >
-              <div>
-                <label className="block font-bold text-foreground mb-1">
-                  اسم المشرف (الاسم الظاهر مثل: أحمد علي)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newSubAdminDisplayName}
-                  onChange={(e) => setNewSubAdminDisplayName(e.target.value)}
-                  placeholder="مثال: أستاذ أحمد / مساعد 1"
-                  className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-foreground mb-1">
+                    اسم المشرف (الاسم الظاهر)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newSubAdminDisplayName}
+                    onChange={(e) => setNewSubAdminDisplayName(e.target.value)}
+                    placeholder="مثال: أستاذ أحمد / مسؤول الغياب"
+                    className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                </div>
 
-              <div>
-                <label className="block font-bold text-foreground mb-1">
-                  اسم المستخدم للدخول (Username بالإنجليزية)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newSubAdminUsername}
-                  onChange={(e) => setNewSubAdminUsername(e.target.value)}
-                  placeholder="مثال: ahmed_ali"
-                  className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm dir-ltr text-right"
-                />
+                <div>
+                  <label className="block font-bold text-foreground mb-1">
+                    اسم المستخدم للدخول (Username بالإنجليزية)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newSubAdminUsername}
+                    onChange={(e) => setNewSubAdminUsername(e.target.value)}
+                    placeholder="مثال: attendance1"
+                    className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm dir-ltr text-right"
+                  />
+                </div>
               </div>
 
               <div>
@@ -392,6 +560,11 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
                 />
               </div>
 
+              <PermissionsPicker
+                selected={newSubAdminPermissions}
+                onChange={setNewSubAdminPermissions}
+              />
+
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
@@ -402,13 +575,153 @@ export const AdminAccountsTab: React.FC<AdminAccountsTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingSubAdmin}
+                  disabled={isCreatingSubAdmin || newSubAdminPermissions.length === 0}
                   className="h-10 px-5 rounded-xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-50"
                 >
                   {isCreatingSubAdmin ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    "إنشاء الحساب 🚀"
+                    "إنشاء الحساب بالصلاحيات المحددة"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Existing Subadmin Permissions & Status */}
+      {editingAccount && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs dir-rtl">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-card border border-border rounded-3xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h3 className="font-extrabold text-base text-foreground flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-primary" />
+                  تعديل صلاحيات وحساب: {editingAccount.displayName}
+                </h3>
+                <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                  @{editingAccount.username}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAccount(null)}
+                className="rounded-xl p-1.5 text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (editPermissions.length === 0) {
+                  toast({
+                    title: "اختر صلاحية واحدة على الأقل",
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                setIsSavingEdit(true);
+                try {
+                  const res = await fetch(`/api/admin/subadmins/${editingAccount.id}`, {
+                    method: "PATCH",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      displayName: editDisplayName,
+                      permissions: editPermissions,
+                      isActive: editIsActive,
+                      ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
+                    }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || "فشل تحديث الصلاحيات");
+                  toast({
+                    variant: "success",
+                    title: "تم حفظ تعديلات المشرف فوراً ✓",
+                    description: "التغييرات أصبحت سارية فوراً على حساب المشرف.",
+                  });
+                  setEditingAccount(null);
+                  fetchSubAdminAccounts();
+                } catch (err: any) {
+                  toast({
+                    title: "خطأ في التعديل",
+                    description: err.message,
+                    variant: "destructive",
+                  });
+                } finally {
+                  setIsSavingEdit(false);
+                }
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-foreground mb-1">
+                    الاسم الظاهر
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editDisplayName}
+                    onChange={(e) => setEditDisplayName(e.target.value)}
+                    className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-foreground mb-1">
+                    تغيير كلمة المرور (اختياري)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={8}
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="اتركها فارغة للإبقاء على الحالية..."
+                    className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <div className="font-extrabold text-foreground">حالة الحساب</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    إيقاف الحساب يمنع المشرف من الدخول فوراً حتى لو كان مسجّل دخول.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={editIsActive}
+                  onChange={(e) => setEditIsActive(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                />
+              </label>
+
+              <PermissionsPicker
+                selected={editPermissions}
+                onChange={setEditPermissions}
+              />
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setEditingAccount(null)}
+                  className="h-10 px-4 rounded-xl border border-border text-foreground font-bold hover:bg-muted"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit || editPermissions.length === 0}
+                  className="h-10 px-5 rounded-xl bg-primary text-primary-foreground font-bold flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {isSavingEdit ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    "حفظ التعديلات فوراً ✓"
                   )}
                 </button>
               </div>

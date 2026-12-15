@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useLocation } from "wouter";
+import { isAdminItemAllowed } from "../subadminPermissions";
 import {
   Calendar,
   BookOpen,
@@ -57,6 +58,7 @@ interface AdminSidebarNavProps {
   curriculumsCount?: number;
   videosCount?: number;
   adminRole: "superadmin" | "subadmin";
+  adminPermissions?: string[] | null;
   pendingReceiptsCount?: number;
   onOpenCommandPalette?: () => void;
 }
@@ -76,6 +78,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   curriculumsCount,
   videosCount,
   adminRole,
+  adminPermissions,
   pendingReceiptsCount = 0,
   onOpenCommandPalette,
 }) => {
@@ -443,10 +446,16 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
           : []),
       ],
     },
-  ], [
+  ]
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((item) => isAdminItemAllowed(item.id, adminRole, adminPermissions)),
+    }))
+    .filter((sec) => sec.items.length > 0), [
     activeTab,
     learningSubTab,
     adminRole,
+    adminPermissions,
     bookingsCount,
     coursesCount,
     curriculumsCount,

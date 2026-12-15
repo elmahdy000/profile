@@ -328,6 +328,7 @@ export const subadminAccountsTable = pgTable("subadmin_accounts", {
   username: text("username").notNull().unique(),
   displayName: text("display_name").notNull(),
   passwordHash: text("password_hash").notNull(),
+  permissions: jsonb("permissions").$type<string[] | null>(),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

@@ -7,12 +7,16 @@ import {
   ADMIN_COOKIE,
   adminSessionCookieOptions,
   clearAdminPassCache,
+  clearSubadminAccountsCache,
   createAdminSessionToken,
+  DEFAULT_SUBADMIN_PERMISSIONS,
   getAdminIdentity,
   getAdminRole,
   hashAdminPassword,
   requireAdmin,
   requireSuperAdmin,
+  resolveAdminPermissions,
+  sanitizeSubadminPermissions,
   verifyAdminCredentialsAsync,
 } from "../middleware/auth";
 import { fixedWindowRateLimit } from "../middleware/rate-limit";
@@ -31,7 +35,11 @@ router.post("/admin/login", adminLoginLimit, async (req, res) => {
     res.status(401).json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة" });
     return;
   }
-  res.cookie(ADMIN_COOKIE, createAdminSessionToken(auth.role, auth.username), adminSessionCookieOptions());
+  res.cookie(
+    ADMIN_COOKIE,
+    createAdminSessionToken(auth.role, auth.username, auth.accountKey),
+    adminSessionCookieOptions(),
+  );
   await logAudit(
     req,
     "LOGIN",
@@ -40,16 +48,32 @@ router.post("/admin/login", adminLoginLimit, async (req, res) => {
     `تسجيل دخول ناجح بصلاحية ${auth.role === "superadmin" ? "مدير رئيسي" : "مشرف مساعد"}`,
     auth,
   );
-  res.json({ success: true, role: auth.role, username: auth.username });
+  res.json({
+    success: true,
+    role: auth.role,
+    username: auth.username,
+    permissions: auth.permissions ?? null,
+  });
 });
 
-router.get("/admin/me", (req, res) => {
+router.get("/admin/me", async (req, res) => {
   const identity = getAdminIdentity(req);
   if (!identity) {
     res.json({ authenticated: false });
     return;
   }
-  res.json({ authenticated: true, role: identity.role, username: identity.username });
+  const resolved = await resolveAdminPermissions(identity);
+  if (!resolved.active) {
+    res.clearCookie(ADMIN_COOKIE, { path: "/" });
+    res.json({ authenticated: false });
+    return;
+  }
+  res.json({
+    authenticated: true,
+    role: identity.role,
+    username: identity.username,
+    permissions: resolved.permissions,
+  });
 });
 
 router.post("/admin/logout", (req, res) => {
@@ -147,13 +171,19 @@ router.get("/admin/subadmins", requireSuperAdmin, async (_req, res, next) => {
         id: subadminAccountsTable.id,
         username: subadminAccountsTable.username,
         displayName: subadminAccountsTable.displayName,
+        permissions: subadminAccountsTable.permissions,
         isActive: subadminAccountsTable.isActive,
         createdAt: subadminAccountsTable.createdAt,
       })
       .from(subadminAccountsTable)
       .orderBy(desc(subadminAccountsTable.createdAt));
 
-    res.json(dbAccounts);
+    res.json(
+      dbAccounts.map((acc) => ({
+        ...acc,
+        permissions: sanitizeSubadminPermissions(acc.permissions) ?? DEFAULT_SUBADMIN_PERMISSIONS,
+      })),
+    );
   } catch (error) {
     next(error);
   }
@@ -165,6 +195,7 @@ router.post("/admin/subadmins", requireSuperAdmin, async (req, res, next) => {
     const username = String(req.body.username ?? "").trim().toLowerCase();
     const displayName = String(req.body.displayName ?? "").trim();
     const password = String(req.body.password ?? "").trim();
+    const rawPermissions = req.body.permissions;
 
     if (!username || !displayName || !password) {
       res.status(400).json({ error: "اسم المستخدم، الاسم الظاهر، وكلمة المرور مطلوبة" });
@@ -173,6 +204,13 @@ router.post("/admin/subadmins", requireSuperAdmin, async (req, res, next) => {
 
     if (password.length < 8) {
       res.status(400).json({ error: "كلمة المرور يجب أن لا تقل عن 8 أحرف" });
+      return;
+    }
+
+    const sanitizedPerms =
+      rawPermissions !== undefined ? sanitizeSubadminPermissions(rawPermissions) : DEFAULT_SUBADMIN_PERMISSIONS;
+    if (!sanitizedPerms || sanitizedPerms.length === 0) {
+      res.status(400).json({ error: "يجب اختيار صلاحية واحدة على الأقل للمشرف المساعد" });
       return;
     }
 
@@ -193,18 +231,115 @@ router.post("/admin/subadmins", requireSuperAdmin, async (req, res, next) => {
         username,
         displayName,
         passwordHash: hashAdminPassword(password),
+        permissions: sanitizedPerms,
         isActive: true,
       })
       .returning({
         id: subadminAccountsTable.id,
         username: subadminAccountsTable.username,
         displayName: subadminAccountsTable.displayName,
+        permissions: subadminAccountsTable.permissions,
         isActive: subadminAccountsTable.isActive,
         createdAt: subadminAccountsTable.createdAt,
       });
 
-    await logAudit(req, "CREATE_SUBADMIN", "subadmin", String(created.id), `تم إنشاء حساب مشرف جديد: ${displayName} (${username})`);
-    res.json(created);
+    clearSubadminAccountsCache();
+    await logAudit(
+      req,
+      "CREATE_SUBADMIN",
+      "subadmin",
+      String(created.id),
+      `تم إنشاء حساب مشرف جديد: ${displayName} (${username}) بصلاحيات: ${sanitizedPerms.join(", ")}`,
+    );
+    res.json({
+      ...created,
+      permissions: sanitizedPerms,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/admin/subadmins/:id (Super Admin only: Update permissions, displayName, isActive, or password)
+router.patch("/admin/subadmins/:id", requireSuperAdmin, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف الحساب غير صالح" });
+      return;
+    }
+
+    const [existing] = await db
+      .select()
+      .from(subadminAccountsTable)
+      .where(eq(subadminAccountsTable.id, id))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ error: "حساب المشرف غير موجود" });
+      return;
+    }
+
+    const updateData: Partial<typeof subadminAccountsTable.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
+    if (req.body.displayName !== undefined) {
+      const displayName = String(req.body.displayName).trim();
+      if (!displayName) {
+        res.status(400).json({ error: "الاسم الظاهر لا يمكن أن يكون فارغاً" });
+        return;
+      }
+      updateData.displayName = displayName;
+    }
+
+    if (req.body.permissions !== undefined) {
+      const sanitizedPerms = sanitizeSubadminPermissions(req.body.permissions);
+      if (!sanitizedPerms || sanitizedPerms.length === 0) {
+        res.status(400).json({ error: "يجب اختيار صلاحية واحدة على الأقل للمشرف المساعد" });
+        return;
+      }
+      updateData.permissions = sanitizedPerms;
+    }
+
+    if (req.body.isActive !== undefined) {
+      updateData.isActive = Boolean(req.body.isActive);
+    }
+
+    if (req.body.password !== undefined && String(req.body.password).trim() !== "") {
+      const password = String(req.body.password).trim();
+      if (password.length < 8) {
+        res.status(400).json({ error: "كلمة المرور يجب أن لا تقل عن 8 أحرف" });
+        return;
+      }
+      updateData.passwordHash = hashAdminPassword(password);
+    }
+
+    const [updated] = await db
+      .update(subadminAccountsTable)
+      .set(updateData)
+      .where(eq(subadminAccountsTable.id, id))
+      .returning({
+        id: subadminAccountsTable.id,
+        username: subadminAccountsTable.username,
+        displayName: subadminAccountsTable.displayName,
+        permissions: subadminAccountsTable.permissions,
+        isActive: subadminAccountsTable.isActive,
+        createdAt: subadminAccountsTable.createdAt,
+      });
+
+    clearSubadminAccountsCache();
+    await logAudit(
+      req,
+      "UPDATE_SUBADMIN",
+      "subadmin",
+      String(id),
+      `تم تحديث حساب المشرف: ${updated.displayName} (${updated.username}) — نشط: ${updated.isActive ? "نعم" : "لا"}`,
+    );
+    res.json({
+      ...updated,
+      permissions: sanitizeSubadminPermissions(updated.permissions) ?? DEFAULT_SUBADMIN_PERMISSIONS,
+    });
   } catch (error) {
     next(error);
   }
@@ -224,6 +359,7 @@ router.delete("/admin/subadmins/:id", requireSuperAdmin, async (req, res, next) 
       return;
     }
 
+    clearSubadminAccountsCache();
     await logAudit(req, "DELETE_SUBADMIN", "subadmin", String(id), `تم حذف حساب المشرف: ${deleted.displayName} (${deleted.username})`);
     res.json({ success: true });
   } catch (error) {

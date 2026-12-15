@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import type { AdminTopTab } from "../../AdminDashboard";
 import type { AdminLearningTab } from "../../AdminLearning";
+import { isAdminItemAllowed } from "../subadminPermissions";
 
 interface CommandItem {
   id: string;
@@ -48,6 +49,7 @@ interface AdminCommandPaletteModalProps {
   onClose: () => void;
   onNavigate: (tab: AdminTopTab, subTab?: AdminLearningTab, mode?: string) => void;
   adminRole?: "superadmin" | "subadmin";
+  adminPermissions?: string[] | null;
   openExpressExam?: () => void;
   openCourseModal?: (mode: "add" | "edit", course?: any) => void;
   openVideoModal?: (mode: "add" | "edit", video?: any) => void;
@@ -70,6 +72,7 @@ export const AdminCommandPaletteModal: React.FC<AdminCommandPaletteModalProps> =
   onClose,
   onNavigate,
   adminRole = "superadmin",
+  adminPermissions,
   openExpressExam,
   openCourseModal,
   openVideoModal,
@@ -462,7 +465,11 @@ export const AdminCommandPaletteModal: React.FC<AdminCommandPaletteModalProps> =
     const roleAllowed =
       adminRole === "superadmin"
         ? commands
-        : commands.filter((cmd) => !SUPERADMIN_ONLY_IDS.has(cmd.id));
+        : commands.filter(
+            (cmd) =>
+              !SUPERADMIN_ONLY_IDS.has(cmd.id) &&
+              isAdminItemAllowed(cmd.id, adminRole, adminPermissions),
+          );
     const q = query.trim().toLowerCase();
     if (!q) return roleAllowed;
     return roleAllowed.filter((cmd) => {
@@ -473,7 +480,7 @@ export const AdminCommandPaletteModal: React.FC<AdminCommandPaletteModalProps> =
         cmd.keywords.some((k) => k.toLowerCase().includes(q))
       );
     });
-  }, [commands, query, adminRole]);
+  }, [commands, query, adminRole, adminPermissions]);
 
   // Handle keyboard navigation
   useEffect(() => {

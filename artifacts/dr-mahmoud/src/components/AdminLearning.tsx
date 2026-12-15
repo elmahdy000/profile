@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { getEffectivePermissions } from "./admin/subadminPermissions";
 import { ToastAction } from "@/components/ui/toast";
 import { ACADEMIC_TRACKS, getStagesForTrack, getTrack } from "@/data/academic";
 import type { Student as PlatformStudent } from "@/types/platform";
@@ -326,10 +327,12 @@ export type AdminLearningTab =
 
 export function AdminLearning({
   role = "superadmin",
+  permissions,
   initialTab = "students",
   onTabChange,
 }: {
   role?: "superadmin" | "subadmin";
+  permissions?: string[] | null;
   initialTab?: AdminLearningTab;
   onTabChange?: (tab: AdminLearningTab) => void;
 }) {
@@ -1516,11 +1519,19 @@ export function AdminLearning({
     ["reports", "التقارير", BarChart3],
   ];
 
-  // Subadmin has access to student management, attendance scanner, daily reports & self-assessment packs
-  const SUBADMIN_TABS = new Set(["attendance", "students", "center-bookings", "summaries", "grades-sheet", "subscriptions", "payments", "essay-exams", "reports", "self-assessment-packs"]);
-  const tabs = role === "subadmin"
-    ? allTabs.filter(([value]) => SUBADMIN_TABS.has(value))
+  // Filter tabs dynamically using the subadmin's assigned permissions (superadmin sees all)
+  const effectivePerms = getEffectivePermissions(role, permissions);
+  const tabs = effectivePerms
+    ? allTabs.filter(([value]) => effectivePerms.has(value))
     : allTabs;
+
+  useEffect(() => {
+    if (effectivePerms && !effectivePerms.has(tab) && tabs.length > 0) {
+      const firstAllowed = tabs[0][0] as AdminLearningTab;
+      setTabState(firstAllowed);
+      onTabChange?.(firstAllowed);
+    }
+  }, [effectivePerms, tab, tabs, onTabChange]);
 
   const pendingReceiptsCount = useMemo(() => {
     return paymentReceipts.filter((r) => r.status === "pending").length;

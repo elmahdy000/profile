@@ -262,7 +262,7 @@ export function AdminSettings({ role = "superadmin" }: { role?: "superadmin" | "
   const [isUpdatingPasswords, setIsUpdatingPasswords] = useState(false);
 
   // Subadmin accounts management state
-  const [subAdminAccounts, setSubAdminAccounts] = useState<Array<{ id: number; username: string; displayName: string; isActive: boolean; createdAt: string }>>([]);
+  const [subAdminAccounts, setSubAdminAccounts] = useState<Array<{ id: number; username: string; displayName: string; permissions?: any[]; isActive: boolean; createdAt: string }>>([]);
   const [loadingSubAdminAccounts, setLoadingSubAdminAccounts] = useState(false);
   const [showSubAdminModal, setShowSubAdminModal] = useState(false);
   const [newSubAdminUsername, setNewSubAdminUsername] = useState("");

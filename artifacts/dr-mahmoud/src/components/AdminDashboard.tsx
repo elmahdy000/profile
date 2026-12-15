@@ -105,6 +105,10 @@ import { PodcastModal } from "./admin/dashboard/PodcastModal";
 import { CurriculumModal } from "./admin/dashboard/CurriculumModal";
 import { PreviewVideoModal } from "./admin/dashboard/PreviewVideoModal";
 import { AdminLoginView } from "./admin/dashboard/AdminLoginView";
+import {
+  getFirstAllowedRouteForSubadmin,
+  isAdminItemAllowed,
+} from "./admin/subadminPermissions";
 import { useToast } from "@/hooks/use-toast";
 import {
   SidebarItem,
@@ -457,6 +461,7 @@ export default function AdminDashboard() {
   const [selectedVideoPreviewUrl, setSelectedVideoPreviewUrl] = useState("");
   const [isInitializing, setIsInitializing] = useState(true);
   const [adminRole, setAdminRole] = useState<"superadmin" | "subadmin">("superadmin");
+  const [adminPermissions, setAdminPermissions] = useState<string[] | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
@@ -519,6 +524,7 @@ export default function AdminDashboard() {
         if (data.authenticated) {
           setIsAuthenticated(true);
           if (data.role) setAdminRole(data.role);
+          setAdminPermissions(Array.isArray(data.permissions) ? data.permissions : null);
         } else {
           setIsAuthenticated(false);
         }
@@ -526,6 +532,18 @@ export default function AdminDashboard() {
       .catch(() => setIsAuthenticated(false))
       .finally(() => setIsInitializing(false));
   }, []);
+
+  // Redirect subadmin immediately to their first allowed section if current tab is not permitted
+  useEffect(() => {
+    if (!isAuthenticated || adminRole !== "subadmin") return;
+    const currentItemId = activeTab === "learning" ? learningSubTab : activeTab;
+    if (!isAdminItemAllowed(currentItemId, adminRole, adminPermissions)) {
+      const target = getFirstAllowedRouteForSubadmin(adminPermissions);
+      setActiveTabState(target.activeTab);
+      setLearningSubTabState(target.learningSubTab as AdminLearningTab);
+      setLocation(getAdminUrlForTab(target.activeTab, target.learningSubTab as AdminLearningTab));
+    }
+  }, [isAuthenticated, adminRole, adminPermissions, activeTab, learningSubTab, setLocation]);
 
   useEffect(() => {
     if (!selectedVideoFile) {
@@ -614,6 +632,7 @@ export default function AdminDashboard() {
       if (!response.ok) throw new Error("invalid password");
       const data = await response.json();
       if (data.role) setAdminRole(data.role);
+      setAdminPermissions(Array.isArray(data.permissions) ? data.permissions : null);
       setAuthTokenGetter(null);
       setIsAuthenticated(true);
       setPasswordInput("");
@@ -1998,6 +2017,7 @@ export default function AdminDashboard() {
         curriculumsCount={curriculumsQuery.data?.length}
         videosCount={videosQuery.data?.length}
         adminRole={adminRole}
+        adminPermissions={adminPermissions}
         pendingReceiptsCount={learningCounts.pendingReceipts}
       />
 
@@ -2174,6 +2194,7 @@ export default function AdminDashboard() {
                     pendingReceiptsCount: learningCounts.pendingReceipts,
                   }}
                   adminRole={adminRole}
+                  adminPermissions={adminPermissions}
                 />
               )}
 
@@ -2245,6 +2266,7 @@ export default function AdminDashboard() {
               {activeTab === "learning" && (
                 <AdminLearning
                   role={adminRole}
+                  permissions={adminPermissions}
                   initialTab={learningSubTab}
                   onTabChange={handleLearningSubTabChange}
                 />
@@ -2312,6 +2334,7 @@ export default function AdminDashboard() {
         onClose={() => setIsCommandPaletteOpen(false)}
         onNavigate={handleCommandPaletteNavigate}
         adminRole={adminRole}
+        adminPermissions={adminPermissions}
         openExpressExam={() => setIsExpressExamOpen(true)}
         openCourseModal={openCourseModal}
         openVideoModal={openVideoModal}
