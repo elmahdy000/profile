@@ -467,6 +467,15 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
     if (existingRecord && existingRecord.status === requestedStatus) {
       alreadyRecorded = true;
     } else {
+      const autoCrossNote =
+        isCrossCenter && isCrossGroup
+          ? `حضور من سنتر وموعد مختلف (الأصلي: ${enrolledCenter} · ${enrolledSlot})`
+          : isCrossCenter
+          ? `حضور من سنتر مختلف (السنتر الأصلي: ${enrolledCenter})`
+          : isCrossGroup
+          ? `حضور تعويضي (الموعد الأصلي: ${enrolledSlot})`
+          : null;
+
       if (existingRecord) {
         // Update status (e.g. absent -> present/late or present <-> late)
         const [updated] = await db
@@ -478,7 +487,7 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
             centerName,
             appointmentSlot,
             academicStage,
-            notes: notes || (isCrossGroup ? `حضور تعويضي (الموعد الأصلي: ${enrolledSlot})` : existingRecord.notes),
+            notes: notes || autoCrossNote || existingRecord.notes,
             updatedAt: now,
           })
           .where(eq(studentAttendanceTable.id, existingRecord.id))
@@ -497,7 +506,7 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
             centerName,
             appointmentSlot,
             academicStage,
-            notes: notes || (isCrossGroup ? `حضور تعويضي (الموعد الأصلي: ${enrolledSlot})` : null),
+            notes: notes || autoCrossNote,
             parentNotified: false,
           })
           .returning();
@@ -623,6 +632,8 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
     let scanMessage = `تم تسجيل حضور (${student.name}) بنجاح!`;
     if (alreadyRecorded) {
       scanMessage = `الطالب (${student.name}) مسجل حضوره مسبقاً اليوم الساعة ${new Date(existingRecord.attendedAt || "").toLocaleTimeString("ar-EG", { hour: "numeric", minute: "numeric", hour12: true })}`;
+    } else if (isCrossCenter) {
+      scanMessage = `تم تسجيل حضور (${student.name}) في ${centerName} — تنبيه: مسجّل أصلاً في (${enrolledCenter})`;
     } else if (isCrossGroup) {
       scanMessage = `تم تسجيل حضور (${student.name}) بنجاح كـ تعويض! (موعده الأصلي: ${enrolledSlot})`;
     }
@@ -634,6 +645,7 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
       isCrossCenter,
       enrolledSlot,
       enrolledCenter,
+      activeCenter: centerName,
       activeSlot: appointmentSlot,
       student: {
         id: student.id,
@@ -786,15 +798,15 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
         const enrolledCenter = (student as any).centerName || (student as any).center || null;
         const isCrossGroup = Boolean(
           slotOverride &&
-            slotOverride !== "all" &&
-            enrolledSlot &&
-            normalizeSlot(slotOverride) !== normalizeSlot(enrolledSlot)
+          slotOverride !== "all" &&
+          enrolledSlot &&
+          normalizeSlot(slotOverride) !== normalizeSlot(enrolledSlot)
         );
         const isCrossCenter = Boolean(
           centerOverride &&
-            centerOverride !== "all" &&
-            enrolledCenter &&
-            canonicalizeCenterName(centerOverride) !== canonicalizeCenterName(enrolledCenter)
+          centerOverride !== "all" &&
+          enrolledCenter &&
+          canonicalizeCenterName(centerOverride) !== canonicalizeCenterName(enrolledCenter)
         );
 
         // Check if attendance already recorded today
@@ -1115,6 +1127,11 @@ router.get("/admin/attendance/daily", requireAdmin, async (req: Request, res, ne
       const enrolledCenter = st.centerName || null;
       const actualCenter = att?.centerName || enrolledCenter || "السنتر الرئيسي";
       const isCrossGroup = Boolean(actualSlot && enrolledSlot && normalizeSlot(actualSlot) !== normalizeSlot(enrolledSlot));
+      const isCrossCenter = Boolean(
+        att?.centerName &&
+          enrolledCenter &&
+          canonicalizeCenterName(att.centerName) !== canonicalizeCenterName(enrolledCenter),
+      );
 
       return {
         studentId: st.id,
@@ -1129,6 +1146,7 @@ router.get("/admin/attendance/daily", requireAdmin, async (req: Request, res, ne
         enrolledSlot,
         enrolledCenter,
         isCrossGroup,
+        isCrossCenter,
         status: att?.status || "unmarked", // "present" | "absent" | "late" | "unmarked"
         attendedAt: att?.attendedAt || null,
         recordedBy: att?.recordedBy || null,
@@ -1144,13 +1162,25 @@ router.get("/admin/attendance/daily", requireAdmin, async (req: Request, res, ne
       records = records.filter((r) => r.grade?.toLowerCase().includes(stageFilter.toLowerCase()));
     }
     if (centerFilter && centerFilter !== "all") {
-      records = records.filter(
-        (r) => matchesCenterQuery(r.centerName, centerFilter) || matchesCenterQuery(r.enrolledCenter, centerFilter)
-      );
+      records = records.filter((r) => {
+        const isAttended = r.status === "present" || r.status === "late";
+        // For students who actually attended today, attribute them strictly to the center they were scanned in
+        // so cross-center attendees do not leak into other centers' daily attendance sheets.
+        if (isAttended) {
+          return matchesCenterQuery(r.centerName, centerFilter);
+        }
+        return matchesCenterQuery(r.enrolledCenter, centerFilter) || matchesCenterQuery(r.centerName, centerFilter);
+      });
     }
     if (slotFilter && slotFilter !== "all") {
       const targetSlot = normalizeSlot(slotFilter);
-      records = records.filter((r) => normalizeSlot(r.appointmentSlot) === targetSlot || normalizeSlot(r.enrolledSlot) === targetSlot);
+      records = records.filter((r) => {
+        const isAttended = r.status === "present" || r.status === "late";
+        if (isAttended) {
+          return normalizeSlot(r.appointmentSlot) === targetSlot;
+        }
+        return normalizeSlot(r.enrolledSlot) === targetSlot || normalizeSlot(r.appointmentSlot) === targetSlot;
+      });
     }
     if (statusFilter && statusFilter !== "all") {
       records = records.filter((r) => r.status === statusFilter);
@@ -1584,11 +1614,11 @@ async function buildDailyCheckinStatus(student: typeof studentsTable.$inferSelec
   // Compute missed days ONLY since max(launchDate, studentCreatedDate) up to yesterday
   const createdYmd = student.createdAt
     ? new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Africa/Cairo",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date(student.createdAt))
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(student.createdAt))
     : DAILY_CHECKIN_LAUNCH_DATE;
   const effectiveStart = createdYmd > DAILY_CHECKIN_LAUNCH_DATE ? createdYmd : DAILY_CHECKIN_LAUNCH_DATE;
 

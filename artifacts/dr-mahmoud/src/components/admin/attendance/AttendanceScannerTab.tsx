@@ -900,7 +900,7 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
         phone: data.student.phone,
         accessCode: data.student.accessCode,
         grade: data.student.grade,
-        center: data.student.centerName || data.student.center,
+        center: data.activeCenter || data.attendance?.centerName || data.student.centerName || data.student.center,
         appointmentSlot: data.activeSlot || data.attendance?.appointmentSlot,
         enrolledSlot: data.enrolledSlot,
         enrolledCenter: data.enrolledCenter,

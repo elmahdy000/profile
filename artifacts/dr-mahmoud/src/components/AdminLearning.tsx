@@ -715,54 +715,79 @@ export function AdminLearning({
   const load = async (silent = false) => {
     if (!silent) setIsRefreshingData(true);
     try {
-      // Independent ultra-fast fetch for grades-sheet so it renders immediately (~50ms) without waiting on quizzes/students
-      const attemptsPromise = adminApi<Attempt[]>("/api/admin/learning/attempts").then((a) => {
-        setAttempts(a);
-        setAttemptsLoading(false);
-        return a;
-      });
+      // Independent resilient fetch for students so CenterBookings & Students NEVER zero-out if another endpoint fails
+      const studentsPromise = adminApi<Student[]>("/api/admin/students")
+        .catch(() =>
+          new Promise<Student[]>((resolve, reject) =>
+            setTimeout(() => adminApi<Student[]>("/api/admin/students").then(resolve, reject), 800),
+          ),
+        )
+        .then((s) => {
+          setStudents(s);
+          return s;
+        });
 
-      // Phase 1: Core admin datasets
-      const priorityPromise = Promise.all([
-        adminApi<Student[]>("/api/admin/students"),
+      // Independent ultra-fast fetch for grades-sheet so it renders immediately (~50ms) without waiting on quizzes/students
+      const attemptsPromise = adminApi<Attempt[]>("/api/admin/learning/attempts")
+        .then((a) => {
+          setAttempts(a);
+          setAttemptsLoading(false);
+          return a;
+        })
+        .catch((): Attempt[] => {
+          setAttemptsLoading(false);
+          return [];
+        });
+
+      // Phase 1: Core admin datasets (allSettled so one slow/failed dataset never blocks students!)
+      const [sRes, qRes, , cRes] = await Promise.allSettled([
+        studentsPromise,
         adminApi<Quiz[]>("/api/admin/learning/quizzes"),
         attemptsPromise,
         adminApi<Array<{ id: number; title: string; category: string; stages?: string[] }>>("/api/courses"),
       ]);
 
+      const s = sRes.status === "fulfilled" ? sRes.value : [];
+      if (qRes.status === "fulfilled") setQuizzes(qRes.value);
+      if (cRes.status === "fulfilled") setLearningCourses(cRes.value);
+      const c = cRes.status === "fulfilled" ? cRes.value : [];
+      setLoading(false);
+
       // Phase 2: Secondary datasets run concurrently in the background without blocking initial paint
-      const secondaryPromise = Promise.all([
+      const [fRes, vRes, analyticsRes, recoveryRes, receiptsRes] = await Promise.allSettled([
         adminApi<FileItem[]>("/api/admin/learning/files"),
         adminApi<VideoOption[]>("/api/videos"),
         adminApi<LearningAnalytics>("/api/admin/learning/analytics"),
         adminApi<RecoveryRequest[]>("/api/admin/recovery-requests"),
-        adminApi<PaymentReceipt[]>("/api/admin/payment-receipts").catch((): PaymentReceipt[] => []),
+        adminApi<PaymentReceipt[]>("/api/admin/payment-receipts"),
       ]);
 
-      const [s, q, , c] = await priorityPromise;
-      setStudents(s);
-      setQuizzes(q);
-      setLearningCourses(c);
-      setLoading(false);
+      const f = fRes.status === "fulfilled" ? fRes.value : [];
+      const v = vRes.status === "fulfilled" ? vRes.value : [];
+      const recoveryData = recoveryRes.status === "fulfilled" ? recoveryRes.value : [];
+      const receiptsData = receiptsRes.status === "fulfilled" ? receiptsRes.value : [];
 
-      const [f, v, analyticsData, recoveryData, receiptsData] = await secondaryPromise;
-      checkNotificationDeltas(s, recoveryData, receiptsData);
+      if (sRes.status === "fulfilled") {
+        checkNotificationDeltas(s, recoveryData, receiptsData);
+      }
 
-      setPaymentReceipts(receiptsData);
-      setFiles(f);
-      setAnalytics(analyticsData);
-      setRecoveryRequests(recoveryData);
-      setVideoOptions(v);
-      setVideoCategories(
-        Array.from(
-          new Set(
-            [
-              ...v.map((item) => item.category),
-              ...c.map((item) => item.title),
-            ].filter(Boolean),
+      if (receiptsRes.status === "fulfilled") setPaymentReceipts(receiptsData);
+      if (fRes.status === "fulfilled") setFiles(f);
+      if (analyticsRes.status === "fulfilled") setAnalytics(analyticsRes.value);
+      if (recoveryRes.status === "fulfilled") setRecoveryRequests(recoveryData);
+      if (vRes.status === "fulfilled") {
+        setVideoOptions(v);
+        setVideoCategories(
+          Array.from(
+            new Set(
+              [
+                ...v.map((item) => item.category),
+                ...c.map((item) => item.title),
+              ].filter(Boolean),
+            ),
           ),
-        ),
-      );
+        );
+      }
       if (!silent) {
         toast({
           variant: "success",
