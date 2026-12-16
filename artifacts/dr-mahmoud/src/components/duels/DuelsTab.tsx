@@ -292,9 +292,40 @@ export function DuelsTab({
   const [countdownSec, setCountdownSec] = useState<number>(0);
   const [friendQuery, setFriendQuery] = useState<string>("");
   const [friendResults, setFriendResults] = useState<
-    Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number; isOnline: boolean }>
+    Array<{
+      studentId: number;
+      name: string;
+      avatarUrl: string | null;
+      wins: number;
+      totalPoints?: number;
+      isOnline: boolean;
+      inActiveChallenge?: boolean;
+      activeChallengeLabel?: string | null;
+      waitingUnit?: string | null;
+      waitingLesson?: string | null;
+    }>
   >([]);
   const [searchingFriends, setSearchingFriends] = useState<boolean>(false);
+
+  // Instant Top Hub: Available Peers Online Right Now (shown immediately on entering Duels Arena)
+  const [hubPeerQuery, setHubPeerQuery] = useState<string>("");
+  const [hubPeers, setHubPeers] = useState<
+    Array<{
+      studentId: number;
+      name: string;
+      avatarUrl: string | null;
+      wins: number;
+      totalPoints?: number;
+      isOnline: boolean;
+      inActiveChallenge?: boolean;
+      activeChallengeLabel?: string | null;
+      waitingUnit?: string | null;
+      waitingLesson?: string | null;
+    }>
+  >([]);
+  const [hubAvailableCount, setHubAvailableCount] = useState<number>(0);
+  const [loadingHubPeers, setLoadingHubPeers] = useState<boolean>(false);
+  const [hubChallengeLessonKey, setHubChallengeLessonKey] = useState<string>("");
   const [incomingChallenge, setIncomingChallenge] = useState<{
     duelId: number;
     challengerName: string;
@@ -583,16 +614,81 @@ export function DuelsTab({
       } else if (evt.type === "duel:declined") {
         setOutgoingChallenge(null);
         toast({ title: "تم إلغاء التحدي من قبل المنافس" });
+      } else if (evt.type === "duel:presence" || evt.type === "duel:connected") {
+        setHubPresenceTick((t) => t + 1);
       }
     },
     [activeDuelId, loadDuel, loadOverview, loadResult, result?.id, selectedSubject, toast],
   );
+
+  const [hubPresenceTick, setHubPresenceTick] = useState<number>(0);
 
   useDuelsSocket(handleWsEvent);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  const loadHubPeers = useCallback(
+    async (queryText = hubPeerQuery, subj = selectedSubject || overview?.activeSubject || "") => {
+      const trimmed = queryText.trim();
+      if (trimmed.length === 1) return;
+      setLoadingHubPeers(true);
+      try {
+        const qs = new URLSearchParams({
+          q: trimmed,
+          subject: subj,
+        }).toString();
+        const res = await studentApi<{
+          onlineCount: number;
+          availableCount?: number;
+          friends: Array<{
+            studentId: number;
+            name: string;
+            avatarUrl: string | null;
+            wins: number;
+            totalPoints?: number;
+            isOnline: boolean;
+            inActiveChallenge?: boolean;
+            activeChallengeLabel?: string | null;
+            waitingUnit?: string | null;
+            waitingLesson?: string | null;
+          }>;
+        }>(`/api/learning/duels/friends?${qs}`);
+        setHubPeers(res.friends || []);
+        setHubAvailableCount(
+          typeof res.availableCount === "number"
+            ? res.availableCount
+            : (res.friends || []).filter((f) => f.isOnline && !f.inActiveChallenge).length,
+        );
+      } catch {
+        setHubPeers([]);
+        setHubAvailableCount(0);
+      } finally {
+        setLoadingHubPeers(false);
+      }
+    },
+    [hubPeerQuery, overview?.activeSubject, selectedSubject],
+  );
+
+  useEffect(() => {
+    if (view !== "map") return;
+    const t = window.setTimeout(() => {
+      void loadHubPeers(hubPeerQuery, selectedSubject || overview?.activeSubject || "");
+    }, hubPeerQuery.trim().length >= 2 ? 250 : 0);
+    return () => window.clearTimeout(t);
+  }, [view, hubPeerQuery, selectedSubject, overview?.activeSubject, hubPresenceTick, loadHubPeers]);
+
+  // Keep available opponents list fresh every 20s while sitting on Games Arena hub
+  useEffect(() => {
+    if (view !== "map") return;
+    const iv = window.setInterval(() => {
+      if (hubPeerQuery.trim().length < 2) {
+        void loadHubPeers("", selectedSubject || overview?.activeSubject || "");
+      }
+    }, 20_000);
+    return () => window.clearInterval(iv);
+  }, [view, hubPeerQuery, selectedSubject, overview?.activeSubject, loadHubPeers]);
 
   // Auto-join WhatsApp challenge invite link (/platform/duels?joinDuel=123 or ?room=4821&rid=12)
   useEffect(() => {
@@ -681,7 +777,18 @@ export function DuelsTab({
         subject: selectedSubject || overview?.activeSubject || "",
       }).toString();
       void studentApi<{
-        friends: Array<{ studentId: number; name: string; avatarUrl: string | null; wins: number; isOnline: boolean }>;
+        friends: Array<{
+          studentId: number;
+          name: string;
+          avatarUrl: string | null;
+          wins: number;
+          totalPoints?: number;
+          isOnline: boolean;
+          inActiveChallenge?: boolean;
+          activeChallengeLabel?: string | null;
+          waitingUnit?: string | null;
+          waitingLesson?: string | null;
+        }>;
       }>(`/api/learning/duels/friends?${qs}`)
         .then((res) => setFriendResults(res.friends || []))
         .catch(() => setFriendResults([]))
@@ -1124,8 +1231,9 @@ export function DuelsTab({
     }
   };
 
-  const handleChallengeOpponent = async (opponentId: number) => {
-    if (!selectedLesson || !activeSubject) return;
+  const handleChallengeOpponent = async (opponentId: number, lessonOverride?: DuelLessonCard | null) => {
+    const targetLesson = lessonOverride || selectedLesson || nextActiveLesson;
+    if (!targetLesson || !activeSubject) return;
     if (outgoingChallenge?.opponentId === opponentId) {
       toast({
         title: "دعوتك وصلت بالفعل!",
@@ -1147,8 +1255,8 @@ export function DuelsTab({
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: selectedLesson.unit,
-          lesson: selectedLesson.lesson,
+          unit: targetLesson.unit,
+          lesson: targetLesson.lesson,
           opponentId,
           questionCount: selectedQuestionCount,
           questionFilter: selectedQuestionFilter,
@@ -1163,7 +1271,7 @@ export function DuelsTab({
           duelId: res.duelId,
           opponentId,
           opponentName: oppName,
-          lesson: res.lesson || selectedLesson.lesson,
+          lesson: res.lesson || targetLesson.lesson,
           expiresAt: res.expiresAt ?? null,
         });
         toast({
@@ -3842,7 +3950,11 @@ export function DuelsTab({
                         </p>
                       </div>
                     </div>
-                    {fr.isOnline ? (
+                    {fr.isOnline && fr.inActiveChallenge ? (
+                      <span className="shrink-0 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2.5 py-1 text-[10px] font-black">
+                        {fr.activeChallengeLabel || "في تحدي الآن"}
+                      </span>
+                    ) : fr.isOnline ? (
                       <Button
                         size="sm"
                         disabled={challengingId === fr.studentId || outgoingChallenge?.opponentId === fr.studentId}
@@ -4679,6 +4791,183 @@ export function DuelsTab({
             <span className="truncate">سجلي</span>
           </button>
         </div>
+      </div>
+
+      {/* Instant Available Classmates Online Panel (Visible immediately on entering Arena) */}
+      <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-500/30 bg-card p-4 space-y-3 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <h2 className="text-sm sm:text-base font-black text-foreground truncate">
+              مين متاح للتحدي دلوقتي؟
+            </h2>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-black shrink-0 ${
+                hubAvailableCount > 0
+                  ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {hubAvailableCount} متاح الآن
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={loadingHubPeers}
+            onClick={() => void loadHubPeers(hubPeerQuery, selectedSubject || overview?.activeSubject || "")}
+            className="h-8 px-2.5 rounded-xl border border-border bg-background hover:bg-muted text-[11px] font-extrabold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingHubPeers ? "animate-spin text-[#2563EB]" : ""}`} />
+            تحديث
+          </button>
+        </div>
+
+        {/* Quick Peer Search + Lesson Picker for 1-Click Direct Challenge */}
+        {(() => {
+          const unlockedLessons = (overview?.units || []).flatMap((u) =>
+            u.lessons.filter((l) => l.unlocked),
+          );
+          const pickedHubLesson =
+            unlockedLessons.find((l) => `${l.unit}|||${l.lesson}` === hubChallengeLessonKey) ||
+            nextActiveLesson ||
+            unlockedLessons[0] ||
+            null;
+
+          return (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={hubPeerQuery}
+                    onChange={(e) => setHubPeerQuery(e.target.value)}
+                    placeholder="ابحث عن زميلك بالاسم لتحديه..."
+                    className="w-full h-9 rounded-xl border border-border bg-background pr-8 pl-3 text-xs font-semibold focus:outline-none focus:border-[#2563EB]"
+                  />
+                </div>
+                {unlockedLessons.length > 0 && (
+                  <select
+                    value={pickedHubLesson ? `${pickedHubLesson.unit}|||${pickedHubLesson.lesson}` : ""}
+                    onChange={(e) => setHubChallengeLessonKey(e.target.value)}
+                    aria-label="الدرس المختار للتحدي المباشر"
+                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs font-bold truncate"
+                  >
+                    {unlockedLessons.map((l) => (
+                      <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
+                        التحدي على: {l.lesson}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {loadingHubPeers && hubPeers.length === 0 ? (
+                <div className="py-4 flex items-center justify-center gap-2 text-xs text-muted-foreground font-bold">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#2563EB]" />
+                  جاري البحث عن المتاحين للتحدي الآن...
+                </div>
+              ) : hubPeers.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-muted/25 p-3.5 text-center space-y-1.5">
+                  <p className="text-xs font-bold text-foreground/85">
+                    {hubPeerQuery.trim().length >= 2
+                      ? "مفيش طالب بالاسم ده في نفس المسار."
+                      : "مفيش طلاب فاتحين ساحة التحدي في مسارك في اللحظة دي."}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    ابحث باسم صاحبك فوق أو اعمل «غرفة 1 ضد 1» تحت وابعتله الرابط على واتساب!
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {hubPeers.map((peer) => {
+                    const isOutgoingThis = outgoingChallenge?.opponentId === peer.studentId;
+                    const busyNow = peer.isOnline && peer.inActiveChallenge;
+                    const waitingSpecific =
+                      peer.waitingUnit && peer.waitingLesson
+                        ? unlockedLessons.find(
+                            (l) => l.unit === peer.waitingUnit && l.lesson === peer.waitingLesson,
+                          ) || pickedHubLesson
+                        : pickedHubLesson;
+
+                    return (
+                      <div
+                        key={peer.studentId}
+                        className="rounded-xl border border-border/80 bg-background p-2.5 flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PlayerBadgeAvatar
+                            name={peer.name}
+                            avatarUrl={peer.avatarUrl}
+                            id={peer.studentId}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-foreground truncate">{peer.name}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold mt-0.5">
+                              {busyNow ? (
+                                <span className="text-amber-600 dark:text-amber-400">
+                                  🟡 {peer.activeChallengeLabel || "في تحدي الآن"}
+                                </span>
+                              ) : peer.isOnline ? (
+                                <span className="text-emerald-600 dark:text-emerald-400">
+                                  🟢 متاح للتحدي
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">غير متواجد الآن</span>
+                              )}
+                              <span className="text-muted-foreground">· {peer.wins} فوز</span>
+                            </div>
+                            {peer.waitingLesson && (
+                              <p className="text-[10px] font-bold text-[#2563EB] truncate mt-0.5">
+                                مستني في: {peer.waitingLesson}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {busyNow ? (
+                          <span className="shrink-0 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 px-2 py-1 text-[10px] font-black">
+                            مشغول
+                          </span>
+                        ) : peer.isOnline ? (
+                          <Button
+                            size="sm"
+                            disabled={!waitingSpecific || challengingId === peer.studentId || isOutgoingThis}
+                            onClick={() => void handleChallengeOpponent(peer.studentId, waitingSpecific)}
+                            className={`shrink-0 h-8 rounded-xl text-white font-black text-[11px] px-3 cursor-pointer ${
+                              isOutgoingThis
+                                ? "bg-amber-500 hover:bg-amber-500"
+                                : "bg-emerald-600 hover:bg-emerald-700"
+                            }`}
+                          >
+                            {challengingId === peer.studentId ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : isOutgoingThis ? (
+                              "تم الإرسال"
+                            ) : (
+                              "تحدّاه ⚔️"
+                            )}
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenRoomBuilder("1v1")}
+                            className="shrink-0 h-8 rounded-xl text-[10px] font-extrabold px-2.5 cursor-pointer"
+                          >
+                            دعوة بغرفة
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {/* Stitch Hero 1v1 Live Duel Card */}

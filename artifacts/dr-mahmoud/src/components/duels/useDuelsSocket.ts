@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 export interface IncomingDuelEvent {
   type:
     | "duel:connected"
+    | "duel:presence"
     | "duel:challenge"
     | "duel:started"
     | "duel:progress"

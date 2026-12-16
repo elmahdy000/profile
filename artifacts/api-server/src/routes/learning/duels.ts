@@ -3476,7 +3476,7 @@ router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAcce
   }
 });
 
-// ── 4b. Online Classmates Now + Search by Name (with Real-Time Online Flag) ──
+// ── 4b. Online Classmates Now + Waiting Queue + Search by Name (with Busy/Available Status) ──
 router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
@@ -3485,6 +3485,32 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
     const q = String(req.query.q || "").trim().toLowerCase();
     const onlineIds = getOnlineDuelStudentIds();
     onlineIds.delete(student.id);
+
+    const now = new Date();
+    const waitingQueueRows = await db
+      .select({
+        studentId: duelQueueTable.studentId,
+        unit: duelQueueTable.unit,
+        lesson: duelQueueTable.lesson,
+      })
+      .from(duelQueueTable)
+      .where(
+        and(
+          eq(duelQueueTable.subject, subject),
+          eq(duelQueueTable.track, track),
+          eq(duelQueueTable.status, "waiting"),
+          gt(duelQueueTable.expiresAt, now),
+          ne(duelQueueTable.studentId, student.id),
+        ),
+      )
+      .limit(30);
+
+    const waitingLessonByStudent = new Map<number, { unit: string; lesson: string }>();
+    for (const w of waitingQueueRows) {
+      if (!waitingLessonByStudent.has(w.studentId)) {
+        waitingLessonByStudent.set(w.studentId, { unit: w.unit, lesson: w.lesson });
+      }
+    }
 
     let candidates: Array<{
       id: number;
@@ -3495,12 +3521,16 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
       languageTrack: string | null;
       schoolType: string | null;
       status: string;
+      accessCode: string | null;
     }> = [];
 
     if (q.length < 2) {
-      // No search text -> return classmates who are ONLINE RIGHT NOW in the same track!
-      const onlineArr = Array.from(onlineIds).slice(0, 30);
-      if (onlineArr.length > 0) {
+      // Combine WS-online peers + waiting-queue peers in the same track
+      const combinedIds = Array.from(
+        new Set<number>([...Array.from(onlineIds), ...Array.from(waitingLessonByStudent.keys())]),
+      ).slice(0, 40);
+
+      if (combinedIds.length > 0) {
         candidates = await db
           .select({
             id: studentsTable.id,
@@ -3511,9 +3541,10 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
             languageTrack: studentsTable.languageTrack,
             schoolType: studentsTable.schoolType,
             status: studentsTable.status,
+            accessCode: studentsTable.accessCode,
           })
           .from(studentsTable)
-          .where(and(eq(studentsTable.status, "approved"), inArray(studentsTable.id, onlineArr)));
+          .where(and(eq(studentsTable.status, "approved"), inArray(studentsTable.id, combinedIds)));
       }
     } else {
       candidates = await db
@@ -3526,6 +3557,7 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
           languageTrack: studentsTable.languageTrack,
           schoolType: studentsTable.schoolType,
           status: studentsTable.status,
+          accessCode: studentsTable.accessCode,
         })
         .from(studentsTable)
         .where(
@@ -3535,39 +3567,72 @@ router.get("/learning/duels/friends", requireStudent, requireDuelsAccess, async 
             sql`lower(${studentsTable.name}) LIKE ${`%${q}%`}`,
           ),
         )
-        .limit(25);
+        .limit(30);
     }
 
-    const sameTrack = candidates
-      .filter((c) => getStudentTrack(c) === track)
-      .sort((a, b) => Number(onlineIds.has(b.id)) - Number(onlineIds.has(a.id)))
-      .slice(0, 10);
+    const sameTrackRaw = candidates.filter((c) => getStudentTrack(c) === track);
+    const sameTrackIds = sameTrackRaw.map((c) => c.id);
 
-    const ids = sameTrack.map((c) => c.id);
-    const winsMap = new Map<number, number>();
-    if (ids.length > 0) {
-      const profs = await db
-        .select({ studentId: duelProfilesTable.studentId, wins: duelProfilesTable.wins })
-        .from(duelProfilesTable)
-        .where(
-          and(
-            inArray(duelProfilesTable.studentId, ids),
-            eq(duelProfilesTable.subject, subject),
-            eq(duelProfilesTable.track, track),
-          ),
-        );
-      for (const p of profs) winsMap.set(p.studentId, p.wins);
-    }
+    const [profs, busyMap] = await Promise.all([
+      sameTrackIds.length > 0
+        ? db
+            .select({
+              studentId: duelProfilesTable.studentId,
+              wins: duelProfilesTable.wins,
+              totalPoints: duelProfilesTable.totalPoints,
+            })
+            .from(duelProfilesTable)
+            .where(
+              and(
+                inArray(duelProfilesTable.studentId, sameTrackIds),
+                eq(duelProfilesTable.subject, subject),
+                eq(duelProfilesTable.track, track),
+              ),
+            )
+        : Promise.resolve([]),
+      sameTrackIds.length > 0
+        ? getActiveChallengeStateForStudents(sameTrackIds)
+        : Promise.resolve(new Map<number, { duelId: number; mode: string; modeLabel: string }>()),
+    ]);
+
+    const profileMap = new Map(profs.map((p) => [p.studentId, p]));
+
+    const enriched = sameTrackRaw
+      .map((c) => {
+        const isDemo = String(c.accessCode || "").startsWith("DUEL-DEMO-");
+        const isOnline = onlineIds.has(c.id) || waitingLessonByStudent.has(c.id) || isDemo;
+        const busyInfo = isDemo ? undefined : busyMap.get(c.id);
+        const prof = profileMap.get(c.id);
+        const waitInfo = waitingLessonByStudent.get(c.id) || null;
+        return {
+          studentId: c.id,
+          name: c.name,
+          avatarUrl: c.avatarUrl,
+          wins: prof?.wins ?? 0,
+          totalPoints: prof?.totalPoints ?? 0,
+          isOnline,
+          inActiveChallenge: Boolean(busyInfo),
+          activeChallengeLabel: busyInfo?.modeLabel ?? null,
+          waitingUnit: waitInfo?.unit ?? null,
+          waitingLesson: waitInfo?.lesson ?? null,
+          isDemoOpponent: isDemo,
+        };
+      })
+      // Available & real online students first, then busy online students, then offline search results
+      .sort((a, b) => {
+        const scoreA = (a.isOnline ? 4 : 0) + (a.isOnline && !a.inActiveChallenge ? 2 : 0) + (a.waitingLesson ? 1 : 0);
+        const scoreB = (b.isOnline ? 4 : 0) + (b.isOnline && !b.inActiveChallenge ? 2 : 0) + (b.waitingLesson ? 1 : 0);
+        return scoreB - scoreA || b.totalPoints - a.totalPoints;
+      })
+      .slice(0, 16);
+
+    const onlineCount = enriched.filter((c) => c.isOnline).length;
+    const availableCount = enriched.filter((c) => c.isOnline && !c.inActiveChallenge).length;
 
     res.json({
-      onlineCount: sameTrack.filter((c) => onlineIds.has(c.id)).length,
-      friends: sameTrack.map((c) => ({
-        studentId: c.id,
-        name: c.name,
-        avatarUrl: c.avatarUrl,
-        wins: winsMap.get(c.id) ?? 0,
-        isOnline: onlineIds.has(c.id),
-      })),
+      onlineCount,
+      availableCount,
+      friends: enriched,
     });
   } catch (err) {
     next(err);

@@ -22,6 +22,7 @@ async function isDuelsPublicInDb(): Promise<boolean> {
 export interface DuelWsEvent {
   type:
     | "duel:connected"
+    | "duel:presence"
     | "duel:challenge"
     | "duel:started"
     | "duel:progress"
@@ -30,6 +31,20 @@ export interface DuelWsEvent {
     | "duel:lobby_update"
     | "pong";
   payload?: Record<string, unknown>;
+}
+
+let presenceTimer: ReturnType<typeof setTimeout> | null = null;
+function schedulePresenceBroadcast() {
+  if (presenceTimer) return;
+  presenceTimer = setTimeout(() => {
+    presenceTimer = null;
+    const evt: DuelWsEvent = { type: "duel:presence", payload: { ts: Date.now() } };
+    for (const set of studentSockets.values()) {
+      for (const ws of set) {
+        safeSend(ws, evt);
+      }
+    }
+  }, 1500);
 }
 
 const studentSockets = new Map<number, Set<WebSocket>>();
@@ -174,6 +189,7 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
     set.add(ws);
 
     safeSend(ws, { type: "duel:connected", payload: { studentId, connectedAt: Date.now() } });
+    schedulePresenceBroadcast();
 
     ws.on("message", (raw) => {
       try {
@@ -192,6 +208,7 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
         current.delete(ws);
         if (current.size === 0) studentSockets.delete(studentId);
       }
+      schedulePresenceBroadcast();
     });
 
     ws.on("error", () => {
@@ -200,6 +217,7 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
         current.delete(ws);
         if (current.size === 0) studentSockets.delete(studentId);
       }
+      schedulePresenceBroadcast();
     });
   });
 
