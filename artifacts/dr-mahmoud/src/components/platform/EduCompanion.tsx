@@ -44,6 +44,16 @@ interface EduCompanionProps {
   onOpenKholasaLesson: (unit: string, lesson: string) => void;
 }
 
+interface EduMissingItem {
+  id: string;
+  title: string;
+  detail: string;
+  actionLabel: string;
+  targetTab: "quizzes" | "mistakes" | "diagnostic" | "kholasa" | "essay-exams" | "duels" | "mastaba" | "edu-quick-quiz";
+  lessonTarget?: { unit: string; lesson: string };
+  severity: "urgent" | "important" | "tip";
+}
+
 interface EduStatusResponse {
   track: "ar" | "en";
   unresolvedMistakes: number;
@@ -80,6 +90,8 @@ interface EduStatusResponse {
     lesson: string;
     pct: number;
   } | null;
+  missingChecklist?: EduMissingItem[];
+  missingSummaryText?: string;
 }
 
 interface EduSearchResult {
@@ -554,15 +566,21 @@ export function EduCompanion({
     }
     initialMoodAnnouncedRef.current = true;
     if (status.moodState === "sad") {
+      const topGap = status.missingChecklist?.[0];
       triggerCelebration(
-        `زعلان منك يا ${firstName} 😔`,
-        "ماحلّيتش كتير اليومين دول! يلا 5 أسئلة دلوقتي وهفرح بيك وأرجع أزرق تاني 💪",
+        `بقالنا يومين غايبين يا ${firstName} 😔`,
+        topGap
+          ? `عشان الدنيا تبقى تمام: ${status.missingSummaryText || topGap.title}`
+          : "حلّ بس كام سؤال سريع أو ادخل تراجع الناقصك عشان نرجع بقوة 💪",
         "sad",
       );
     } else if (status.moodState === "proud") {
+      const pendingUrgent = (status.missingChecklist || []).find((m) => m.severity !== "tip");
       triggerCelebration(
         `جامد يا ${firstName}! 🔥`,
-        `حلّيت ${status.solvedLast48h ?? 0} سؤال اليومين دول — مستواك في الطالع، مكملين!`,
+        pendingUrgent
+          ? `حلّيت ${status.solvedLast48h ?? 0} سؤال اليومين دول — باقي بس: ${pendingUrgent.title}!`
+          : `حلّيت ${status.solvedLast48h ?? 0} سؤال اليومين دول — مستواك في التمام، مكملين!`,
         "happy",
       );
     }
@@ -729,29 +747,58 @@ export function EduCompanion({
     const isCorrect = optIdx === quickQ.correctIndex;
     if (isCorrect) {
       setShakeTick((t) => t + 1);
-      setStatus((prev) => {
-        if (!prev) return prev;
-        const nextSolved = (prev.solvedLast48h ?? 0) + 1;
-        const nextToday = (prev.solvedToday ?? 0) + 1;
-        const nextTotal = (prev.totalSolvedEver ?? 0) + 1;
-        const nextStreak = prev.streakAtRisk ? (prev.streakDays ?? 0) + 1 : Math.max(prev.streakDays ?? 0, 1);
-        const nextMood = nextSolved >= 12 ? "proud" : nextSolved >= 5 ? "normal" : prev.moodState;
-        return {
-          ...prev,
-          solvedLast48h: nextSolved,
-          solvedToday: nextToday,
-          totalSolvedEver: nextTotal,
-          streakDays: nextStreak,
-          streakAtRisk: false,
-          moodState: nextMood,
-        };
-      });
     }
+    setStatus((prev) => {
+      if (!prev) return prev;
+      const nextSolved = (prev.solvedLast48h ?? 0) + 1;
+      const nextToday = (prev.solvedToday ?? 0) + 1;
+      const nextTotal = (prev.totalSolvedEver ?? 0) + 1;
+      const nextStreak = prev.streakAtRisk ? (prev.streakDays ?? 0) + 1 : Math.max(prev.streakDays ?? 0, 1);
+      const nextMood = nextSolved >= 10 ? "proud" : "normal";
+      return {
+        ...prev,
+        solvedLast48h: nextSolved,
+        solvedToday: nextToday,
+        totalSolvedEver: nextTotal,
+        streakDays: nextStreak,
+        streakAtRisk: false,
+        moodState: nextMood,
+      };
+    });
     void studentApi("/api/learning/edu/quick-answer", {
       method: "POST",
       body: JSON.stringify({ questionBankId: quickQ.questionBankId, selectedOption: optIdx }),
-    }).catch(() => {});
+    })
+      .then(() => fetchStatus())
+      .catch(() => {});
   };
+
+  const handleMissingAction = useCallback(
+    (item: EduMissingItem) => {
+      if (item.targetTab === "edu-quick-quiz") {
+        setMode("quiz");
+        return;
+      }
+      setOpen(false);
+      if (item.targetTab === "kholasa" && item.lessonTarget) {
+        onOpenKholasaLesson(item.lessonTarget.unit, item.lessonTarget.lesson);
+        return;
+      }
+      if (item.targetTab === "essay-exams" && item.lessonTarget) {
+        onNavigateTab("essay-exams");
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("edu:launch-essay-coach", {
+              detail: item.lessonTarget,
+            }),
+          );
+        }, 80);
+        return;
+      }
+      onNavigateTab(item.targetTab);
+    },
+    [onNavigateTab, onOpenKholasaLesson],
+  );
 
   const handleAskDrMahmoud = () => {
     const wa = (status?.whatsappNumber || "201066711545").replace(/\D/g, "") || "201066711545";
@@ -885,7 +932,13 @@ export function EduCompanion({
                     : { duration: 3, repeat: Infinity, ease: "easeInOut" }
                 }
                 aria-label="إيدو — اسحبه لأي مكان أو اضغط لفتحه"
-                title={isSadMood ? "إيدو زعلان منك — اضغط نصالحه بـ 5 أسئلة!" : "اسحب إيدو لأي مكان في الشاشة أو اضغط عليه لفتحه"}
+                title={
+                  isSadMood
+                    ? status?.missingSummaryText
+                      ? `إيدو قلقان عليك — اللي ناقصك: ${status.missingSummaryText}`
+                      : "إيدو قلقان عليك — اضغط شوف إيه اللي ناقصك!"
+                    : "اسحب إيدو لأي مكان في الشاشة أو اضغط عليه لفتحه"
+                }
                 className={`relative h-[64px] w-[58px] sm:h-[70px] sm:w-[64px] shrink-0 grid place-items-center focus:outline-none ${
                   dragging ? "cursor-grabbing scale-105" : "cursor-grab"
                 }`}
@@ -989,7 +1042,7 @@ export function EduCompanion({
                   }`}
                 >
                   <Move className="h-2.5 w-2.5 opacity-80" />
-                  {isSadMood ? "زعلان" : streakDays > 0 ? `إيدو 🔥${streakDays}` : "إيدو"}
+                  {isSadMood ? "قلقان" : streakDays > 0 ? `إيدو 🔥${streakDays}` : "إيدو"}
                 </span>
               </motion.button>
             </div>
@@ -1024,11 +1077,11 @@ export function EduCompanion({
                     onClick={() => {
                       setCelebration(null);
                       setOpen(true);
-                      setMode("quiz");
+                      setMode("coach");
                     }}
                     className="mt-1 w-full h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black cursor-pointer"
                   >
-                    يلا نحل ونصالح إيدو 💪
+                    ورّيني إيه اللي ناقصني 👀
                   </button>
                 )}
               </motion.div>
@@ -1203,34 +1256,107 @@ export function EduCompanion({
                         </motion.div>
                       )}
 
-                      {/* Empathetic Mood Banner inside Coach Tab */}
+                      {/* Clear Status & Actionable "What You're Missing" Coach Section */}
                       {isSadMood ? (
-                        <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50/80 dark:bg-rose-500/15 p-3 space-y-2">
+                        <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50/85 dark:bg-rose-500/15 p-3 space-y-2">
                           <p className="text-xs font-black text-rose-800 dark:text-rose-200">
                             {gender === "girl"
-                              ? `زعلان منك يا بطلة ${firstName} 😔 (حلّيتي ${status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)`
-                              : `زعلان منك يا بطل ${firstName} 😔 (حلّيت ${status?.solvedLast48h ?? 0} سؤال بس اليومين دول!)`}
+                              ? `قلقان عليكي يا ${firstName} 😔 (بقالك يومين ما حلّيتيش!)`
+                              : `قلقان عليك يا ${firstName} 😔 (بقالك يومين ما حلّيتش!)`}
                           </p>
-                          <p className="text-[11px] text-rose-900/85 dark:text-rose-200/85 leading-relaxed">
-                            {gender === "girl"
-                              ? "يلا شدي حيلك وحلي 5 أسئلة سريعة دلوقتي — وأنا هرجع مبسوط بيكي فوراً!"
-                              : "يلا شد حيلك وحل 5 أسئلة سريعة دلوقتي — وأنا هرجع مبسوط بيك فوراً!"}
+                          <p className="text-[11px] text-rose-900/90 dark:text-rose-200/90 leading-relaxed">
+                            عشان الدنيا تبقى تمام وترجعي/ترجع في الأمان، خلّص اللي ناقصك تحت ده الأول:
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => setMode("quiz")}
-                            className="w-full h-8 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
-                          >
-                            يلا نصالح إيدو بسؤال سريع ⚡
-                          </button>
+                          {status?.missingChecklist && status.missingChecklist.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleMissingAction(status.missingChecklist![0])}
+                              className="w-full h-8 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                            >
+                              ابدأ بأهم حاجة: {status.missingChecklist[0].actionLabel} ⚡
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setMode("quiz")}
+                              className="w-full h-8 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                            >
+                              حل سؤال سريع دلوقتي ⚡
+                            </button>
+                          )}
                         </div>
                       ) : isProudMood ? (
-                        <div className="rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5">
+                        <div className="rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5 space-y-1">
                           <p className="text-xs font-black text-emerald-800 dark:text-emerald-300">
                             {gender === "girl"
                               ? `شاطرة جداً يا ${firstName}! ✨ حلّيتي ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيكي!`
                               : `جامد يا ${firstName}! 🔥 حلّيت ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيك!`}
                           </p>
+                          {status?.missingChecklist && status.missingChecklist.length > 0 && (
+                            <p className="text-[10.5px] font-bold text-emerald-900/80 dark:text-emerald-200/80">
+                              عشان تقفّل الـ 100%: شوف الحاجات البسيطة اللي ناقصاك تحت ↓
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {/* Concrete "What You Need to Complete" Checklist */}
+                      {status?.missingChecklist && status.missingChecklist.length > 0 ? (
+                        <div className="rounded-2xl border border-amber-200/90 dark:border-amber-500/35 bg-amber-50/45 dark:bg-amber-500/10 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-black text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                              <Compass className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              اللي ناقصك عشان الدنيا تبقى تمام
+                            </p>
+                            <span className="rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-black">
+                              {status.missingChecklist.length} {status.missingChecklist.length === 1 ? "مهمة" : "مهام"}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {status.missingChecklist.map((item) => {
+                              const badgeClass =
+                                item.severity === "urgent"
+                                  ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200"
+                                  : item.severity === "important"
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"
+                                    : "bg-blue-100 text-[#1D4ED8] dark:bg-blue-500/20 dark:text-blue-200";
+                              const badgeLabel =
+                                item.severity === "urgent" ? "مهم جداً" : item.severity === "important" ? "مهم" : "تظبيط";
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="rounded-xl border border-border/70 bg-card/90 p-2.5 space-y-1.5"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="text-[11px] font-black text-foreground leading-snug">{item.title}</p>
+                                    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-black ${badgeClass}`}>
+                                      {badgeLabel}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10.5px] text-muted-foreground leading-relaxed">{item.detail}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMissingAction(item)}
+                                    className="w-full h-7 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[10.5px] font-extrabold transition cursor-pointer"
+                                  >
+                                    {item.actionLabel}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : status ? (
+                        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 flex items-start gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <p className="text-xs font-black text-emerald-800 dark:text-emerald-200">
+                              كله تمام يا {firstName}! 🎉
+                            </p>
+                            <p className="text-[10.5px] text-emerald-900/80 dark:text-emerald-200/80 leading-relaxed">
+                              ما عندكش لا امتحانات متأخرة ولا واجبات ناقصة ولا أخطاء متراكمة — كمّل تحدي صحابك أو مراجعة الزتونة!
+                            </p>
+                          </div>
                         </div>
                       ) : null}
 
@@ -1482,104 +1608,108 @@ export function EduCompanion({
                         </div>
                       )}
 
-                      {/* In-Progress Diagnostic Resume */}
-                      {status?.inProgressDiagnostic && (
-                        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-3 space-y-2">
-                          <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
-                            <Target className="h-3.5 w-3.5" />
-                            تقييمك الشامل مستنّيك!
-                          </p>
-                          <p className="text-[11px] text-foreground/85">
-                            جاوبت {status.inProgressDiagnostic.answeredCount} من {status.inProgressDiagnostic.totalQuestions} سؤال — كمل عشان أطلّعلك خطة مذاكرتك.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              onNavigateTab("diagnostic");
-                            }}
-                            className="w-full h-8 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer"
-                          >
-                            استكمل التقييم الآن
-                          </button>
-                        </div>
-                      )}
+                      {!status?.missingChecklist && (
+                        <>
+                          {/* In-Progress Diagnostic Resume */}
+                          {status?.inProgressDiagnostic && (
+                            <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-3 space-y-2">
+                              <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
+                                <Target className="h-3.5 w-3.5" />
+                                تقييمك الشامل مستنّيك!
+                              </p>
+                              <p className="text-[11px] text-foreground/85">
+                                جاوبت {status.inProgressDiagnostic.answeredCount} من {status.inProgressDiagnostic.totalQuestions} سؤال — كمل عشان أطلّعلك خطة مذاكرتك.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpen(false);
+                                  onNavigateTab("diagnostic");
+                                }}
+                                className="w-full h-8 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                استكمل التقييم الآن
+                              </button>
+                            </div>
+                          )}
 
-                      {/* Active Study Plan Next Step */}
-                      {status?.nextPlanStep ? (
-                        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 space-y-2">
-                          <span className="text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
-                            <Calendar className="h-3.5 w-3.5" />
-                            مهمتك الجاية ({status.nextPlanStep.progressPct}%)
-                          </span>
-                          <p className="text-xs font-extrabold text-foreground">{status.nextPlanStep.title}</p>
-                          <p className="text-[11px] text-muted-foreground">{status.nextPlanStep.stepLabel}</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              if (status.nextPlanStep!.kind === "kholasa") {
-                                onOpenKholasaLesson(status.nextPlanStep!.unit, status.nextPlanStep!.lesson);
-                              } else if (status.nextPlanStep!.kind === "mistakes") {
-                                onNavigateTab("mistakes");
-                              } else if (status.nextPlanStep!.kind === "essay") {
-                                onNavigateTab("essay-exams");
-                                setTimeout(() => {
-                                  window.dispatchEvent(
-                                    new CustomEvent("edu:launch-essay-coach", {
-                                      detail: {
-                                        unit: status.nextPlanStep!.unit,
-                                        lesson: status.nextPlanStep!.lesson,
-                                      },
-                                    }),
-                                  );
-                                }, 80);
-                              } else {
-                                onNavigateTab("duels");
-                              }
-                            }}
-                            className="w-full h-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
-                          >
-                            نفّذ المهمة دلوقتي
-                          </button>
-                        </div>
-                      ) : !status?.inProgressDiagnostic && !status?.hasCompletedDiagnostic ? (
-                        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 p-3 space-y-2">
-                          <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">ابدأ من هنا يا {firstName}!</p>
-                          <p className="text-[11px] text-foreground/85 leading-relaxed">
-                            لسه ما عملتش «التقييم الشامل» — ادخله دلوقتي وهطلعلك أضعف دروسك وخطة مذاكرة يوم بيوم.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              onNavigateTab("diagnostic");
-                            }}
-                            className="w-full h-8 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer"
-                          >
-                            افتح التقييم الشامل
-                          </button>
-                        </div>
-                      ) : null}
+                          {/* Active Study Plan Next Step */}
+                          {status?.nextPlanStep ? (
+                            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 p-3 space-y-2">
+                              <span className="text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                                <Calendar className="h-3.5 w-3.5" />
+                                مهمتك الجاية ({status.nextPlanStep.progressPct}%)
+                              </span>
+                              <p className="text-xs font-extrabold text-foreground">{status.nextPlanStep.title}</p>
+                              <p className="text-[11px] text-muted-foreground">{status.nextPlanStep.stepLabel}</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpen(false);
+                                  if (status.nextPlanStep!.kind === "kholasa") {
+                                    onOpenKholasaLesson(status.nextPlanStep!.unit, status.nextPlanStep!.lesson);
+                                  } else if (status.nextPlanStep!.kind === "mistakes") {
+                                    onNavigateTab("mistakes");
+                                  } else if (status.nextPlanStep!.kind === "essay") {
+                                    onNavigateTab("essay-exams");
+                                    setTimeout(() => {
+                                      window.dispatchEvent(
+                                        new CustomEvent("edu:launch-essay-coach", {
+                                          detail: {
+                                            unit: status.nextPlanStep!.unit,
+                                            lesson: status.nextPlanStep!.lesson,
+                                          },
+                                        }),
+                                      );
+                                    }, 80);
+                                  } else {
+                                    onNavigateTab("duels");
+                                  }
+                                }}
+                                className="w-full h-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                نفّذ المهمة دلوقتي
+                              </button>
+                            </div>
+                          ) : !status?.inProgressDiagnostic && !status?.hasCompletedDiagnostic ? (
+                            <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 p-3 space-y-2">
+                              <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">ابدأ من هنا يا {firstName}!</p>
+                              <p className="text-[11px] text-foreground/85 leading-relaxed">
+                                لسه ما عملتش «التقييم الشامل» — ادخله دلوقتي وهطلعلك أضعف دروسك وخطة مذاكرة يوم بيوم.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpen(false);
+                                  onNavigateTab("diagnostic");
+                                }}
+                                className="w-full h-8 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                افتح التقييم الشامل
+                              </button>
+                            </div>
+                          ) : null}
 
-                      {/* Weakest Lesson Quick Jump */}
-                      {status?.weakestLesson && status.weakestLesson.pct < 80 && (
-                        <div className="rounded-2xl border border-border bg-background p-3 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-[11px] text-muted-foreground font-bold">أضعف درس عندك ({status.weakestLesson.pct}%)</p>
-                            <p className="text-xs font-extrabold text-foreground truncate">{status.weakestLesson.lesson}</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              onOpenKholasaLesson(status.weakestLesson!.unit, status.weakestLesson!.lesson);
-                            }}
-                            className="shrink-0 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 border border-blue-200/70 px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer"
-                          >
-                            افتح الزتونة
-                          </button>
-                        </div>
+                          {/* Weakest Lesson Quick Jump */}
+                          {status?.weakestLesson && status.weakestLesson.pct < 80 && (
+                            <div className="rounded-2xl border border-border bg-background p-3 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[11px] text-muted-foreground font-bold">أضعف درس عندك ({status.weakestLesson.pct}%)</p>
+                                <p className="text-xs font-extrabold text-foreground truncate">{status.weakestLesson.lesson}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpen(false);
+                                  onOpenKholasaLesson(status.weakestLesson!.unit, status.weakestLesson!.lesson);
+                                }}
+                                className="shrink-0 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 border border-blue-200/70 px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer"
+                              >
+                                افتح الزتونة
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
 
                       {/* Quick Shortcuts Row */}

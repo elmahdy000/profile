@@ -7,6 +7,8 @@ import {
   essayQuestionBankTable,
   lessonKholasaMaterialsTable,
   questionBankTable,
+  quizAttemptsTable,
+  selfAssessmentSessionsTable,
   siteSettingsTable,
   studentDailyChallengesTable,
   studentEssayPracticeAttemptsTable,
@@ -21,6 +23,7 @@ import {
 import { requireAdmin } from "../../middleware/auth";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
 import { getCairoDayKey, recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
+import { computeStudentProgressCounters, ensureProgressCountersSchema } from "./progress-counters";
 import { getStudentTrack } from "./shared";
 
 const router: IRouter = Router();
@@ -1244,10 +1247,47 @@ router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res
 });
 
 // ── 7. EDU (إيدو) SMART ASSISTANT ENDPOINTS ──────────────────────────────────
+let eduQuickAnswersSchemaPromise: Promise<void> | null = null;
+function ensureEduQuickAnswersSchema(): Promise<void> {
+  if (eduQuickAnswersSchemaPromise) return eduQuickAnswersSchemaPromise;
+  eduQuickAnswersSchemaPromise = (async () => {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS edu_quick_answers (
+        id SERIAL PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        question_bank_id INTEGER NOT NULL,
+        selected_option INTEGER NOT NULL,
+        is_correct BOOLEAN NOT NULL DEFAULT false,
+        answered_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS idx_edu_quick_answers_student_at
+      ON edu_quick_answers (student_id, answered_at DESC);
+    `);
+  })().catch((err) => {
+    eduQuickAnswersSchemaPromise = null;
+    throw err;
+  });
+  return eduQuickAnswersSchemaPromise;
+}
+
+export interface EduMissingItem {
+  id: string;
+  title: string;
+  detail: string;
+  actionLabel: string;
+  targetTab: "quizzes" | "mistakes" | "diagnostic" | "kholasa" | "essay-exams" | "duels" | "mastaba" | "edu-quick-quiz";
+  lessonTarget?: { unit: string; lesson: string };
+  severity: "urgent" | "important" | "tip";
+}
+
 router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getDiagnosticTrack(student);
+
+    await Promise.all([ensureProgressCountersSchema(), ensureEduQuickAnswersSchema()]);
 
     const todayKey = getCairoDayKey();
     const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
@@ -1258,9 +1298,22 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       mistakeRow,
       dailyRow,
       waRow,
-      recentAnswersRow,
-      totalEverRow,
-      recentDaysRows,
+      recentDuelRow,
+      totalDuelRow,
+      recentDuelDaysRows,
+      recentKholasaRow,
+      totalKholasaRow,
+      recentKholasaDaysRows,
+      recentQuizRow,
+      totalQuizRow,
+      recentQuizDaysRows,
+      recentEduQuickRow,
+      totalEduQuickRow,
+      recentEduQuickDaysRows,
+      essayStatsRow,
+      recentEssayRow,
+      recentSelfAssessRow,
+      progressCounters,
     ] = await Promise.all([
       db
         .select()
@@ -1337,14 +1390,138 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
           ),
         )
         .groupBy(sql`to_char(${duelAnswersTable.answeredAt} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`),
+      db.execute(sql`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE is_correct = true)::int AS correct
+        FROM student_lesson_solved_questions
+        WHERE student_id = ${student.id} AND solved_at >= ${fortyEightHoursAgo}
+      `),
+      db.execute(sql`
+        SELECT count(*)::int AS total
+        FROM student_lesson_solved_questions
+        WHERE student_id = ${student.id}
+      `),
+      db.execute(sql`
+        SELECT
+          to_char(solved_at AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD') AS day_key,
+          count(*)::int AS cnt
+        FROM student_lesson_solved_questions
+        WHERE student_id = ${student.id} AND solved_at >= ${thirtyDaysAgo}
+        GROUP BY to_char(solved_at AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')
+      `),
+      db
+        .select({
+          total: sql<number>`coalesce(sum(greatest(coalesce(jsonb_array_length(${quizAttemptsTable.answers}), 1), 1)), 0)::int`,
+        })
+        .from(quizAttemptsTable)
+        .where(
+          and(
+            eq(quizAttemptsTable.studentId, student.id),
+            gte(quizAttemptsTable.createdAt, fortyEightHoursAgo),
+          ),
+        )
+        .then((r) => r[0]),
+      db
+        .select({
+          total: sql<number>`coalesce(sum(greatest(coalesce(jsonb_array_length(${quizAttemptsTable.answers}), 1), 1)), 0)::int`,
+        })
+        .from(quizAttemptsTable)
+        .where(eq(quizAttemptsTable.studentId, student.id))
+        .then((r) => r[0]),
+      db
+        .select({
+          dayKey: sql<string>`to_char(${quizAttemptsTable.createdAt} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`,
+          cnt: sql<number>`coalesce(sum(greatest(coalesce(jsonb_array_length(${quizAttemptsTable.answers}), 1), 1)), 0)::int`,
+        })
+        .from(quizAttemptsTable)
+        .where(
+          and(
+            eq(quizAttemptsTable.studentId, student.id),
+            gte(quizAttemptsTable.createdAt, thirtyDaysAgo),
+          ),
+        )
+        .groupBy(sql`to_char(${quizAttemptsTable.createdAt} AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')`),
+      db.execute(sql`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE is_correct = true)::int AS correct
+        FROM edu_quick_answers
+        WHERE student_id = ${student.id} AND answered_at >= ${fortyEightHoursAgo}
+      `),
+      db.execute(sql`
+        SELECT count(*)::int AS total
+        FROM edu_quick_answers
+        WHERE student_id = ${student.id}
+      `),
+      db.execute(sql`
+        SELECT
+          to_char(answered_at AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD') AS day_key,
+          count(*)::int AS cnt
+        FROM edu_quick_answers
+        WHERE student_id = ${student.id} AND answered_at >= ${thirtyDaysAgo}
+        GROUP BY to_char(answered_at AT TIME ZONE 'Africa/Cairo', 'YYYY-MM-DD')
+      `),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          avgPct: sql<number>`coalesce(round(avg(${studentEssayPracticeAttemptsTable.scorePct}))::int, 0)`,
+          weakCnt: sql<number>`count(*) filter (where ${studentEssayPracticeAttemptsTable.needsReview} = true)::int`,
+        })
+        .from(studentEssayPracticeAttemptsTable)
+        .where(eq(studentEssayPracticeAttemptsTable.studentId, student.id))
+        .then((r) => r[0])
+        .catch(() => null),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+        })
+        .from(studentEssayPracticeAttemptsTable)
+        .where(
+          and(
+            eq(studentEssayPracticeAttemptsTable.studentId, student.id),
+            gte(studentEssayPracticeAttemptsTable.createdAt, fortyEightHoursAgo),
+          ),
+        )
+        .then((r) => r[0])
+        .catch(() => null),
+      db
+        .select({
+          total: sql<number>`coalesce(sum(coalesce(jsonb_array_length(${selfAssessmentSessionsTable.answers}), 0)), 0)::int`,
+        })
+        .from(selfAssessmentSessionsTable)
+        .where(
+          and(
+            eq(selfAssessmentSessionsTable.studentId, student.id),
+            gte(selfAssessmentSessionsTable.createdAt, fortyEightHoursAgo),
+          ),
+        )
+        .then((r) => r[0])
+        .catch(() => null),
+      computeStudentProgressCounters(student as typeof studentsTable.$inferSelect).catch(() => null),
     ]);
     const whatsappDigits = String(waRow?.value || "201066711545").replace(/\D/g, "") || "201066711545";
 
-    // Compute real Cairo-timezone Streak & totalSolvedEver
+    const kholasaRecent = ((recentKholasaRow.rows?.[0] || {}) as { total?: number; correct?: number });
+    const kholasaEver = ((totalKholasaRow.rows?.[0] || {}) as { total?: number });
+    const kholasaDays = (recentKholasaDaysRows.rows || []) as Array<{ day_key?: string; cnt?: number }>;
+    const eduQuickRecent = ((recentEduQuickRow.rows?.[0] || {}) as { total?: number; correct?: number });
+    const eduQuickEver = ((totalEduQuickRow.rows?.[0] || {}) as { total?: number });
+    const eduQuickDays = (recentEduQuickDaysRows.rows || []) as Array<{ day_key?: string; cnt?: number }>;
+
+    // Compute real Cairo-timezone Streak & totalSolvedEver across ALL activity sources
     const dayCounts = new Map<string, number>();
-    for (const r of recentDaysRows) {
-      if (r.dayKey) dayCounts.set(r.dayKey, (dayCounts.get(r.dayKey) ?? 0) + (r.cnt ?? 0));
-    }
+    const addDayRows = (rows: Array<{ dayKey?: string | null; day_key?: string | null; cnt?: number | null }>) => {
+      for (const r of rows) {
+        const key = r.dayKey || r.day_key;
+        if (key) dayCounts.set(key, (dayCounts.get(key) ?? 0) + Number(r.cnt ?? 0));
+      }
+    };
+    addDayRows(recentDuelDaysRows);
+    addDayRows(kholasaDays);
+    addDayRows(recentQuizDaysRows);
+    addDayRows(eduQuickDays);
+
     let allDiagAnswers = 0;
     let recentDiagAnswers = 0;
     for (const a of attempts) {
@@ -1361,14 +1538,25 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         }
       }
     }
+
+    const essayAttemptsCount = essayStatsRow?.total ?? 0;
+    const essayWeakCount = essayStatsRow?.weakCnt ?? 0;
+    const essayAvgPct = essayAttemptsCount > 0 ? (essayStatsRow?.avgPct ?? 0) : null;
+
     const solvedToday = dayCounts.get(todayKey) ?? 0;
-    const totalSolvedEver = (totalEverRow?.total ?? 0) + allDiagAnswers;
+    const totalSolvedEver =
+      (totalDuelRow?.total ?? 0) +
+      Number(kholasaEver.total ?? 0) +
+      (totalQuizRow?.total ?? 0) +
+      Number(eduQuickEver.total ?? 0) +
+      essayAttemptsCount +
+      allDiagAnswers;
 
     const shiftCairoDayKey = (daysBack: number): string =>
       getCairoDayKey(new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000));
 
     let streakDays = 0;
-    let startOffset = solvedToday > 0 ? 0 : 1;
+    const startOffset = solvedToday > 0 ? 0 : 1;
     for (let offset = startOffset; offset < 30; offset++) {
       const key = shiftCairoDayKey(offset);
       if ((dayCounts.get(key) ?? 0) > 0) {
@@ -1378,17 +1566,20 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       }
     }
     const streakAtRisk = streakDays > 0 && solvedToday === 0;
-    const solvedLast48h = (recentAnswersRow?.total ?? 0) + recentDiagAnswers;
-    const accuracyLast48h =
-      (recentAnswersRow?.total ?? 0) > 0
-        ? Math.round(((recentAnswersRow?.correct ?? 0) / (recentAnswersRow?.total ?? 1)) * 100)
-        : 0;
-    const moodState: "proud" | "normal" | "sad" =
-      solvedLast48h >= 12 || (solvedLast48h >= 8 && accuracyLast48h >= 75)
-        ? "proud"
-        : solvedLast48h < 5
-          ? "sad"
-          : "normal";
+    const solvedLast48h =
+      (recentDuelRow?.total ?? 0) +
+      Number(kholasaRecent.total ?? 0) +
+      (recentQuizRow?.total ?? 0) +
+      Number(eduQuickRecent.total ?? 0) +
+      (recentEssayRow?.total ?? 0) +
+      (recentSelfAssessRow?.total ?? 0) +
+      recentDiagAnswers;
+
+    const accuracySamples =
+      (recentDuelRow?.total ?? 0) + Number(kholasaRecent.total ?? 0) + Number(eduQuickRecent.total ?? 0);
+    const accuracyCorrect =
+      (recentDuelRow?.correct ?? 0) + Number(kholasaRecent.correct ?? 0) + Number(eduQuickRecent.correct ?? 0);
+    const accuracyLast48h = accuracySamples > 0 ? Math.round((accuracyCorrect / accuracySamples) * 100) : 0;
 
     const inProgress = attempts.find((a) => a.status === "in_progress") || null;
     const latestCompleted = attempts.find((a) => a.status === "completed") || null;
@@ -1427,30 +1618,178 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         ? [...latestCompleted.reportData.lessonScores].sort((a, b) => a.pct - b.pct)[0]
         : null;
 
-    let essayWeakCount = 0;
-    let essayAttemptsCount = 0;
-    let essayAvgPct: number | null = null;
-    try {
-      const eStats = await db
-        .select({
-          total: sql<number>`count(*)::int`,
-          avgPct: sql<number>`coalesce(round(avg(${studentEssayPracticeAttemptsTable.scorePct}))::int, 0)`,
-          weakCnt: sql<number>`count(*) filter (where ${studentEssayPracticeAttemptsTable.needsReview} = true)::int`,
-        })
-        .from(studentEssayPracticeAttemptsTable)
-        .where(eq(studentEssayPracticeAttemptsTable.studentId, student.id))
-        .then((r) => r[0]);
-      essayAttemptsCount = eStats?.total ?? 0;
-      essayWeakCount = eStats?.weakCnt ?? 0;
-      essayAvgPct = essayAttemptsCount > 0 ? (eStats?.avgPct ?? 0) : null;
-    } catch {
-      // Non-fatal
+    const unresolvedMistakes = mistakeRow?.count ?? 0;
+    const dailyChallengeCompleted = Boolean(dailyRow?.completed);
+
+    // Build concrete, prioritized checklist of what is actually missing so the student knows
+    // exactly what to complete for everything to be 100% sorted
+    const missingChecklist: EduMissingItem[] = [];
+
+    if (progressCounters && progressCounters.exams.pendingCount > 0) {
+      const cnt = progressCounters.exams.pendingCount;
+      const latestTitle = progressCounters.exams.latestPendingTitle;
+      missingChecklist.push({
+        id: "pending-exams",
+        title: cnt === 1 ? "امتحان أونلاين مفتوح ما اتحلّش" : `${cnt} امتحانات أونلاين مفتوحة مستنّياك`,
+        detail: latestTitle
+          ? `أقربهم: «${latestTitle}» — ادخل امتحنه عشان درجتك تتحسب وما يفوتكش الموعد.`
+          : "ادخل صفحة الاختبارات وحل الامتحانات المفتوحة المتبقية.",
+        actionLabel: "ادخل الامتحان",
+        targetTab: "quizzes",
+        severity: "urgent",
+      });
     }
+
+    if (progressCounters && progressCounters.homework.nextPending) {
+      missingChecklist.push({
+        id: "pending-homework",
+        title: `واجب أونلاين ناقص (${progressCounters.homework.completedCount}/${progressCounters.homework.availableCount})`,
+        detail: `لسه ما سلّمتش واجب «${progressCounters.homework.nextPending.title}» — خلّصه عشان تقفّل نسبة الواجبات.`,
+        actionLabel: "حل الواجب",
+        targetTab: "quizzes",
+        severity: "urgent",
+      });
+    }
+
+    if (unresolvedMistakes > 0) {
+      missingChecklist.push({
+        id: "unresolved-mistakes",
+        title:
+          unresolvedMistakes === 1
+            ? "غلطة واحدة محتاجة تتقفل في «ركن غلطاتي»"
+            : `${unresolvedMistakes} غلطات متراكمة في «ركن غلطاتي»`,
+        detail: "راجعها وحلّها صح مرة عشان تتقفل وما تخصمش من جاهزيتك في الامتحان.",
+        actionLabel: "قفّل غلطاتك",
+        targetTab: "mistakes",
+        severity: unresolvedMistakes >= 5 ? "urgent" : "important",
+      });
+    }
+
+    if (inProgress) {
+      const ansCount = Object.keys(inProgress.answers || {}).length;
+      missingChecklist.push({
+        id: "resume-diagnostic",
+        title: `استكمال التقييم الشامل (${ansCount}/${inProgress.totalQuestions} سؤال)`,
+        detail: "كمّل باقي أسئلة التقييم عشان أطلّعلك تقرير مستواك في كل درس وخطة مذاكرة دقيقة.",
+        actionLabel: "كمّل التقييم",
+        targetTab: "diagnostic",
+        severity: "important",
+      });
+    } else if (!latestCompleted) {
+      missingChecklist.push({
+        id: "start-diagnostic",
+        title: "لسه ما عملتش «التقييم الشامل»",
+        detail: "امتحن التقييم الشامل مرة واحدة عشان نكتشف أضعف الدروس عندك ونرسم خطة مذاكرة مظبوطة.",
+        actionLabel: "ابدأ التقييم",
+        targetTab: "diagnostic",
+        severity: "important",
+      });
+    } else if (nextPlanStep) {
+      const stepTab: EduMissingItem["targetTab"] =
+        nextPlanStep.kind === "kholasa"
+          ? "kholasa"
+          : nextPlanStep.kind === "mistakes"
+            ? "mistakes"
+            : nextPlanStep.kind === "essay"
+              ? "essay-exams"
+              : "duels";
+      missingChecklist.push({
+        id: "plan-next-step",
+        title: `الخطوة الجاية في خطة المذاكرة (${nextPlanStep.progressPct}%)`,
+        detail: `مهمة درس «${nextPlanStep.lesson}»: ${nextPlanStep.stepLabel}.`,
+        actionLabel: "نفّذ المهمة",
+        targetTab: stepTab,
+        lessonTarget:
+          nextPlanStep.kind === "kholasa" || nextPlanStep.kind === "essay"
+            ? { unit: nextPlanStep.unit, lesson: nextPlanStep.lesson }
+            : undefined,
+        severity: "important",
+      });
+    }
+
+    if (weakestLesson && weakestLesson.pct < 75) {
+      missingChecklist.push({
+        id: "weakest-lesson",
+        title: `رفع درس «${weakestLesson.lesson}» (${weakestLesson.pct}%)`,
+        detail: "ده أضعف درس عندك دلوقتي — اسمع شرح الزتونة وحل عليه 5 أسئلة عشان يعدّي الـ 80%.",
+        actionLabel: "ذاكر الدرس",
+        targetTab: "kholasa",
+        lessonTarget: { unit: weakestLesson.unit, lesson: weakestLesson.lesson },
+        severity: "important",
+      });
+    }
+
+    if (essayWeakCount > 0) {
+      missingChecklist.push({
+        id: "essay-weak",
+        title: `${essayWeakCount} ${essayWeakCount === 1 ? "سؤال مقالي" : "أسئلة مقالية"} درجاتهم محتاجة تقوية`,
+        detail: "ادخل مدرب المقالي واكتب أو سمّع الإجابة النموذجية بالكامل عشان تقفّل درجة المقال.",
+        actionLabel: "حسّن المقالي",
+        targetTab: "essay-exams",
+        severity: "important",
+      });
+    } else if (essayAttemptsCount === 0) {
+      missingChecklist.push({
+        id: "essay-try",
+        title: "لسه ما اتدرّبتش على المقالي مع إيدو",
+        detail: "جرّب سؤال مقالي واحد بس مع المصحح الذكي عشان تطمن على أسلوب كتابتك قبل الامتحان.",
+        actionLabel: "جرّب سؤال مقالي",
+        targetTab: "essay-exams",
+        severity: "tip",
+      });
+    }
+
+    if (streakAtRisk) {
+      missingChecklist.push({
+        id: "streak-risk",
+        title: `أنقذ سلسلة الـ ${streakDays} أيام قبل نهاية اليوم`,
+        detail: "حل سؤال واحد سريع النهارده عشان السلسلة المتواصلة ما تتكسرش.",
+        actionLabel: "حل سؤال سريع",
+        targetTab: "edu-quick-quiz",
+        severity: "urgent",
+      });
+    } else if (solvedToday < 5 && missingChecklist.length < 5) {
+      const rem = 5 - solvedToday;
+      missingChecklist.push({
+        id: "daily-goal",
+        title: `هدف النهارده السريع (${solvedToday}/5 أسئلة)`,
+        detail: `ناقصك ${rem} ${rem === 1 ? "سؤال" : "أسئلة"} بس النهارده عشان تنشّط ذاكرتك وتقفل وردك اليومي.`,
+        actionLabel: "حل سريع",
+        targetTab: "edu-quick-quiz",
+        severity: "tip",
+      });
+    }
+
+    const topChecklist = missingChecklist.slice(0, 5);
+    const urgentOrImportantCount = topChecklist.filter((m) => m.severity !== "tip").length;
+
+    // Fair & non-nagging moodState:
+    // - "proud": actively solving strongly OR active today with zero urgent/important gaps
+    // - "sad": ONLY when an established student (totalSolvedEver > 0) has been completely inactive
+    //   for 48h (solvedLast48h === 0 && !dailyChallengeCompleted) AND actually has urgent/important work waiting
+    // - "normal": calm, constructive guiding mode (never stuck permanently sad!)
+    const moodState: "proud" | "normal" | "sad" =
+      solvedLast48h >= 10 ||
+      (solvedLast48h >= 5 && accuracyLast48h >= 75) ||
+      (solvedToday >= 3 && urgentOrImportantCount === 0)
+        ? "proud"
+        : totalSolvedEver > 0 &&
+            solvedLast48h === 0 &&
+            !dailyChallengeCompleted &&
+            urgentOrImportantCount > 0
+          ? "sad"
+          : "normal";
+
+    const topSummaryTitles = topChecklist.slice(0, 2).map((m) => m.title);
+    const missingSummaryText =
+      topChecklist.length === 0
+        ? "كل حاجة تمام ومفيش عليك واجبات ولا أخطاء متأخرة!"
+        : topSummaryTitles.join(" + ");
 
     res.json({
       track,
-      unresolvedMistakes: mistakeRow?.count ?? 0,
-      dailyChallengeCompleted: Boolean(dailyRow?.completed),
+      unresolvedMistakes,
+      dailyChallengeCompleted,
       whatsappNumber: whatsappDigits,
       solvedLast48h,
       accuracyLast48h,
@@ -1475,6 +1814,8 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       weakestLesson: weakestLesson
         ? { unit: weakestLesson.unit, lesson: weakestLesson.lesson, pct: weakestLesson.pct }
         : null,
+      missingChecklist: topChecklist,
+      missingSummaryText,
     });
   } catch (err) {
     next(err);
@@ -1870,31 +2211,38 @@ router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next)
     const isCorrect = selectedOption === correctIndex;
     const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
 
-    await recordSubmissionMistakes({
-      studentId: student.id,
-      sourceType: "daily_challenge",
-      sourceId: questionBankId,
-      items: [
-        {
-          question: {
-            prompt: String(qObj.prompt || ""),
-            options,
-            correctIndex,
-            explanation: qObj.explanation ? String(qObj.explanation) : undefined,
-            questionType: (String(qObj.questionType || "mcq") as "mcq" | "true_false"),
-            unit: row.unit ?? undefined,
-            lesson: row.lesson ?? undefined,
-            concept: row.concept ?? undefined,
+    await ensureEduQuickAnswersSchema();
+    await Promise.all([
+      recordSubmissionMistakes({
+        studentId: student.id,
+        sourceType: "daily_challenge",
+        sourceId: questionBankId,
+        items: [
+          {
+            question: {
+              prompt: String(qObj.prompt || ""),
+              options,
+              correctIndex,
+              explanation: qObj.explanation ? String(qObj.explanation) : undefined,
+              questionType: (String(qObj.questionType || "mcq") as "mcq" | "true_false"),
+              unit: row.unit ?? undefined,
+              lesson: row.lesson ?? undefined,
+              concept: row.concept ?? undefined,
+            },
+            questionBankId: row.id,
+            selectedOption,
+            isCorrect,
+            unit: row.unit,
+            lesson: row.lesson,
+            concept: row.concept,
           },
-          questionBankId: row.id,
-          selectedOption,
-          isCorrect,
-          unit: row.unit,
-          lesson: row.lesson,
-          concept: row.concept,
-        },
-      ],
-    });
+        ],
+      }),
+      db.execute(sql`
+        INSERT INTO edu_quick_answers (student_id, question_bank_id, selected_option, is_correct, answered_at)
+        VALUES (${student.id}, ${questionBankId}, ${selectedOption}, ${isCorrect}, NOW())
+      `),
+    ]);
 
     res.json({ ok: true, isCorrect, correctIndex });
   } catch (err) {
