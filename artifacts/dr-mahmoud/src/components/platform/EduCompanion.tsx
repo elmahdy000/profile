@@ -141,7 +141,24 @@ const EDU_POS_STORAGE_KEY = "drelmahdy_edu_pos_v1";
 const EDU_COMPACT_STORAGE_KEY = "drelmahdy_edu_compact_v1";
 const EDU_SKIN_STORAGE_KEY = "drelmahdy_edu_skin_v1";
 const EDU_ACC_STORAGE_KEY = "drelmahdy_edu_acc_v1";
-const EDU_GENDER_STORAGE_KEY = "drelmahdy_edu_gender_v1";
+const EDU_GENDER_STORAGE_PREFIX = "drelmahdy_edu_gender_v2_";
+
+function getEduGenderStorageKey(name: string): string {
+  const norm = String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "_");
+  return `${EDU_GENDER_STORAGE_PREFIX}${norm || "default"}`;
+}
+
+function readStoredGenderForStudent(name: string): EduGender | null {
+  try {
+    const v = window.localStorage.getItem(getEduGenderStorageKey(name));
+    return v === "boy" || v === "girl" ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 type EduSkinId = "royal" | "emerald" | "violet" | "gold";
 type EduAccessoryId = "none" | "glasses" | "headphones" | "cap" | "crown";
@@ -247,17 +264,10 @@ export function EduCompanion({
   const [status, setStatus] = useState<EduStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
-  // Edu Gender Personalization (boy / girl) + Periodic Motivational Quotes
-  const [gender, setGender] = useState<EduGender | null>(() => {
-    try {
-      const v = window.localStorage.getItem(EDU_GENDER_STORAGE_KEY);
-      return v === "boy" || v === "girl" ? v : null;
-    } catch {
-      return null;
-    }
-  });
+  // Edu Gender Personalization (scoped per student so accounts on the same device never collide)
+  const [gender, setGender] = useState<EduGender | null>(() => readStoredGenderForStudent(studentName));
   const [dailyMotivation, setDailyMotivation] = useState<{ idx: number; title: string; message: string }>(() =>
-    pickEduMotivation("boy", getFirstName(studentName)),
+    pickEduMotivation(readStoredGenderForStudent(studentName) || "boy", getFirstName(studentName)),
   );
 
   // Edu Wardrobe (Skins & Accessories unlocked by real studying)
@@ -339,12 +349,28 @@ export function EduCompanion({
     }, 5000);
   }, []);
 
-  // Sync motivation pool whenever gender or studentName changes
+  // Reload student-scoped gender whenever studentName changes (e.g., switching accounts on same browser)
+  useEffect(() => {
+    const stored = readStoredGenderForStudent(studentName);
+    setGender(stored);
+    setDailyMotivation(pickEduMotivation(stored || "boy", getFirstName(studentName)));
+  }, [studentName]);
+
+  // Sync motivation pool whenever gender changes
   useEffect(() => {
     if (gender) {
       setDailyMotivation(pickEduMotivation(gender, getFirstName(studentName)));
     }
   }, [gender, studentName]);
+
+  // Auto-rotate motivational quote smoothly every 18 seconds while Edu panel is open
+  useEffect(() => {
+    if (!gender || !open || mode !== "coach") return;
+    const t = window.setInterval(() => {
+      setDailyMotivation((prev) => pickEduMotivation(gender, getFirstName(studentName), prev.idx));
+    }, 18_000);
+    return () => window.clearInterval(t);
+  }, [gender, open, mode, studentName]);
 
   // Periodic gentle motivational toast every 4.5 minutes when browsing calmly
   useEffect(() => {
@@ -362,7 +388,7 @@ export function EduCompanion({
   const handleSelectGender = (chosen: EduGender) => {
     setGender(chosen);
     try {
-      window.localStorage.setItem(EDU_GENDER_STORAGE_KEY, chosen);
+      window.localStorage.setItem(getEduGenderStorageKey(studentName), chosen);
     } catch {}
     const welcome = pickEduMotivation(chosen, firstName);
     setDailyMotivation(welcome);
@@ -1147,40 +1173,31 @@ export function EduCompanion({
                           </div>
                         </div>
                       ) : (
-                        /* Personalized Motivational Card with Refresh Button */
-                        <div
+                        /* Personalized Motivational Card (auto-rotates smoothly every 18s) */
+                        <motion.div
+                          key={dailyMotivation.idx}
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.25 }}
                           className={`rounded-2xl border p-3 space-y-1.5 ${
                             gender === "girl"
                               ? "border-pink-200/90 dark:border-pink-500/30 bg-gradient-to-l from-pink-50/80 via-rose-50/40 to-amber-50/40 dark:from-pink-500/15 dark:to-amber-500/10"
                               : "border-blue-200/90 dark:border-blue-500/30 bg-gradient-to-l from-blue-50/80 via-indigo-50/40 to-sky-50/40 dark:from-blue-500/15 dark:to-indigo-500/10"
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <p
-                              className={`text-xs font-black ${
-                                gender === "girl"
-                                  ? "text-rose-700 dark:text-pink-300"
-                                  : "text-[#1D4ED8] dark:text-blue-300"
-                              }`}
-                            >
-                              {dailyMotivation.title}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = pickEduMotivation(gender, firstName, dailyMotivation.idx);
-                                setDailyMotivation(next);
-                                setShakeTick((t) => t + 1);
-                              }}
-                              className="shrink-0 rounded-lg bg-card/80 border border-border px-2 py-0.5 text-[10px] font-extrabold text-muted-foreground hover:text-foreground transition cursor-pointer"
-                            >
-                              كلام تاني ✨
-                            </button>
-                          </div>
+                          <p
+                            className={`text-xs font-black ${
+                              gender === "girl"
+                                ? "text-rose-700 dark:text-pink-300"
+                                : "text-[#1D4ED8] dark:text-blue-300"
+                            }`}
+                          >
+                            {dailyMotivation.title}
+                          </p>
                           <p className="text-[11px] text-foreground/90 leading-relaxed">
                             {dailyMotivation.message}
                           </p>
-                        </div>
+                        </motion.div>
                       )}
 
                       {/* Empathetic Mood Banner inside Coach Tab */}
