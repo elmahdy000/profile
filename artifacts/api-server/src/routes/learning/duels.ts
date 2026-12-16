@@ -3902,6 +3902,17 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
       return;
     }
 
+    const meBusyMap = await getActiveChallengeStateForStudents([student.id]);
+    const meBusy = meBusyMap.get(student.id);
+    if (meBusy) {
+      res.status(409).json({
+        error: `إنت في ${meBusy.modeLabel} دلوقتي — خلّص جولتك الحالية الأول قبل ما تبعت تحدي جديد!`,
+        code: "SELF_BUSY",
+        activeChallengeLabel: meBusy.modeLabel,
+      });
+      return;
+    }
+
     const [opponent] = await db
       .select()
       .from(studentsTable)
@@ -4064,6 +4075,27 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
         .set({ status: "expired", updatedAt: now })
         .where(eq(duelsTable.id, duel.id));
       res.status(410).json({ error: "انتهت مدة هذا التحدي — اطلب من صاحبك يبعت تحدي جديد." });
+      return;
+    }
+
+    // Never yank a challenger or acceptor out of an active unfinished live match!
+    const busyMap = await getActiveChallengeStateForStudents([duel.challengerId, student.id], duel.id);
+    if (busyMap.has(duel.challengerId)) {
+      const activeInfo = busyMap.get(duel.challengerId)!;
+      res.status(409).json({
+        error: `صاحبك دخل ${activeInfo.modeLabel} دلوقتي — استناه يخلّص جولته الأول وجرّب تقبل تاني!`,
+        code: "CHALLENGER_BUSY",
+        activeChallengeLabel: activeInfo.modeLabel,
+      });
+      return;
+    }
+    if (busyMap.has(student.id)) {
+      const activeInfo = busyMap.get(student.id)!;
+      res.status(409).json({
+        error: `إنت في ${activeInfo.modeLabel} دلوقتي — خلّص مبارزتك الحالية الأول قبل قبول تحدي جديد!`,
+        code: "SELF_BUSY",
+        activeChallengeLabel: activeInfo.modeLabel,
+      });
       return;
     }
 
@@ -4357,6 +4389,48 @@ router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, asyn
   }
 });
 
+const SPRINT60_BASE_MS = 60_000;
+const SPRINT60_SPEED_BONUS_MS = 3_000;
+const SPRINT60_FREEZE_MS = 8_000;
+
+function resolveSprintTiming(
+  startedAt: Date | null,
+  orderMap: DuelParticipantOrderMap | null | undefined,
+  nowMs: number,
+): {
+  deadlineMs: number;
+  frozenUntilMs: number | null;
+  freezesAvailable: number;
+  activeRemainingMs: number;
+  freezeRemainingMs: number;
+} {
+  const baseDeadline = (startedAt?.getTime() ?? nowMs) + SPRINT60_BASE_MS;
+  const meta = orderMap?.sprintMeta;
+  const deadlineMs =
+    typeof meta?.deadlineMs === "number" && Number.isFinite(meta.deadlineMs)
+      ? meta.deadlineMs
+      : baseDeadline;
+  const frozenUntilMs =
+    typeof meta?.frozenUntilMs === "number" && Number.isFinite(meta.frozenUntilMs) && meta.frozenUntilMs > nowMs
+      ? meta.frozenUntilMs
+      : null;
+  const freezesAvailable =
+    typeof meta?.freezesAvailable === "number" && Number.isFinite(meta.freezesAvailable)
+      ? Math.max(0, meta.freezesAvailable)
+      : 0;
+  const freezeRemainingMs = frozenUntilMs ? Math.max(0, frozenUntilMs - nowMs) : 0;
+  // While frozen, active countdown stays locked at (deadlineMs - frozenUntilMs); afterwards it ticks to 0!
+  const referenceMs = frozenUntilMs ?? nowMs;
+  const activeRemainingMs = Math.max(0, deadlineMs - referenceMs);
+  return {
+    deadlineMs,
+    frozenUntilMs,
+    freezesAvailable,
+    activeRemainingMs,
+    freezeRemainingMs,
+  };
+}
+
 // ── 5a-3. 60-Second Speed Sprint ("سباق الـ 60 ثانية") ───────────────────────
 router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
@@ -4379,6 +4453,7 @@ router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, asyn
     }
 
     const now = new Date();
+    const initialDeadlineMs = now.getTime() + SPRINT60_BASE_MS;
     const [duel] = await db
       .insert(duelsTable)
       .values({
@@ -4393,21 +4468,112 @@ router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, asyn
         totalQuestions: questions.length,
         questionSnapshot: questions,
         startedAt: now,
-        expiresAt: new Date(now.getTime() + 3 * 60 * 1000),
+        expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
       })
       .returning();
+
+    const orderMap = buildOrderMap(questions);
+    orderMap.sprintMeta = {
+      deadlineMs: initialDeadlineMs,
+      freezesAvailable: 0,
+      frozenUntilMs: null,
+    };
 
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
-      orderMap: buildOrderMap(questions),
+      orderMap,
       questionStartedAt: now,
     });
 
     res.status(201).json({
       duelId: duel.id,
       mode: "sprint60",
-      sprintLimitMs: 60_000,
+      sprintLimitMs: SPRINT60_BASE_MS,
+      sprintFreezeRemainingMs: 0,
+      sprintFreezesAvailable: 0,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 5a-3b. Activate earned 8-second Time Freeze in Sprint 60s (server-authoritative!) ──
+router.post("/learning/duels/:id/sprint-freeze", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const duelId = Number(req.params.id);
+    if (!Number.isInteger(duelId) || duelId <= 0) {
+      res.status(400).json({ error: "معرف الجولة غير صالح." });
+      return;
+    }
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.challengerId !== student.id || duel.mode !== "sprint60" || duel.status !== "active") {
+      res.status(400).json({ error: "هذه الجولة لا تدعم تجميد الوقت حاليًا." });
+      return;
+    }
+
+    const [participant] = await db
+      .select()
+      .from(duelParticipantsTable)
+      .where(
+        and(
+          eq(duelParticipantsTable.duelId, duel.id),
+          eq(duelParticipantsTable.studentId, student.id),
+        ),
+      )
+      .limit(1);
+
+    if (!participant || participant.finishedAt) {
+      res.status(409).json({ error: "انتهت هذه الجولة بالفعل." });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const timing = resolveSprintTiming(duel.startedAt, participant.orderMap, nowMs);
+    if (timing.activeRemainingMs <= 0 || nowMs > timing.deadlineMs + 1500) {
+      res.status(409).json({ error: "انتهى وقت سباق الـ 60 ثانية!" });
+      return;
+    }
+    if (timing.freezesAvailable <= 0) {
+      res.status(400).json({ error: "حل 5 إجابات صحيحة متتالية لفتح تجميد الوقت أولًا!" });
+      return;
+    }
+
+    const nextFrozenUntilMs = Math.max(nowMs, timing.frozenUntilMs ?? nowMs) + SPRINT60_FREEZE_MS;
+    const nextDeadlineMs = timing.deadlineMs + SPRINT60_FREEZE_MS;
+    const nextFreezesAvailable = timing.freezesAvailable - 1;
+
+    const updatedOrderMap: DuelParticipantOrderMap = {
+      ...participant.orderMap,
+      sprintMeta: {
+        deadlineMs: nextDeadlineMs,
+        freezesAvailable: nextFreezesAvailable,
+        frozenUntilMs: nextFrozenUntilMs,
+      },
+    };
+
+    const nowDate = new Date(nowMs);
+    await db
+      .update(duelParticipantsTable)
+      .set({ orderMap: updatedOrderMap, updatedAt: nowDate })
+      .where(eq(duelParticipantsTable.id, participant.id));
+
+    if (!duel.expiresAt || duel.expiresAt.getTime() < nextDeadlineMs + 60_000) {
+      await db
+        .update(duelsTable)
+        .set({ expiresAt: new Date(nextDeadlineMs + 120_000), updatedAt: nowDate })
+        .where(eq(duelsTable.id, duel.id));
+    }
+
+    const postTiming = resolveSprintTiming(duel.startedAt, updatedOrderMap, nowMs);
+    res.json({
+      ok: true,
+      sprintRemainingMs: postTiming.activeRemainingMs,
+      sprintFreezeRemainingMs: postTiming.freezeRemainingMs,
+      freezesAvailable: postTiming.freezesAvailable,
+      serverNow: nowDate.toISOString(),
     });
   } catch (err) {
     next(err);
@@ -5688,12 +5854,17 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
     }
 
     let computedSprintRemainingMs: number | null = null;
+    let computedSprintFreezeRemainingMs: number | null = null;
+    let computedSprintFreezesAvailable = 0;
     if (duel.mode === "sprint60") {
-      const elapsedMs = duel.startedAt ? Math.max(0, Date.now() - duel.startedAt.getTime()) : 0;
-      computedSprintRemainingMs = Math.max(0, 60_000 - elapsedMs);
-      // Only force-finish if beyond the 115s hard cap (allowing earned +3s / 8s freeze bonuses to survive refresh)
-      if (elapsedMs >= 115_000 && !meRow.participant.finishedAt) {
-        const nowFinish = new Date();
+      const nowMs = Date.now();
+      const timing = resolveSprintTiming(duel.startedAt, meRow.participant.orderMap, nowMs);
+      computedSprintRemainingMs = timing.activeRemainingMs;
+      computedSprintFreezeRemainingMs = timing.freezeRemainingMs;
+      computedSprintFreezesAvailable = timing.freezesAvailable;
+      // Only force-finish once the true server-tracked sprint deadline (including earned bonuses & freezes) has elapsed
+      if (nowMs > timing.deadlineMs + 1500 && !meRow.participant.finishedAt) {
+        const nowFinish = new Date(nowMs);
         await db
           .update(duelParticipantsTable)
           .set({ finishedAt: nowFinish, updatedAt: nowFinish })
@@ -5723,6 +5894,8 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
           ? duel.expiresAt.toISOString()
           : null,
       sprintLimitMs: computedSprintRemainingMs,
+      sprintFreezeRemainingMs: computedSprintFreezeRemainingMs,
+      sprintFreezesAvailable: duel.mode === "sprint60" ? computedSprintFreezesAvailable : undefined,
       heartsLeft: computedHeartsLeft,
       usedLifelines: meRow.participant.orderMap?.usedLifelines ?? {},
       startedAt: duel.startedAt,
@@ -5902,15 +6075,18 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       isFirstTimeCorrect = !prevCorrect;
     }
 
-    // Enforce hard server-side cap for Sprint 60s (60s base + generous allowance for earned +3s & 8s freeze bonuses)
-    if (duel.mode === "sprint60" && duel.startedAt && now.getTime() - duel.startedAt.getTime() > 115_000) {
-      await db
-        .update(duelParticipantsTable)
-        .set({ finishedAt: now, updatedAt: now })
-        .where(eq(duelParticipantsTable.id, participant.id));
-      await finalizeDuelIfReady(duel.id);
-      res.status(409).json({ error: "انتهى وقت سباق الـ 60 ثانية!" });
-      return;
+    // Enforce real server-tracked deadline for Sprint 60s (respects earned +3s bonuses and 8s freezes!)
+    if (duel.mode === "sprint60") {
+      const sprintCheck = resolveSprintTiming(duel.startedAt, participant.orderMap, now.getTime());
+      if (now.getTime() > sprintCheck.deadlineMs + 1500) {
+        await db
+          .update(duelParticipantsTable)
+          .set({ finishedAt: now, updatedAt: now })
+          .where(eq(duelParticipantsTable.id, participant.id));
+        await finalizeDuelIfReady(duel.id);
+        res.status(409).json({ error: "انتهى وقت سباق الـ 60 ثانية!" });
+        return;
+      }
     }
 
     const basePoints = isCorrect ? (isFirstTimeCorrect || duel.mode === "definitions" ? 15 : 10) : 0;
@@ -6025,6 +6201,41 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     const nextScore = participant.score + pointsAwarded;
     const nextTotalTime = participant.totalTimeMs + timeMs;
 
+    let updatedOrderMapForSprint: DuelParticipantOrderMap | undefined;
+    let sprintRemainingMsResp: number | undefined;
+    let sprintFreezeRemainingMsResp: number | undefined;
+    let sprintFreezesAvailableResp: number | undefined;
+    let sprintSpeedBonusSecResp: number | undefined;
+
+    if (duel.mode === "sprint60") {
+      // Refresh latest participant.orderMap so concurrent /sprint-freeze updates are never clobbered
+      const [freshP] = await db
+        .select({ orderMap: duelParticipantsTable.orderMap })
+        .from(duelParticipantsTable)
+        .where(eq(duelParticipantsTable.id, participant.id))
+        .limit(1);
+      const baseMap = freshP?.orderMap ?? participant.orderMap;
+      const curTiming = resolveSprintTiming(duel.startedAt, baseMap, now.getTime());
+      const speedBonusMs = isCorrect && timeMs <= 8000 ? SPRINT60_SPEED_BONUS_MS : 0;
+      if (speedBonusMs > 0) {
+        sprintSpeedBonusSecResp = Math.round(speedBonusMs / 1000);
+      }
+      const nextDeadlineMs = Math.max(curTiming.deadlineMs, now.getTime()) + speedBonusMs;
+      const nextFreezesAvailable = curTiming.freezesAvailable + (freezeEarned ? 1 : 0);
+      updatedOrderMapForSprint = {
+        ...baseMap,
+        sprintMeta: {
+          deadlineMs: nextDeadlineMs,
+          freezesAvailable: nextFreezesAvailable,
+          frozenUntilMs: curTiming.frozenUntilMs,
+        },
+      };
+      const postTiming = resolveSprintTiming(duel.startedAt, updatedOrderMapForSprint, now.getTime());
+      sprintRemainingMsResp = postTiming.activeRemainingMs;
+      sprintFreezeRemainingMsResp = postTiming.freezeRemainingMs;
+      sprintFreezesAvailableResp = postTiming.freezesAvailable;
+    }
+
     await db
       .update(duelParticipantsTable)
       .set({
@@ -6032,6 +6243,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         correctCount: nextCorrect,
         score: nextScore,
         totalTimeMs: nextTotalTime,
+        ...(updatedOrderMapForSprint ? { orderMap: updatedOrderMapForSprint } : {}),
         questionStartedAt: finished ? participant.questionStartedAt : now,
         finishedAt: finished ? now : null,
         updatedAt: now,
@@ -6102,6 +6314,10 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       heartsLeft,
       heartRecovered,
       freezeEarned,
+      sprintRemainingMs: sprintRemainingMsResp,
+      sprintFreezeRemainingMs: sprintFreezeRemainingMsResp,
+      sprintFreezesAvailable: sprintFreezesAvailableResp,
+      sprintSpeedBonusSec: sprintSpeedBonusSecResp,
       finished,
       duelCompleted,
       graceEndsAt,

@@ -238,8 +238,11 @@ export function DuelsTab({
   const [comboCount, setComboCount] = useState<number>(0);
   const [sprintSecondsLeft, setSprintSecondsLeft] = useState<number>(60);
   const [sprintBonusFlash, setSprintBonusFlash] = useState<boolean>(false);
-  const [freezeReady, setFreezeReady] = useState<boolean>(false);
+  const [freezeAvailableCount, setFreezeAvailableCount] = useState<number>(0);
   const [freezeSecondsLeft, setFreezeSecondsLeft] = useState<number>(0);
+  const [activatingFreeze, setActivatingFreeze] = useState<boolean>(false);
+  const sprintEndsAtLocalMsRef = useRef<number>(0);
+  const sprintFreezeEndsAtLocalMsRef = useRef<number>(0);
   const [finishingEarly, setFinishingEarly] = useState<boolean>(false);
   const [heartsLeft, setHeartsLeft] = useState<number>(3);
   const [usedFiftyFifty, setUsedFiftyFifty] = useState<boolean>(false);
@@ -270,6 +273,16 @@ export function DuelsTab({
   const isActivelyInGame = view === "arena" || (activeGroupDuelId !== null && !activeGroupFromHistory);
   const isActivelyInGameRef = useRef<boolean>(isActivelyInGame);
   isActivelyInGameRef.current = isActivelyInGame;
+
+  const syncSprintTimers = useCallback((activeRemainingMs: number, freezeRemainingMs: number = 0) => {
+    const nowLocal = Date.now();
+    const safeActive = Math.max(0, activeRemainingMs);
+    const safeFreeze = Math.max(0, freezeRemainingMs);
+    sprintFreezeEndsAtLocalMsRef.current = safeFreeze > 0 ? nowLocal + safeFreeze : 0;
+    sprintEndsAtLocalMsRef.current = nowLocal + safeActive + safeFreeze;
+    setFreezeSecondsLeft(safeFreeze > 0 ? Math.max(1, Math.ceil(safeFreeze / 1000)) : 0);
+    setSprintSecondsLeft(safeActive > 0 ? Math.max(1, Math.ceil(safeActive / 1000)) : 0);
+  }, []);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("edu:busy", { detail: { busy: isActivelyInGame } }));
@@ -342,6 +355,8 @@ export function DuelsTab({
 
   // Active arena state
   const [activeDuelId, setActiveDuelId] = useState<number | null>(null);
+  const activeDuelIdRef = useRef<number | null>(activeDuelId);
+  activeDuelIdRef.current = activeDuelId;
   const [duel, setDuel] = useState<ActiveDuelResponse | null>(null);
   const [loadingDuel, setLoadingDuel] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
@@ -451,8 +466,11 @@ export function DuelsTab({
         setLastFeedback(null);
         setComboCount(0);
         setFinishingEarly(false);
-        setFreezeReady(false);
+        setFreezeAvailableCount(0);
         setFreezeSecondsLeft(0);
+        setActivatingFreeze(false);
+        sprintEndsAtLocalMsRef.current = 0;
+        sprintFreezeEndsAtLocalMsRef.current = 0;
         setUsedFiftyFifty(Boolean(data.usedLifelines?.fifty_fifty));
         setUsedHint(Boolean(data.usedLifelines?.hint));
         setUsedSkip(Boolean(data.usedLifelines?.skip));
@@ -471,7 +489,8 @@ export function DuelsTab({
           setHeartsLeft(data.heartsLeft ?? 3);
         }
         if (data.mode === "sprint60") {
-          setSprintSecondsLeft(Math.max(1, Math.round((data.sprintLimitMs ?? 60_000) / 1000)));
+          setFreezeAvailableCount(data.sprintFreezesAvailable ?? 0);
+          syncSprintTimers(data.sprintLimitMs ?? 60_000, data.sprintFreezeRemainingMs ?? 0);
         }
         // Synchronized 3..2..1 countdown when a live 1v1 match starts with both players present!
         if (data.mode === "live_1v1" && data.startedAt && !data.me.finished) {
@@ -601,6 +620,14 @@ export function DuelsTab({
         return;
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
+        // CRITICAL: Never yank a student out of an active match if a second pending invite is accepted!
+        if (isActivelyInGameRef.current && activeDuelIdRef.current !== dId) {
+          toast({
+            title: "وصل قبول تحدي آخر",
+            description: "مبارزتك الحالية ثابتة — مش هنطلعك منها إلا لما تخلّصها!",
+          });
+          return;
+        }
         setIncomingChallenge(null);
         setOutgoingChallenge(null);
         setActiveRoom(null);
@@ -876,34 +903,50 @@ export function DuelsTab({
     return () => clearTimeout(t);
   }, [view, countdownSec]);
 
-  // 60-Second Sprint Countdown Timer (supports 8-second Freeze power-up & auto-finishes cleanly at 0)
+  // 60-Second Sprint Deadline-Synced Ticker (never drifts or resets when freeze ticks!)
   useEffect(() => {
     if (view !== "arena" || !duel || duel.mode !== "sprint60" || duel.me.finished || finishingEarly) {
       return;
     }
+    if (sprintEndsAtLocalMsRef.current <= 0) {
+      syncSprintTimers(duel.sprintLimitMs ?? 60_000, duel.sprintFreezeRemainingMs ?? 0);
+    }
+
+    let lastTickSec = -1;
     const t = window.setInterval(() => {
-      if (freezeSecondsLeft > 0) {
-        setFreezeSecondsLeft((f) => Math.max(0, f - 1));
+      const nowLocal = Date.now();
+      const freezeEnds = sprintFreezeEndsAtLocalMsRef.current;
+      const sprintEnds = sprintEndsAtLocalMsRef.current;
+      if (freezeEnds > nowLocal) {
+        const fSec = Math.max(1, Math.ceil((freezeEnds - nowLocal) / 1000));
+        setFreezeSecondsLeft(fSec);
+        const lockedSec = Math.max(1, Math.ceil((sprintEnds - freezeEnds) / 1000));
+        setSprintSecondsLeft(lockedSec);
         return;
       }
-      setSprintSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(t);
-          setFinishingEarly(true);
-          void studentApi(`/api/learning/duels/${duel.id}/finish-early`, { method: "POST" })
-            .then(() => loadResult(duel.id))
-            .then(() => loadOverview(selectedSubject || undefined))
-            .catch(() => setFinishingEarly(false));
-          return 0;
-        }
-        if (prev <= 6) {
-          playTickSound();
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      if (freezeEnds > 0 && freezeEnds <= nowLocal) {
+        sprintFreezeEndsAtLocalMsRef.current = 0;
+        setFreezeSecondsLeft(0);
+      }
+
+      const remMs = Math.max(0, sprintEnds - nowLocal);
+      const remSec = Math.ceil(remMs / 1000);
+      setSprintSecondsLeft(remSec);
+      if (remSec <= 6 && remSec > 0 && remSec !== lastTickSec) {
+        lastTickSec = remSec;
+        playTickSound();
+      }
+      if (remMs <= 0) {
+        window.clearInterval(t);
+        setFinishingEarly(true);
+        void studentApi(`/api/learning/duels/${duel.id}/finish-early`, { method: "POST" })
+          .then(() => loadResult(duel.id))
+          .then(() => loadOverview(selectedSubject || undefined))
+          .catch(() => setFinishingEarly(false));
+      }
+    }, 250);
     return () => clearInterval(t);
-  }, [view, duel?.id, duel?.mode, duel?.me.finished, finishingEarly, freezeSecondsLeft, loadResult, loadOverview, selectedSubject]);
+  }, [view, duel?.id, duel?.mode, duel?.me.finished, finishingEarly, loadResult, loadOverview, selectedSubject, syncSprintTimers]);
 
   const handleToggleSound = () => {
     const next = !soundMuted;
@@ -1828,6 +1871,13 @@ export function DuelsTab({
       setMistakeGateOpen(true);
       return;
     }
+    if (isActivelyInGameRef.current) {
+      toast({
+        title: "خلّص مبارزتك الحالية الأول",
+        description: "ما ينفعش تدخل مبارزة جديدة قبل ما تخلّص اللي إنت فيها!",
+      });
+      return;
+    }
     try {
       await studentApi(`/api/learning/duels/${duelId}/accept`, { method: "POST" });
       setIncomingChallenge(null);
@@ -1877,17 +1927,29 @@ export function DuelsTab({
         const nextCombo = comboCount + 1;
         setComboCount(nextCombo);
         playCorrectSound(nextCombo);
-        if (duel.mode === "sprint60" && fb.timeMs <= 8000) {
-          setSprintSecondsLeft((s) => Math.min(99, s + 3));
-          setSprintBonusFlash(true);
-          window.setTimeout(() => setSprintBonusFlash(false), 1100);
+        if (duel.mode === "sprint60") {
+          if ((fb.sprintSpeedBonusSec && fb.sprintSpeedBonusSec > 0) || fb.timeMs <= 8000) {
+            setSprintBonusFlash(true);
+            window.setTimeout(() => setSprintBonusFlash(false), 1100);
+          }
+          if (typeof fb.sprintRemainingMs === "number") {
+            syncSprintTimers(fb.sprintRemainingMs, fb.sprintFreezeRemainingMs ?? 0);
+          } else if (fb.timeMs <= 8000) {
+            sprintEndsAtLocalMsRef.current += 3000;
+            setSprintSecondsLeft((s) => s + 3);
+          }
         }
-        if (fb.freezeEarned) {
-          setFreezeReady(true);
+        if (typeof fb.sprintFreezesAvailable === "number") {
+          setFreezeAvailableCount(fb.sprintFreezesAvailable);
+        } else if (fb.freezeEarned) {
+          setFreezeAvailableCount((c) => c + 1);
         }
       } else {
         setComboCount(0);
         playWrongSound();
+        if (duel.mode === "sprint60" && typeof fb.sprintRemainingMs === "number") {
+          syncSprintTimers(fb.sprintRemainingMs, fb.sprintFreezeRemainingMs ?? 0);
+        }
       }
 
       if (typeof fb.heartsLeft === "number") {
@@ -1927,6 +1989,38 @@ export function DuelsTab({
       });
     } finally {
       setSubmittingAnswer(false);
+    }
+  };
+
+  const handleActivateSprintFreeze = async () => {
+    if (!duel || duel.mode !== "sprint60" || freezeAvailableCount <= 0 || activatingFreeze) return;
+    setActivatingFreeze(true);
+    // Instant local optimistic freeze (+8s) so player gets 0ms delay before server confirms
+    const nowLocal = Date.now();
+    const curFreezeEnd = Math.max(nowLocal, sprintFreezeEndsAtLocalMsRef.current);
+    sprintFreezeEndsAtLocalMsRef.current = curFreezeEnd + 8000;
+    sprintEndsAtLocalMsRef.current = Math.max(sprintEndsAtLocalMsRef.current, sprintFreezeEndsAtLocalMsRef.current) + 8000;
+    setFreezeAvailableCount((c) => Math.max(0, c - 1));
+    setFreezeSecondsLeft(Math.ceil((sprintFreezeEndsAtLocalMsRef.current - nowLocal) / 1000));
+    try {
+      const res = await studentApi<{
+        ok: boolean;
+        sprintRemainingMs: number;
+        sprintFreezeRemainingMs: number;
+        freezesAvailable: number;
+      }>(`/api/learning/duels/${duel.id}/sprint-freeze`, {
+        method: "POST",
+      });
+      syncSprintTimers(res.sprintRemainingMs, res.sprintFreezeRemainingMs);
+      setFreezeAvailableCount(res.freezesAvailable);
+    } catch (err) {
+      toast({
+        title: "تعذر تجميد الوقت",
+        description: err instanceof Error ? err.message : "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setActivatingFreeze(false);
     }
   };
 
@@ -2783,25 +2877,25 @@ export function DuelsTab({
           </div>
         )}
 
-        {/* Sprint 60s Freeze Power-Up Button (Unlocked every 5 correct in a row) */}
-        {duel.mode === "sprint60" && (freezeReady || freezeSecondsLeft > 0) && (
-          <div className="flex justify-center">
-            {freezeSecondsLeft > 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 text-white px-4 py-1.5 text-xs font-extrabold">
-                <Snowflake className="h-3.5 w-3.5" />
+        {/* Sprint 60s Freeze Power-Up Button (Unlocked every 5 correct in a row, synced server-side) */}
+        {duel.mode === "sprint60" && (freezeAvailableCount > 0 || freezeSecondsLeft > 0) && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {freezeSecondsLeft > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 text-white px-4 py-1.5 text-xs font-extrabold shadow-xs">
+                <Snowflake className="h-3.5 w-3.5 animate-spin" />
                 الوقت متجمّد ({freezeSecondsLeft} ث)
               </span>
-            ) : (
+            )}
+            {freezeAvailableCount > 0 && (
               <Button
                 size="sm"
-                onClick={() => {
-                  setFreezeReady(false);
-                  setFreezeSecondsLeft(8);
-                }}
-                className="rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs gap-1.5 h-9"
+                disabled={activatingFreeze}
+                onClick={() => void handleActivateSprintFreeze()}
+                className="rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs gap-1.5 h-9 cursor-pointer"
               >
                 <Snowflake className="h-4 w-4" />
-                جمّد الوقت 8 ثواني (مكافأة 5 صح ورا بعض)
+                {freezeSecondsLeft > 0 ? "مدّ التجميد +8 ثواني" : "جمّد الوقت 8 ثواني"}
+                {freezeAvailableCount > 1 ? ` (متاح ×${freezeAvailableCount})` : " (مكافأة 5 صح ورا بعض)"}
               </Button>
             )}
           </div>

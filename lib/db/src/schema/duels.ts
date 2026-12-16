@@ -56,6 +56,12 @@ export interface DuelParticipantOrderMap {
     scopeLabel?: string;
     rematchDuelId?: number;
   };
+  /** Server-authoritative Sprint 60s clock & freeze state */
+  sprintMeta?: {
+    deadlineMs: number;
+    freezesAvailable: number;
+    frozenUntilMs?: number | null;
+  };
   /** Tracks whether individual points/streak were already credited upon finishing a Group Battle */
   pointsCredited?: boolean;
 }

@@ -177,6 +177,8 @@ export interface ActiveDuelResponse {
   liveQuestionTimeSec?: number | null;
   graceEndsAt?: string | null;
   sprintLimitMs?: number | null;
+  sprintFreezeRemainingMs?: number | null;
+  sprintFreezesAvailable?: number;
   heartsLeft?: number | null;
   usedLifelines?: {
     fifty_fifty?: boolean;
@@ -206,6 +208,10 @@ export interface DuelAnswerFeedback {
   heartsLeft?: number | null;
   heartRecovered?: boolean;
   freezeEarned?: boolean;
+  sprintRemainingMs?: number;
+  sprintFreezeRemainingMs?: number;
+  sprintFreezesAvailable?: number;
+  sprintSpeedBonusSec?: number;
   finished: boolean;
   duelCompleted: boolean;
 }
