@@ -347,6 +347,10 @@ export function DuelsTab({
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [lastFeedback, setLastFeedback] = useState<DuelAnswerFeedback | null>(null);
   const [questionElapsedSec, setQuestionElapsedSec] = useState(0);
+  const [liveGraceEndsAtMs, setLiveGraceEndsAtMs] = useState<number | null>(null);
+  const [liveGraceFinishedBy, setLiveGraceFinishedBy] = useState<string | null>(null);
+  const [graceSecondsLeft, setGraceSecondsLeft] = useState<number | null>(null);
+  const timeoutSentKeyRef = useRef<string | null>(null);
 
   // Matching interactive state
   const [activeLeftIdx, setActiveLeftIdx] = useState<number | null>(null);
@@ -454,6 +458,15 @@ export function DuelsTab({
         setUsedSkip(Boolean(data.usedLifelines?.skip));
         setEliminatedIndices([]);
         setActiveHintText(null);
+        timeoutSentKeyRef.current = null;
+        if (data.graceEndsAt && !data.me.finished) {
+          const endMs = new Date(data.graceEndsAt).getTime();
+          setLiveGraceEndsAtMs(Number.isFinite(endMs) ? endMs : null);
+          setLiveGraceFinishedBy(data.opponent?.name || null);
+        } else {
+          setLiveGraceEndsAtMs(null);
+          setLiveGraceFinishedBy(null);
+        }
         if (data.mode === "survival") {
           setHeartsLeft(data.heartsLeft ?? 3);
         }
@@ -497,6 +510,13 @@ export function DuelsTab({
         const data = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
         setResult(data);
         setView("result");
+        if (data.outcome === "waiting_opponent" && data.opponentGraceEndsAt) {
+          const endMs = new Date(data.opponentGraceEndsAt).getTime();
+          setLiveGraceEndsAtMs(Number.isFinite(endMs) ? endMs : null);
+        } else if (data.outcome !== "waiting_opponent") {
+          setLiveGraceEndsAtMs(null);
+          setLiveGraceFinishedBy(null);
+        }
         if (data.outcome === "win" || data.accuracyPercent >= 80) {
           playVictorySound();
           fireVictoryConfetti();
@@ -605,6 +625,35 @@ export function DuelsTab({
           }
           return prev;
         });
+        setResult((prev) => {
+          if (!prev || prev.id !== dId || !prev.opponent || prev.opponent.studentId !== actorId) return prev;
+          return {
+            ...prev,
+            opponent: {
+              ...prev.opponent,
+              currentIndex: Number(evt.payload?.currentIndex ?? prev.opponent.currentIndex ?? 0),
+              correctCount: Number(evt.payload?.correctCount ?? prev.opponent.correctCount),
+              score: Number(evt.payload?.score ?? prev.opponent.score),
+              totalTimeMs: Number(evt.payload?.totalTimeMs ?? prev.opponent.totalTimeMs),
+              finished: Boolean(evt.payload?.finished ?? prev.opponent.finished),
+            },
+          };
+        });
+      } else if (evt.type === "duel:grace_countdown" && evt.payload?.duelId) {
+        const dId = Number(evt.payload.duelId);
+        const endIso = String(evt.payload?.graceEndsAt || "");
+        const finisherName = String(evt.payload?.finishedByName || "منافسك");
+        const endMs = endIso ? new Date(endIso).getTime() : NaN;
+        if (Number.isFinite(endMs) && (activeDuelId === dId || result?.id === dId)) {
+          setLiveGraceEndsAtMs(endMs);
+          setLiveGraceFinishedBy(finisherName);
+          if (view === "arena" && duel && !duel.me.finished) {
+            toast({
+              title: `⚡ ${finisherName.split(" ")[0]} خلّص الجولة!`,
+              description: "باقيلك 40 ثانية وتتحسم النتيجة أوتوماتيك — أسرع!",
+            });
+          }
+        }
       } else if (evt.type === "duel:finished" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
         if (activeDuelId === dId || result?.id === dId) {
@@ -878,11 +927,103 @@ export function DuelsTab({
     return () => clearInterval(t);
   }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished, countdownSec > 0]);
 
+  // 25-second Anti-AFK auto-advance per question in live_1v1
+  useEffect(() => {
+    if (view !== "arena" || !duel || duel.mode !== "live_1v1" || duel.me.finished || countdownSec > 0) return;
+    const limitSec = duel.liveQuestionTimeSec ?? 25;
+    if (questionElapsedSec < limitSec || submittingAnswer) return;
+    const qKey = `${duel.id}-${duel.me.currentIndex}`;
+    if (timeoutSentKeyRef.current === qKey) return;
+    timeoutSentKeyRef.current = qKey;
+
+    void studentApi<{
+      timedOut: boolean;
+      currentIndex: number;
+      totalQuestions: number;
+      score: number;
+      correctCount: number;
+      finished: boolean;
+      duelCompleted: boolean;
+    }>(`/api/learning/duels/${duel.id}/timeout-question`, {
+      method: "POST",
+      body: JSON.stringify({ displayIndex: duel.me.currentIndex }),
+    })
+      .then((res) => {
+        playWrongSound();
+        setComboCount(0);
+        setActiveLeftIdx(null);
+        setMatchingMap({});
+        setEliminatedIndices([]);
+        setActiveHintText(null);
+        setDuel((prev) =>
+          prev
+            ? {
+                ...prev,
+                me: {
+                  ...prev.me,
+                  currentIndex: res.currentIndex,
+                  correctCount: res.correctCount,
+                  score: res.score,
+                  finished: res.finished,
+                },
+              }
+            : prev,
+        );
+        if (res.finished) {
+          void loadResult(duel.id);
+          void loadOverview(activeSubject || undefined);
+        } else {
+          toast({
+            title: "⏱️ خلص وقت السؤال (25 ثانية)",
+            description: "انتقلنا للسؤال اللي بعده عشان الجولة ما تقفش!",
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore transient race if player just answered on the exact millisecond
+      });
+  }, [
+    view,
+    duel,
+    countdownSec,
+    questionElapsedSec,
+    submittingAnswer,
+    loadResult,
+    loadOverview,
+    selectedSubject,
+    overview?.activeSubject,
+    toast,
+  ]);
+
+  // Live 40-second Decisive Grace Countdown ticker (runs on slower player's Arena OR faster player's Waiting screen)
+  useEffect(() => {
+    const activeInWaiting = view === "result" && result?.outcome === "waiting_opponent";
+    const activeInArena = view === "arena" && duel?.mode === "live_1v1" && !duel.me.finished;
+    if (!liveGraceEndsAtMs || (!activeInWaiting && !activeInArena)) {
+      setGraceSecondsLeft(null);
+      return;
+    }
+    const updateTick = () => {
+      const rem = Math.max(0, Math.ceil((liveGraceEndsAtMs - Date.now()) / 1000));
+      setGraceSecondsLeft(rem);
+      if (rem === 0) {
+        if (activeInWaiting && result) {
+          void loadResult(result.id);
+        } else if (activeInArena && duel) {
+          void loadDuel(duel.id);
+        }
+      }
+    };
+    updateTick();
+    const t = window.setInterval(updateTick, 500);
+    return () => clearInterval(t);
+  }, [liveGraceEndsAtMs, view, result, duel, loadResult, loadDuel]);
+
   useEffect(() => {
     if (view !== "result" || !result || result.outcome !== "waiting_opponent") return;
     const t = window.setInterval(() => {
       void loadResult(result.id);
-    }, 3000);
+    }, 1500);
     return () => clearInterval(t);
   }, [view, result, loadResult]);
 
@@ -1522,6 +1663,7 @@ export function DuelsTab({
         setUsedSkip(true);
         setEliminatedIndices([]);
         setActiveHintText(null);
+        timeoutSentKeyRef.current = null;
         setDuel((prev) =>
           prev
             ? {
@@ -2423,6 +2565,24 @@ export function DuelsTab({
                   </span>
                 )}
               </div>
+            ) : duel.mode === "live_1v1" ? (
+              (() => {
+                const limitSec = duel.liveQuestionTimeSec ?? 25;
+                const qRem = Math.max(0, limitSec - questionElapsedSec);
+                return (
+                  <div
+                    className={`shrink-0 px-3 py-1.5 rounded-full flex items-center gap-1 border transition-colors ${
+                      qRem <= 6
+                        ? "bg-rose-500 text-white border-rose-600 animate-pulse"
+                        : "bg-[#FFF7ED] dark:bg-orange-500/15 border-orange-200/80 dark:border-orange-500/30 text-[#C2410C] dark:text-orange-300"
+                    }`}
+                    title="سقف السؤال 25 ثانية عشان التحدي يفضل سريع وحماسي"
+                  >
+                    <Timer className="h-3.5 w-3.5" />
+                    <span className="text-xs font-black tabular-nums">{formatClockMMSS(qRem * 1000)}</span>
+                  </div>
+                );
+              })()
             ) : (
               <div className="shrink-0 px-3 py-1.5 rounded-full bg-[#FFF7ED] dark:bg-orange-500/15 border border-orange-200/80 dark:border-orange-500/30 text-[#C2410C] dark:text-orange-300 flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" />
@@ -2504,8 +2664,46 @@ export function DuelsTab({
                 style={{ width: `${Math.max(5, progressPct)}%` }}
               />
             </div>
+
+            {/* Live 1v1 Opponent Progress Strip + 40s Decisive Countdown Urgent Alert */}
+            {duel.mode === "live_1v1" && duel.opponent && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground">
+                  <span className="truncate">
+                    تقدّم {duel.opponent.name.split(" ")[0]}: سؤال{" "}
+                    {Math.min(duel.opponent.currentIndex, duel.totalQuestions)} من {duel.totalQuestions}
+                  </span>
+                  <span className="tabular-nums">{duel.opponent.score} نقطة</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.max(
+                        4,
+                        duel.totalQuestions > 0
+                          ? Math.round((Math.min(duel.opponent.currentIndex, duel.totalQuestions) / duel.totalQuestions) * 100)
+                          : 0,
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
+        {duel.mode === "live_1v1" && graceSecondsLeft !== null && !duel.me.finished && (
+          <div className="rounded-2xl border-2 border-rose-400 bg-rose-50 dark:bg-rose-500/15 px-4 py-2.5 flex items-center justify-between gap-2 animate-pulse">
+            <span className="text-xs font-black text-rose-700 dark:text-rose-200 flex items-center gap-1.5">
+              <Zap className="h-4 w-4 text-rose-600 shrink-0" />
+              {liveGraceFinishedBy ? `${liveGraceFinishedBy.split(" ")[0]} خلّص قبلك!` : "صاحبك خلّص الجولة!"} أسرع قبل ما النتيجة تتحسم أوتوماتيك!
+            </span>
+            <span className="shrink-0 rounded-full bg-rose-600 text-white px-2.5 py-0.5 text-xs font-black tabular-nums">
+              {graceSecondsLeft} ث
+            </span>
+          </div>
+        )}
 
         {/* Live Combo Streak Pill */}
         {(() => {
@@ -3094,9 +3292,46 @@ export function DuelsTab({
           )}
         </motion.div>
 
-        {/* Stitch Head-to-Head Scoreboard Card (for 1v1 Matches) */}
+        {/* Stitch Head-to-Head Scoreboard Card (for 1v1 Matches) + Anti-Boredom Live Tracker */}
         {result.opponent && (
-          <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
+          <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">
+            {isWaiting && (
+              <div className="rounded-xl border border-blue-200/80 dark:border-blue-500/30 bg-[#EFF6FF]/80 dark:bg-blue-500/10 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                    تقدّم {result.opponent.name.split(" ")[0]} لايف: سؤال{" "}
+                    {Math.min(result.opponent.currentIndex ?? 0, result.totalQuestions)} من {result.totalQuestions} (
+                    {result.opponent.score} نقطة)
+                  </span>
+                  {graceSecondsLeft !== null && (
+                    <span className="rounded-full bg-amber-500 text-white px-2.5 py-0.5 text-[11px] font-black tabular-nums">
+                      حسم النتيجة أوتوماتيك خلال {graceSecondsLeft} ث
+                    </span>
+                  )}
+                </div>
+                <div className="h-2 w-full rounded-full bg-blue-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-l from-amber-500 to-[#2563EB] transition-all duration-300"
+                    style={{
+                      width: `${Math.max(
+                        6,
+                        result.totalQuestions > 0
+                          ? Math.round(
+                              (Math.min(result.opponent.currentIndex ?? 0, result.totalQuestions) /
+                                result.totalQuestions) *
+                                100,
+                            )
+                          : 0,
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] font-semibold text-muted-foreground">
+                  ما تستناش على الفاضي! راجع إجاباتك الصح وغلطاتك تحت 👇 وأول ما يخلّص (أو العداد يخلص) الكأس هيظهر هنا فوراً!
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div
                 className={`rounded-2xl p-3.5 text-center space-y-1.5 ${

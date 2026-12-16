@@ -26,6 +26,7 @@ export interface DuelWsEvent {
     | "duel:challenge"
     | "duel:started"
     | "duel:progress"
+    | "duel:grace_countdown"
     | "duel:finished"
     | "duel:declined"
     | "duel:lobby_update"

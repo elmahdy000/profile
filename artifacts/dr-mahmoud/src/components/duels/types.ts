@@ -174,6 +174,8 @@ export interface ActiveDuelResponse {
   lesson: string;
   totalQuestions: number;
   soloTimeLimitMs?: number | null;
+  liveQuestionTimeSec?: number | null;
+  graceEndsAt?: string | null;
   sprintLimitMs?: number | null;
   heartsLeft?: number | null;
   usedLifelines?: {
@@ -232,6 +234,8 @@ export interface DuelResultResponse {
   lesson: string;
   totalQuestions: number;
   outcome: "win" | "loss" | "draw" | "waiting_opponent" | "deferred_waiting";
+  opponentGraceEndsAt?: string | null;
+  serverNow?: string;
   pairPointsCapped?: boolean;
   unlockedNextLesson: boolean;
   accuracyPercent: number;
@@ -261,6 +265,7 @@ export interface DuelResultResponse {
     studentId: number;
     name: string;
     avatarUrl: string | null;
+    currentIndex?: number;
     correctCount: number;
     score: number;
     totalTimeMs: number;
