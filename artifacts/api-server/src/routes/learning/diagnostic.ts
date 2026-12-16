@@ -1630,7 +1630,12 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       const latestTitle = progressCounters.exams.latestPendingTitle;
       missingChecklist.push({
         id: "pending-exams",
-        title: cnt === 1 ? "امتحان أونلاين مفتوح ما اتحلّش" : `${cnt} امتحانات أونلاين مفتوحة مستنّياك`,
+        title:
+          cnt === 1
+            ? "امتحان أونلاين مفتوح ما اتحلّش"
+            : cnt <= 10
+              ? `${cnt} امتحانات أونلاين مفتوحة مستنّياك`
+              : `${cnt} امتحان أونلاين مفتوح مستنّيك`,
         detail: latestTitle
           ? `أقربهم: «${latestTitle}» — ادخل امتحنه عشان درجتك تتحسب وما يفوتكش الموعد.`
           : "ادخل صفحة الاختبارات وحل الامتحانات المفتوحة المتبقية.",
@@ -1641,9 +1646,13 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
     }
 
     if (progressCounters && progressCounters.homework.nextPending) {
+      const hwRatioText =
+        progressCounters.homework.availableCount > 0
+          ? ` (${progressCounters.homework.completedCount}/${progressCounters.homework.availableCount})`
+          : "";
       missingChecklist.push({
         id: "pending-homework",
-        title: `واجب أونلاين ناقص (${progressCounters.homework.completedCount}/${progressCounters.homework.availableCount})`,
+        title: `واجب أونلاين ناقص${hwRatioText}`,
         detail: `لسه ما سلّمتش واجب «${progressCounters.homework.nextPending.title}» — خلّصه عشان تقفّل نسبة الواجبات.`,
         actionLabel: "حل الواجب",
         targetTab: "quizzes",
@@ -1657,7 +1666,11 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         title:
           unresolvedMistakes === 1
             ? "غلطة واحدة محتاجة تتقفل في «ركن غلطاتي»"
-            : `${unresolvedMistakes} غلطات متراكمة في «ركن غلطاتي»`,
+            : unresolvedMistakes === 2
+              ? "غلطتين محتاجين يتقفلوا في «ركن غلطاتي»"
+              : unresolvedMistakes <= 10
+                ? `${unresolvedMistakes} غلطات متراكمة في «ركن غلطاتي»`
+                : `${unresolvedMistakes} غلطة متراكمة في «ركن غلطاتي»`,
         detail: "راجعها وحلّها صح مرة عشان تتقفل وما تخصمش من جاهزيتك في الامتحان.",
         actionLabel: "قفّل غلطاتك",
         targetTab: "mistakes",
@@ -1722,7 +1735,12 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
     if (essayWeakCount > 0) {
       missingChecklist.push({
         id: "essay-weak",
-        title: `${essayWeakCount} ${essayWeakCount === 1 ? "سؤال مقالي" : "أسئلة مقالية"} درجاتهم محتاجة تقوية`,
+        title:
+          essayWeakCount === 1
+            ? "سؤال مقالي واحد درجته محتاجة تقوية"
+            : essayWeakCount <= 10
+              ? `${essayWeakCount} أسئلة مقالية درجاتهم محتاجة تقوية`
+              : `${essayWeakCount} سؤال مقالي درجاتهم محتاجة تقوية`,
         detail: "ادخل مدرب المقالي واكتب أو سمّع الإجابة النموذجية بالكامل عشان تقفّل درجة المقال.",
         actionLabel: "حسّن المقالي",
         targetTab: "essay-exams",
