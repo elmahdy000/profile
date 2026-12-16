@@ -53,6 +53,7 @@ import { AssessmentQuestionBadge } from "../AssessmentQuestionBadge";
 import { BidiStatement } from "../../kholasa/BidiStatement";
 import { StructuredModelAnswer } from "../../kholasa/StructuredModelAnswer";
 import { ProtectedKholasaImage } from "../../kholasa/ProtectedKholasaImage";
+import { EssayCoachArena } from "./EssayCoachArena";
 
 interface EssayBankQuestion {
   id: number;
@@ -122,17 +123,23 @@ interface EssayExamDetail extends EssayExam {
 export function EssayExamsTab({
   student,
   onBackToDashboard,
+  initialSection,
+  initialUnit,
+  initialLesson,
 }: {
   student: Student;
   onBackToDashboard?: () => void;
+  initialSection?: "coach" | "bank" | "exams";
+  initialUnit?: string;
+  initialLesson?: string;
 }) {
   const { toast } = useToast();
   const [exams, setExams] = useState<EssayExam[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-  // Sub-section state: "bank" for 1000+ unit/lesson questions, "exams" for formal timed exam papers
-  const [mainSection, setMainSection] = useState<"bank" | "exams">("bank");
+  // Sub-section state: "coach" (Interactive AI Rubric Grader), "bank", or "exams"
+  const [mainSection, setMainSection] = useState<"coach" | "bank" | "exams">(initialSection || "coach");
   const [bankQuestions, setBankQuestions] = useState<EssayBankQuestion[]>([]);
   const [bankTree, setBankTree] = useState<EssayBankUnitTree[]>([]);
   const [loadingBank, setLoadingBank] = useState(false);
@@ -142,6 +149,28 @@ export function EssayExamsTab({
   const [revealedBankAnswers, setRevealedBankAnswers] = useState<Record<number, boolean>>({});
   const [speakingQuestionId, setSpeakingQuestionId] = useState<number | null>(null);
   const [speakingModelId, setSpeakingModelId] = useState<number | null>(null);
+  const [coachTarget, setCoachTarget] = useState<{ unit?: string; lesson?: string }>({
+    unit: initialUnit,
+    lesson: initialLesson,
+  });
+
+  useEffect(() => {
+    if (initialSection) setMainSection(initialSection);
+    if (initialLesson || initialUnit) {
+      setCoachTarget({ unit: initialUnit, lesson: initialLesson });
+    }
+  }, [initialSection, initialUnit, initialLesson]);
+
+  useEffect(() => {
+    const onLaunchCoach = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ unit?: string; lesson?: string }>).detail;
+      setCoachTarget({ unit: detail?.unit, lesson: detail?.lesson });
+      setMainSection("coach");
+    };
+    window.addEventListener("edu:launch-essay-coach", onLaunchCoach);
+    return () => window.removeEventListener("edu:launch-essay-coach", onLaunchCoach);
+  }, []);
+
   const [masteredBankIds, setMasteredBankIds] = useState<Record<number, boolean>>(() => {
     try {
       const saved = localStorage.getItem("dr_mahmoud_essay_mastered");
@@ -689,43 +718,60 @@ export function EssayExamsTab({
           <div className="absolute right-0 top-0 h-48 w-48 rounded-full bg-sky-400/20 blur-2xl" />
         </div>
 
-        {/* View Switcher: Bank (By Unit/Lesson) vs Formal Timed Exam Papers */}
+        {/* View Switcher: Interactive Coach (with Edu) vs Bank vs Formal Timed Exam Papers */}
         <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
           <button
             type="button"
+            onClick={() => setMainSection("coach")}
+            className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
+              mainSection === "coach"
+                ? "bg-gradient-to-l from-[#2563EB] to-indigo-600 text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <Sparkles className={`h-4 w-4 ${mainSection === "coach" ? "text-amber-300" : "text-[#2563EB]"}`} />
+            <span>مدرب المقالي الذكي (مع إيدو)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMainSection("bank")}
-            className={`flex-1 min-w-[220px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
+            className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
               mainSection === "bank"
                 ? "bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm border border-slate-200 dark:border-slate-700"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
             <BookOpen className="h-4 w-4 text-blue-600" />
-            <span>بنك الأسئلة المقالية للدروس والوحدات</span>
+            <span>بنك الأسئلة المقالية</span>
             <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-bold">
-              {bankQuestions.length} سؤال
+              {bankQuestions.length}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => setMainSection("exams")}
-            className={`flex-1 min-w-[220px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
+            className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
               mainSection === "exams"
                 ? "bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm border border-slate-200 dark:border-slate-700"
                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             }`}
           >
             <Clock className="h-4 w-4 text-amber-500" />
-            <span>نماذج الامتحانات المقالية التحريرية</span>
+            <span>الامتحانات الرسمية</span>
             <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
-              {exams.length} نماذج
+              {exams.length}
             </span>
           </button>
         </div>
 
-        {/* ─────────────── SECTION A: ESSAY QUESTION BANK BY UNIT & LESSON ─────────────── */}
-        {mainSection === "bank" ? (
+        {mainSection === "coach" ? (
+          <EssayCoachArena
+            initialUnit={coachTarget.unit}
+            initialLesson={coachTarget.lesson}
+          />
+        ) : mainSection === "bank" ? (
           <div className="space-y-6">
             {/* 1. Units Taxonomy Pills */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-card p-4 space-y-3">

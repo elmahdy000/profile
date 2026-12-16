@@ -2789,6 +2789,16 @@ export function StudentPlatform() {
                   }}
                   onOpenMistakes={() => setTab("mistakes")}
                   onOpenDuels={() => setTab("duels")}
+                  onOpenEssayCoach={(unit, lesson) => {
+                    setTab("essay-exams");
+                    setTimeout(() => {
+                      window.dispatchEvent(
+                        new CustomEvent("edu:launch-essay-coach", {
+                          detail: { unit, lesson },
+                        }),
+                      );
+                    }, 80);
+                  }}
                 />
               </Suspense>
             </PaidGate>

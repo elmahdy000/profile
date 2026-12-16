@@ -97,14 +97,17 @@ interface StudyPlanDayTask {
   currentPct: number;
   priority: "urgent" | "medium" | "review";
   weakConcepts: string[];
+  clusterLabel?: string;
+  reasonNote?: string;
   estimatedMinutes: number;
   steps: Array<{
     id: string;
-    kind: "kholasa" | "mistakes" | "practice";
+    kind: "kholasa" | "mistakes" | "practice" | "essay";
     label: string;
     minutes: number;
     done: boolean;
     doneAt?: string | null;
+    scorePct?: number | null;
   }>;
   completed: boolean;
 }
@@ -172,6 +175,7 @@ interface DiagnosticAssessmentTabProps {
   onOpenKholasaLesson: (unit: string, lesson: string) => void;
   onOpenMistakes: () => void;
   onOpenDuels: () => void;
+  onOpenEssayCoach?: (unit: string, lesson: string) => void;
 }
 
 function isEnglishText(text?: string | null): boolean {
@@ -214,6 +218,7 @@ export function DiagnosticAssessmentTab({
   onOpenKholasaLesson,
   onOpenMistakes,
   onOpenDuels,
+  onOpenEssayCoach,
 }: DiagnosticAssessmentTabProps) {
   const { toast } = useToast();
   const [overview, setOverview] = useState<DiagnosticOverviewResponse | null>(null);
@@ -1326,6 +1331,17 @@ export function DiagnosticAssessmentTab({
                     </span>
                   </div>
 
+                  {day.clusterLabel && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="rounded-lg bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2.5 py-0.5 font-extrabold">
+                        {day.clusterLabel}
+                      </span>
+                      {day.reasonNote && (
+                        <span className="text-muted-foreground font-semibold">{day.reasonNote}</span>
+                      )}
+                    </div>
+                  )}
+
                   {day.weakConcepts.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-bold text-muted-foreground">المفاهيم المطلوب التركيز عليها:</span>
@@ -1371,7 +1387,7 @@ export function DiagnosticAssessmentTab({
                             {step.label}
                           </span>
                           <span className="text-[10px] font-semibold text-muted-foreground shrink-0">
-                            ({step.minutes} د)
+                            ({step.minutes} د{typeof step.scorePct === "number" ? ` · ${step.scorePct}%` : ""})
                           </span>
                         </button>
 
@@ -1381,19 +1397,33 @@ export function DiagnosticAssessmentTab({
                           onClick={() => {
                             if (step.kind === "kholasa") onOpenKholasaLesson(day.unit, day.lesson);
                             else if (step.kind === "mistakes") onOpenMistakes();
-                            else onOpenDuels();
+                            else if (step.kind === "essay") {
+                              if (onOpenEssayCoach) onOpenEssayCoach(day.unit, day.lesson);
+                              else {
+                                window.dispatchEvent(
+                                  new CustomEvent("edu:launch-essay-coach", {
+                                    detail: { unit: day.unit, lesson: day.lesson },
+                                  }),
+                                );
+                              }
+                            } else onOpenDuels();
                           }}
                           className="h-7 rounded-lg text-[11px] font-extrabold px-2.5 gap-1 cursor-pointer shrink-0"
                         >
                           {step.kind === "kholasa" ? (
                             <>
                               <BookOpen className="h-3 w-3 text-blue-600" />
-                              افتح الزتونة
+                              الزتونة والملخص
                             </>
                           ) : step.kind === "mistakes" ? (
                             <>
                               <ShieldCheck className="h-3 w-3 text-amber-600" />
                               ركن غلطاتي
+                            </>
+                          ) : step.kind === "essay" ? (
+                            <>
+                              <Sparkles className="h-3 w-3 text-indigo-600" />
+                              امتحان مقالي مع إيدو
                             </>
                           ) : (
                             <>

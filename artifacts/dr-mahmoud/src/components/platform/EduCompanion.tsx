@@ -56,6 +56,9 @@ interface EduStatusResponse {
   solvedToday?: number;
   streakAtRisk?: boolean;
   totalSolvedEver?: number;
+  essayAttemptsCount?: number;
+  essayWeakCount?: number;
+  essayAvgPct?: number | null;
   hasCompletedDiagnostic: boolean;
   latestReadinessPct: number | null;
   inProgressDiagnostic: {
@@ -69,7 +72,7 @@ interface EduStatusResponse {
     unit: string;
     lesson: string;
     stepLabel: string;
-    kind: "kholasa" | "mistakes" | "practice";
+    kind: "kholasa" | "mistakes" | "practice" | "essay";
     progressPct: number;
   } | null;
   weakestLesson: {
@@ -1519,6 +1522,18 @@ export function EduCompanion({
                                 onOpenKholasaLesson(status.nextPlanStep!.unit, status.nextPlanStep!.lesson);
                               } else if (status.nextPlanStep!.kind === "mistakes") {
                                 onNavigateTab("mistakes");
+                              } else if (status.nextPlanStep!.kind === "essay") {
+                                onNavigateTab("essay-exams");
+                                setTimeout(() => {
+                                  window.dispatchEvent(
+                                    new CustomEvent("edu:launch-essay-coach", {
+                                      detail: {
+                                        unit: status.nextPlanStep!.unit,
+                                        lesson: status.nextPlanStep!.lesson,
+                                      },
+                                    }),
+                                  );
+                                }, 80);
                               } else {
                                 onNavigateTab("duels");
                               }
@@ -1568,6 +1583,40 @@ export function EduCompanion({
                       )}
 
                       {/* Quick Shortcuts Row */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onNavigateTab("essay-exams");
+                          setTimeout(() => {
+                            window.dispatchEvent(
+                              new CustomEvent("edu:launch-essay-coach", {
+                                detail: {
+                                  unit: status?.weakestLesson?.unit,
+                                  lesson: status?.weakestLesson?.lesson,
+                                },
+                              }),
+                            );
+                          }, 80);
+                        }}
+                        className="w-full rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-gradient-to-l from-blue-50 via-indigo-50/70 to-emerald-50/40 dark:from-blue-500/15 dark:via-indigo-500/10 dark:to-emerald-500/10 p-3 text-right hover:brightness-98 transition cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300 flex items-center gap-1.5">
+                            <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+                            إيدو يختبرك مقالي ويصحّحلك ✍️
+                          </p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">
+                            {status?.essayAttemptsCount
+                              ? `متوسطك في المقالي ${status.essayAvgPct ?? 0}% · ${status.essayWeakCount ?? 0} سؤال للمراجعة`
+                              : "اكتب أو سمّع بصوتك وإيدو يطلّعلك الدرجة والناقص فوراً"}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-xl bg-[#2563EB] text-white px-2.5 py-1 text-[10px] font-black">
+                          اختبرني
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {

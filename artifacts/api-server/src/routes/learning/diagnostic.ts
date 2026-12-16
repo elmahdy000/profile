@@ -9,6 +9,7 @@ import {
   questionBankTable,
   siteSettingsTable,
   studentDailyChallengesTable,
+  studentEssayPracticeAttemptsTable,
   studentMistakesTable,
   studentStudyPlansTable,
   studentsTable,
@@ -334,10 +335,75 @@ function buildReportAndStudyPlan(
     diagnosisSummary = `جاهزيتك الحالية ${readinessPct}% — أضعف نقطة محتاجة تبدأ بيها فوراً هي «${weakestUnit?.unit || ""}» (${weakestUnit?.pct ?? 0}%). جهّزنالك خطة يوم بيوم تبدأ بأضعف الدروس عشان ترفع مستواك فوق 85%.`;
   }
 
-  // Build Priority-First Study Plan (weakest lessons first!)
+  // Curriculum-Aware Adaptive Study Plan:
+  // Sort weakest lessons first, breaking close scores (<15% gap) by foundational prerequisite order
+  // across the 4 curriculum clusters so students fix base concepts (e.g., 2-1 Encryption before 3-2 HTTPS).
+  const getClusterMeta = (unitTitle: string, lessonTitle: string): {
+    clusterLabel: string;
+    foundationRank: number;
+    reasonNote: string;
+  } => {
+    const u = getUnitOrderKey(unitTitle);
+    const l = getLessonOrderKey(lessonTitle);
+    if (u === 1) {
+      return {
+        clusterLabel: "العنقود 1 · الذكاء الاصطناعي والتحول الرقمي",
+        foundationRank: l <= 2 ? 1 : 2,
+        reasonNote:
+          l === 1
+            ? "أساس فهم قانون مور والمقارنات الذهبية (Cloud/Edge · AR/VR · Bit/Qubit)"
+            : l === 2
+              ? "يشرح تدرج AI ⊃ ML ⊃ DL وبنية الشبكة العصبية والهلوسة"
+              : "يبني على الدرسين الأولين في تطبيقات الذكاء الاصطناعي وأخلاقياته",
+      };
+    }
+    if (u === 2) {
+      return {
+        clusterLabel: "العنقود 2 · الأمن السيبراني والتشفير (أعلى وزن مفاهيمي)",
+        foundationRank: l === 1 ? 1 : 2,
+        reasonNote:
+          l === 1
+            ? "ركيزة أساسية: يفسر مصافحة TLS واتجاه المفاتيح اللازمة لفهم HTTPS لاحقاً"
+            : l === 2
+              ? "يشرح طبقات الدفاع في العمق والفرق بين Firewall وVPN وDMZ وZero Trust"
+              : "يركز على ترتيب خطوات الاستجابة الست ومعادلة حجم الخطر",
+      };
+    }
+    if (u === 3) {
+      return {
+        clusterLabel: "العنقود 3 · تطبيقات الويب (فهم تدفقي وعملي)",
+        foundationRank: l === 1 ? 1 : 2,
+        reasonNote:
+          l === 1
+            ? "أساس بنية الطبقات الثلاث وتدفق الطلب للخادم وقاعدة البيانات"
+            : l === 2
+              ? "يربط HTTP/HTTPS وGET/POST ورموز الحالة وAPI/JSON بالتشفير"
+              : "أدوار HTML/CSS/JS وفوائد Semantic HTML وMobile-First",
+      };
+    }
+    return {
+      clusterLabel: "العنقود 4 · تصميم الويب والوسائط والتحسين التكراري",
+      foundationRank: l <= 2 ? 1 : 2,
+      reasonNote:
+        l <= 2
+          ? "مقارنات الوسائط الخمسة وتصميم UX (Persona / Wireframe / CRAP / UCD)"
+          : "مؤشرات القياس الكمي/النوعي ودورة PDCA وشروط اختبار A/B السليم",
+    };
+  };
+
+  const scoreTier = (pct: number) => Math.floor(pct / 15);
   const prioritizedLessons = [...lessonScores]
     .filter((l) => l.pct < 100)
-    .sort((a, b) => a.pct - b.pct || getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit));
+    .sort((a, b) => {
+      const tierDiff = scoreTier(a.pct) - scoreTier(b.pct);
+      if (tierDiff !== 0) return tierDiff;
+      const metaA = getClusterMeta(a.unit, a.lesson);
+      const metaB = getClusterMeta(b.unit, b.lesson);
+      if (metaA.foundationRank !== metaB.foundationRank) {
+        return metaA.foundationRank - metaB.foundationRank;
+      }
+      return a.pct - b.pct || getUnitOrderKey(a.unit) - getUnitOrderKey(b.unit);
+    });
 
   const planLessons =
     prioritizedLessons.length > 0
@@ -353,6 +419,7 @@ function buildReportAndStudyPlan(
       .replace(/^Lesson\s+\d+-\d+\s*:\s*/i, "")
       .replace(/^الدرس\s+[^:]+\s*:\s*/i, "")
       .trim();
+    const meta = getClusterMeta(l.unit, l.lesson);
 
     return {
       dayNumber,
@@ -362,13 +429,15 @@ function buildReportAndStudyPlan(
       currentPct: l.pct,
       priority,
       weakConcepts: weakList,
-      estimatedMinutes: priority === "urgent" ? 35 : 25,
+      clusterLabel: meta.clusterLabel,
+      reasonNote: meta.reasonNote,
+      estimatedMinutes: priority === "urgent" ? 40 : 30,
       completed: false,
       steps: [
         {
           id: `d${dayNumber}-kholasa`,
           kind: "kholasa",
-          label: "اقرأ الزتونة والخريطة الذهنية للدرس",
+          label: "اسمع زتونة قعدة المصطبة وراجع ملخص الدرس",
           minutes: 10,
           done: false,
           doneAt: null,
@@ -376,16 +445,24 @@ function buildReportAndStudyPlan(
         {
           id: `d${dayNumber}-mistakes`,
           kind: "mistakes",
-          label: weakList.length > 0 ? `راجع غلطاتك في: ${weakList.slice(0, 2).join(" · ")}` : "راجع أسئلة التقييمات الرسمية للدرس",
-          minutes: 10,
+          label: weakList.length > 0 ? `ثبّت فخاخ وغلطات: ${weakList.slice(0, 2).join(" · ")}` : "راجع فخاخ التقييمات الرسمية للدرس",
+          minutes: 8,
           done: false,
           doneAt: null,
         },
         {
           id: `d${dayNumber}-practice`,
           kind: "practice",
-          label: "ادخل تحدي تثبيت 10–15 سؤال على الدرس (الهدف 80%+)",
-          minutes: priority === "urgent" ? 15 : 10,
+          label: "بوابة الموضوعي: حل تحدي تثبيت 10–15 سؤال (الهدف 80%+)",
+          minutes: priority === "urgent" ? 12 : 10,
+          done: false,
+          doneAt: null,
+        },
+        {
+          id: `d${dayNumber}-essay`,
+          kind: "essay",
+          label: "إيدو يمتحنك مقالي: حل سؤالين مقالي بتصحيح فوري",
+          minutes: priority === "urgent" ? 10 : 7,
           done: false,
           doneAt: null,
         },
@@ -1109,6 +1186,48 @@ router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res
       }))
       .sort((a, b) => a.avgPct - b.avgPct);
 
+    // Essay Coach cohort telemetry (safe when table is newly created/empty)
+    let essayCohort = {
+      totalAttempts: 0,
+      avgScorePct: 0,
+      weakLessons: [] as Array<{ track: string; lesson: string; avgPct: number; attempts: number }>,
+    };
+    try {
+      const essayRows = await db
+        .select({
+          track: studentEssayPracticeAttemptsTable.track,
+          lesson: studentEssayPracticeAttemptsTable.lesson,
+          scorePct: studentEssayPracticeAttemptsTable.scorePct,
+        })
+        .from(studentEssayPracticeAttemptsTable);
+      if (essayRows.length > 0) {
+        const sumPct = essayRows.reduce((acc, r) => acc + (r.scorePct ?? 0), 0);
+        const byLesson = new Map<string, { track: string; lesson: string; sum: number; count: number }>();
+        for (const r of essayRows) {
+          const k = `${r.track}|||${r.lesson}`;
+          const prev = byLesson.get(k) || { track: r.track, lesson: r.lesson, sum: 0, count: 0 };
+          prev.sum += r.scorePct ?? 0;
+          prev.count += 1;
+          byLesson.set(k, prev);
+        }
+        essayCohort = {
+          totalAttempts: essayRows.length,
+          avgScorePct: Math.round(sumPct / essayRows.length),
+          weakLessons: Array.from(byLesson.values())
+            .map((v) => ({
+              track: v.track,
+              lesson: v.lesson,
+              avgPct: Math.round(v.sum / v.count),
+              attempts: v.count,
+            }))
+            .sort((a, b) => a.avgPct - b.avgPct)
+            .slice(0, 6),
+        };
+      }
+    } catch {
+      // Non-fatal if table doesn't exist yet
+    }
+
     res.json({
       totalStudentsDiagnosed: studentsList.length,
       totalCompletedExams: completedRows.length,
@@ -1117,6 +1236,7 @@ router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res
       enStudentsCount: studentsList.filter((s) => s.track === "en").length,
       cohortUnits,
       students: studentsList,
+      essayCohort,
     });
   } catch (err) {
     next(err);
@@ -1280,7 +1400,7 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       unit: string;
       lesson: string;
       stepLabel: string;
-      kind: "kholasa" | "mistakes" | "practice";
+      kind: "kholasa" | "mistakes" | "practice" | "essay";
       progressPct: number;
     } | null = null;
 
@@ -1307,6 +1427,26 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         ? [...latestCompleted.reportData.lessonScores].sort((a, b) => a.pct - b.pct)[0]
         : null;
 
+    let essayWeakCount = 0;
+    let essayAttemptsCount = 0;
+    let essayAvgPct: number | null = null;
+    try {
+      const eStats = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          avgPct: sql<number>`coalesce(round(avg(${studentEssayPracticeAttemptsTable.scorePct}))::int, 0)`,
+          weakCnt: sql<number>`count(*) filter (where ${studentEssayPracticeAttemptsTable.needsReview} = true)::int`,
+        })
+        .from(studentEssayPracticeAttemptsTable)
+        .where(eq(studentEssayPracticeAttemptsTable.studentId, student.id))
+        .then((r) => r[0]);
+      essayAttemptsCount = eStats?.total ?? 0;
+      essayWeakCount = eStats?.weakCnt ?? 0;
+      essayAvgPct = essayAttemptsCount > 0 ? (eStats?.avgPct ?? 0) : null;
+    } catch {
+      // Non-fatal
+    }
+
     res.json({
       track,
       unresolvedMistakes: mistakeRow?.count ?? 0,
@@ -1319,6 +1459,9 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       solvedToday,
       streakAtRisk,
       totalSolvedEver,
+      essayAttemptsCount,
+      essayWeakCount,
+      essayAvgPct,
       hasCompletedDiagnostic: Boolean(latestCompleted),
       latestReadinessPct: latestCompleted?.readinessPct ?? null,
       inProgressDiagnostic: inProgress

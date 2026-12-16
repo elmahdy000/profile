@@ -816,14 +816,17 @@ export interface StudyPlanDayTask {
   currentPct: number;
   priority: "urgent" | "medium" | "review";
   weakConcepts: string[];
+  clusterLabel?: string;
+  reasonNote?: string;
   estimatedMinutes: number;
   steps: Array<{
     id: string;
-    kind: "kholasa" | "mistakes" | "practice";
+    kind: "kholasa" | "mistakes" | "practice" | "essay";
     label: string;
     minutes: number;
     done: boolean;
     doneAt?: string | null;
+    scorePct?: number | null;
   }>;
   completed: boolean;
 }
@@ -890,6 +893,37 @@ export const platformReviewsTable = pgTable("platform_reviews", {
 }));
 
 export type PlatformReview = typeof platformReviewsTable.$inferSelect;
+
+// ── Interactive Essay Coach & Rubric Grading Attempts (المصحح الذكي للمقالي) ──
+export const studentEssayPracticeAttemptsTable = pgTable("student_essay_practice_attempts", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull().references(() => studentsTable.id, { onDelete: "cascade" }),
+  essayQuestionId: integer("essay_question_id").notNull().references(() => essayQuestionBankTable.id, { onDelete: "cascade" }),
+  track: varchar("track", { length: 16 }).notNull().default("ar"), // ar | en
+  unit: text("unit").notNull(),
+  lesson: text("lesson").notNull(),
+  practiceMode: varchar("practice_mode", { length: 32 }).notNull().default("write"), // write | fill_gap | order_compare
+  studentAnswer: text("student_answer").notNull(),
+  score: integer("score").notNull().default(0),
+  maxPoints: integer("max_points").notNull().default(5),
+  scorePct: integer("score_pct").notNull().default(0),
+  matchedPoints: jsonb("matched_points").$type<string[]>().notNull().default([]),
+  missingPoints: jsonb("missing_points").$type<string[]>().notNull().default([]),
+  aiFeedback: text("ai_feedback").notNull().default(""),
+  graderEngine: varchar("grader_engine", { length: 24 }).notNull().default("gemini"), // gemini | rubric_fallback
+  hintsUsed: integer("hints_used").notNull().default(0),
+  attemptNumber: integer("attempt_number").notNull().default(1),
+  needsReview: boolean("needs_review").notNull().default(false),
+  nextReviewAt: timestamp("next_review_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  studentIdx: index("idx_essay_practice_student_id").on(table.studentId),
+  questionIdx: index("idx_essay_practice_question_id").on(table.essayQuestionId),
+  studentReviewIdx: index("idx_essay_practice_needs_review").on(table.studentId, table.needsReview),
+}));
+
+export type StudentEssayPracticeAttempt = typeof studentEssayPracticeAttemptsTable.$inferSelect;
+export type InsertStudentEssayPracticeAttempt = typeof studentEssayPracticeAttemptsTable.$inferInsert;
 
 
 

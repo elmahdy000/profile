@@ -17,6 +17,7 @@ import offlineVaultRouter from "./learning/offline-vault";
 import progressCountersRouter from "./learning/progress-counters";
 import duelsRouter from "./learning/duels";
 import diagnosticRouter from "./learning/diagnostic";
+import essayCoachRouter from "./learning/essay-coach";
 
 const router: IRouter = Router();
 
@@ -37,6 +38,7 @@ router.use(offlineVaultRouter);
 router.use(progressCountersRouter);
 router.use(duelsRouter);
 router.use(diagnosticRouter);
+router.use(essayCoachRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";

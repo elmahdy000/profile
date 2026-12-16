@@ -26,6 +26,11 @@ interface AdminDiagnosticOverview {
     planProgressPct: number;
     lastCompletedAt: string | null;
   }>;
+  essayCohort?: {
+    totalAttempts: number;
+    avgScorePct: number;
+    weakLessons: Array<{ track: string; lesson: string; avgPct: number; attempts: number }>;
+  };
 }
 
 export function DiagnosticAdminTab() {
@@ -195,6 +200,33 @@ export function DiagnosticAdminTab() {
               </div>
             )}
           </div>
+
+          {data.essayCohort && (
+            <div className="rounded-2xl border border-blue-200/80 bg-card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-foreground">إحصائيات تدريب المقالي الذكي (مع إيدو)</h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    إجمالي محاولات التصحيح الفوري: <strong>{data.essayCohort.totalAttempts}</strong> · متوسط الدرجة العام:{" "}
+                    <strong className="text-[#2563EB]">{data.essayCohort.avgScorePct}%</strong>
+                  </p>
+                </div>
+              </div>
+              {data.essayCohort.weakLessons.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-extrabold text-muted-foreground">أضعف الدروس في إجابات المقالي:</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {data.essayCohort.weakLessons.map((wl, i) => (
+                      <div key={i} className="rounded-xl border border-border bg-background px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold truncate">[{wl.track === "en" ? "لغات" : "عربي"}] {wl.lesson}</span>
+                        <span className="font-black text-rose-600 shrink-0">{wl.avgPct}% ({wl.attempts})</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>
