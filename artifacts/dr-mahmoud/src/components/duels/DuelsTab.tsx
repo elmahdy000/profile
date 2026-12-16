@@ -357,6 +357,8 @@ export function DuelsTab({
   const [activeDuelId, setActiveDuelId] = useState<number | null>(null);
   const activeDuelIdRef = useRef<number | null>(activeDuelId);
   activeDuelIdRef.current = activeDuelId;
+  const loadingDuelIdRef = useRef<number | null>(null);
+  const isWaitingOpponentRef = useRef<boolean>(false);
   const [duel, setDuel] = useState<ActiveDuelResponse | null>(null);
   const [loadingDuel, setLoadingDuel] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
@@ -373,6 +375,7 @@ export function DuelsTab({
 
   // Result state
   const [result, setResult] = useState<DuelResultResponse | null>(null);
+  isWaitingOpponentRef.current = view === "result" && result?.outcome === "waiting_opponent";
   const [loadingResult, setLoadingResult] = useState(false);
 
   // Leaderboard state
@@ -456,6 +459,7 @@ export function DuelsTab({
 
   const loadDuel = useCallback(
     async (duelId: number) => {
+      loadingDuelIdRef.current = duelId;
       setLoadingDuel(true);
       try {
         const data = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
@@ -516,6 +520,9 @@ export function DuelsTab({
           variant: "destructive",
         });
       } finally {
+        if (loadingDuelIdRef.current === duelId) {
+          loadingDuelIdRef.current = null;
+        }
         setLoadingDuel(false);
       }
     },
@@ -620,8 +627,12 @@ export function DuelsTab({
         return;
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
-        // CRITICAL: Never yank a student out of an active match if a second pending invite is accepted!
-        if (isActivelyInGameRef.current && activeDuelIdRef.current !== dId) {
+        // CRITICAL: Never yank a student out of an active match (or loading match / waiting room) if a second pending invite is accepted!
+        if (
+          (isActivelyInGameRef.current && activeDuelIdRef.current !== dId) ||
+          isWaitingOpponentRef.current ||
+          (loadingDuelIdRef.current !== null && loadingDuelIdRef.current !== dId)
+        ) {
           toast({
             title: "وصل قبول تحدي آخر",
             description: "مبارزتك الحالية ثابتة — مش هنطلعك منها إلا لما تخلّصها!",
@@ -1995,11 +2006,16 @@ export function DuelsTab({
   const handleActivateSprintFreeze = async () => {
     if (!duel || duel.mode !== "sprint60" || freezeAvailableCount <= 0 || activatingFreeze) return;
     setActivatingFreeze(true);
+    // Snapshot refs so we can rollback cleanly if the server rejects
+    const prevFreezeEnd = sprintFreezeEndsAtLocalMsRef.current;
+    const prevSprintEnd = sprintEndsAtLocalMsRef.current;
+    const prevCount = freezeAvailableCount;
+    const prevFreezeSec = freezeSecondsLeft;
     // Instant local optimistic freeze (+8s) so player gets 0ms delay before server confirms
     const nowLocal = Date.now();
-    const curFreezeEnd = Math.max(nowLocal, sprintFreezeEndsAtLocalMsRef.current);
+    const curFreezeEnd = Math.max(nowLocal, prevFreezeEnd);
     sprintFreezeEndsAtLocalMsRef.current = curFreezeEnd + 8000;
-    sprintEndsAtLocalMsRef.current = Math.max(sprintEndsAtLocalMsRef.current, sprintFreezeEndsAtLocalMsRef.current) + 8000;
+    sprintEndsAtLocalMsRef.current = Math.max(prevSprintEnd, sprintFreezeEndsAtLocalMsRef.current) + 8000;
     setFreezeAvailableCount((c) => Math.max(0, c - 1));
     setFreezeSecondsLeft(Math.ceil((sprintFreezeEndsAtLocalMsRef.current - nowLocal) / 1000));
     try {
@@ -2014,6 +2030,10 @@ export function DuelsTab({
       syncSprintTimers(res.sprintRemainingMs, res.sprintFreezeRemainingMs);
       setFreezeAvailableCount(res.freezesAvailable);
     } catch (err) {
+      sprintFreezeEndsAtLocalMsRef.current = prevFreezeEnd;
+      sprintEndsAtLocalMsRef.current = prevSprintEnd;
+      setFreezeAvailableCount(prevCount);
+      setFreezeSecondsLeft(prevFreezeSec);
       toast({
         title: "تعذر تجميد الوقت",
         description: err instanceof Error ? err.message : "حاول مرة أخرى",

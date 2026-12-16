@@ -2273,6 +2273,24 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
       return;
     }
 
+    const busyRoomMap = await getActiveChallengeStateForStudents([duel.challengerId, student.id], duel.id);
+    if (busyRoomMap.has(duel.challengerId)) {
+      const activeInfo = busyRoomMap.get(duel.challengerId)!;
+      res.status(409).json({
+        error: `صاحبك دخل ${activeInfo.modeLabel} دلوقتي — استناه يخلّص جولته الأول وجرّب تدخل تاني!`,
+        code: "CHALLENGER_BUSY",
+      });
+      return;
+    }
+    if (busyRoomMap.has(student.id)) {
+      const activeInfo = busyRoomMap.get(student.id)!;
+      res.status(409).json({
+        error: `إنت في ${activeInfo.modeLabel} دلوقتي — خلّص جولتك الأول!`,
+        code: "SELF_BUSY",
+      });
+      return;
+    }
+
     const now = new Date();
     const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
     const [updated] = await db
@@ -4078,38 +4096,94 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
       return;
     }
 
-    // Never yank a challenger or acceptor out of an active unfinished live match!
-    const busyMap = await getActiveChallengeStateForStudents([duel.challengerId, student.id], duel.id);
-    if (busyMap.has(duel.challengerId)) {
-      const activeInfo = busyMap.get(duel.challengerId)!;
-      res.status(409).json({
-        error: `صاحبك دخل ${activeInfo.modeLabel} دلوقتي — استناه يخلّص جولته الأول وجرّب تقبل تاني!`,
-        code: "CHALLENGER_BUSY",
-        activeChallengeLabel: activeInfo.modeLabel,
-      });
+    // Serialize concurrent accepts on challenger & acceptor so 2 simultaneous accepts can NEVER hijack a match!
+    const lockFirst = Math.min(duel.challengerId, student.id);
+    const lockSecond = Math.max(duel.challengerId, student.id);
+    const acceptOutcome = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${7100000 + lockFirst})`);
+      if (lockSecond !== lockFirst) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${7100000 + lockSecond})`);
+      }
+
+      const [freshDuel] = await tx
+        .select({ status: duelsTable.status })
+        .from(duelsTable)
+        .where(eq(duelsTable.id, duel.id))
+        .limit(1);
+      if (!freshDuel || freshDuel.status !== "pending") {
+        return { alreadyHandled: true as const, status: freshDuel?.status ?? duel.status };
+      }
+
+      const cutoff = new Date(Date.now() - ACTIVE_CHALLENGE_STALE_MS);
+      const activeRows = await tx
+        .select({
+          studentId: duelParticipantsTable.studentId,
+          mode: duelsTable.mode,
+        })
+        .from(duelParticipantsTable)
+        .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+        .where(
+          and(
+            inArray(duelParticipantsTable.studentId, [duel.challengerId, student.id]),
+            isNull(duelParticipantsTable.finishedAt),
+            inArray(duelsTable.status, ["active", "in_progress", "countdown"]),
+            gte(duelsTable.startedAt, cutoff),
+            ne(duelsTable.id, duel.id),
+          ),
+        );
+
+      const challengerActive = activeRows.find((r) => r.studentId === duel.challengerId);
+      if (challengerActive) {
+        return {
+          busyCode: "CHALLENGER_BUSY" as const,
+          modeLabel: getActiveChallengeModeLabel(challengerActive.mode),
+        };
+      }
+      const selfActive = activeRows.find((r) => r.studentId === student.id);
+      if (selfActive) {
+        return {
+          busyCode: "SELF_BUSY" as const,
+          modeLabel: getActiveChallengeModeLabel(selfActive.mode),
+        };
+      }
+
+      const startsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
+      const activeExpiresAt = new Date(startsAt.getTime() + 10 * 60 * 1000);
+      await tx
+        .update(duelsTable)
+        .set({ status: "active", startedAt: startsAt, expiresAt: activeExpiresAt, updatedAt: now })
+        .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "pending")));
+
+      await tx
+        .update(duelParticipantsTable)
+        .set({ questionStartedAt: startsAt, updatedAt: now })
+        .where(eq(duelParticipantsTable.duelId, duel.id));
+
+      return { ok: true as const, matchStartsAt: startsAt };
+    });
+
+    if ("alreadyHandled" in acceptOutcome) {
+      res.json({ duelId: duel.id, status: acceptOutcome.status });
       return;
     }
-    if (busyMap.has(student.id)) {
-      const activeInfo = busyMap.get(student.id)!;
-      res.status(409).json({
-        error: `إنت في ${activeInfo.modeLabel} دلوقتي — خلّص مبارزتك الحالية الأول قبل قبول تحدي جديد!`,
-        code: "SELF_BUSY",
-        activeChallengeLabel: activeInfo.modeLabel,
-      });
+    if ("busyCode" in acceptOutcome) {
+      if (acceptOutcome.busyCode === "CHALLENGER_BUSY") {
+        res.status(409).json({
+          error: `صاحبك دخل ${acceptOutcome.modeLabel} دلوقتي — استناه يخلّص جولته الأول وجرّب تقبل تاني!`,
+          code: "CHALLENGER_BUSY",
+          activeChallengeLabel: acceptOutcome.modeLabel,
+        });
+      } else {
+        res.status(409).json({
+          error: `إنت في ${acceptOutcome.modeLabel} دلوقتي — خلّص مبارزتك الحالية الأول قبل قبول تحدي جديد!`,
+          code: "SELF_BUSY",
+          activeChallengeLabel: acceptOutcome.modeLabel,
+        });
+      }
       return;
     }
 
-    const matchStartsAt = new Date(now.getTime() + LIVE_MATCH_COUNTDOWN_MS);
-    const activeExpiresAt = new Date(matchStartsAt.getTime() + 10 * 60 * 1000);
-    await db
-      .update(duelsTable)
-      .set({ status: "active", startedAt: matchStartsAt, expiresAt: activeExpiresAt, updatedAt: now })
-      .where(eq(duelsTable.id, duel.id));
-
-    await db
-      .update(duelParticipantsTable)
-      .set({ questionStartedAt: matchStartsAt, updatedAt: now })
-      .where(eq(duelParticipantsTable.duelId, duel.id));
+    const { matchStartsAt } = acceptOutcome;
 
     emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
       type: "duel:started",
