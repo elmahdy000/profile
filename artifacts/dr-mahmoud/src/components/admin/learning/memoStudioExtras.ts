@@ -515,3 +515,142 @@ export function buildLessonDefRowHtml(opts: {
     ${opts.showTranslation && opts.item.translation ? `<div style="margin-top:0.6mm;font-size:0.86em;color:#475569;direction:rtl;text-align:right;">${esc(opts.item.translation)}</div>` : ""}
   </div>`;
 }
+
+export function buildEssayAnswerSpaceHtml(opts: {
+  lines: number;
+  style?: "box_lines" | "lined" | "open_box";
+  isArabic: boolean;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  showPoints?: boolean;
+  points?: number;
+}): string {
+  const safeLines = Math.max(1, Math.min(10, Math.round(opts.lines || 4)));
+  const dir = opts.isArabic ? "rtl" : "ltr";
+  const align = opts.isArabic ? "right" : "left";
+  const label = opts.isArabic ? "مساحة إجابة الطالب" : "Student Answer";
+  const scoreBox = opts.showPoints
+    ? `<span style="font-size:0.74em;font-weight:700;color:#475569;">${opts.isArabic ? `الدرجة: [ &nbsp;&nbsp; / ${opts.points || 1} ]` : `Score: [ &nbsp;&nbsp; / ${opts.points || 1} ]`}</span>`
+    : "";
+
+  if (opts.style === "lined") {
+    return `<div style="margin-top:2.2mm;margin-bottom:1mm;padding:0.5mm 0;width:100%;direction:${dir};text-align:${align};box-sizing:border-box;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6mm;">
+        <span style="font-size:0.76em;font-weight:800;color:${opts.accentColor};">✍️ ${label}:</span>
+        ${scoreBox}
+      </div>
+      ${Array.from({ length: safeLines })
+        .map(() => `<div style="border-bottom:1px dashed #94a3b8;width:100%;height:5.6mm;"></div>`)
+        .join("")}
+    </div>`;
+  }
+
+  const linesHtml =
+    opts.style === "open_box"
+      ? `<div style="height:${safeLines * 5.8}mm;width:100%;"></div>`
+      : Array.from({ length: safeLines })
+          .map(() => `<div style="border-bottom:1px dashed #cbd5e1;width:100%;height:5.8mm;"></div>`)
+          .join("");
+
+  return `<div style="break-inside:avoid;page-break-inside:avoid;margin-top:2.2mm;margin-bottom:0.8mm;border:1.1px solid ${opts.borderColor};border-${opts.isArabic ? "right" : "left"}:3px solid ${opts.accentColor};border-radius:1.6mm;background:#f8fafc;padding:1.6mm 2.8mm 2.2mm;width:100%;box-sizing:border-box;direction:${dir};text-align:${align};">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:2mm;padding-bottom:1mm;border-bottom:1px solid ${opts.borderColor};margin-bottom:0.6mm;">
+      <span style="font-size:0.78em;font-weight:800;color:${opts.accentColor};">✍️ ${label}</span>
+      ${scoreBox}
+    </div>
+    <div style="display:flex;flex-direction:column;width:100%;">${linesHtml}</div>
+  </div>`;
+}
+
+export type TasmeeStyle = "write_def" | "write_term" | "mixed";
+
+export function buildTasmeeHeaderHtml(opts: {
+  title: string;
+  count: number;
+  style: TasmeeStyle;
+  accentColor: string;
+  softTint: string;
+  borderColor: string;
+  isRtl: boolean;
+}): string {
+  const dir = opts.isRtl ? "rtl" : "ltr";
+  const align = opts.isRtl ? "right" : "left";
+  const promptSubtitle =
+    opts.style === "write_term"
+      ? opts.isRtl
+        ? "اكتب المصطلح العلمي الدال على كل عبارة مما يلي:"
+        : "Write the scientific term matching each statement:"
+      : opts.style === "write_def"
+        ? opts.isRtl
+          ? "عرّف المصطلحات والمفاهيم التالية بدقة:"
+          : "Define each of the following terms & concepts:"
+        : opts.isRtl
+          ? "أجب عن فقرات التسميع الآتية (اكتب المصطلح أو عرّفه):"
+          : "Complete the recitation items below (term or definition):";
+
+  return `<div style="break-after:avoid;page-break-after:avoid;margin-top:2.2mm;margin-bottom:1.8mm;padding:2mm 3mm;background:${opts.softTint};border:1.2px solid ${opts.accentColor};border-${opts.isRtl ? "right" : "left"}:4px solid ${opts.accentColor};border-radius:1.6mm;direction:${dir};text-align:${align};box-sizing:border-box;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:2mm;">
+      <span style="font-size:0.96em;font-weight:800;color:${opts.accentColor};">📝 ${esc(opts.title)}</span>
+      <span style="font-size:0.78em;font-weight:800;color:${opts.accentColor};background:#ffffff;border:1px solid ${opts.borderColor};padding:0.4mm 2mm;border-radius:999px;white-space:nowrap;">${opts.count} ${opts.isRtl ? "نقاط تسميع" : "items"}</span>
+    </div>
+    <div style="margin-top:0.7mm;font-size:0.84em;font-weight:700;color:#334155;">${esc(promptSubtitle)}</div>
+  </div>`;
+}
+
+export function buildTasmeeRowHtml(opts: {
+  item: LessonDefinitionItem;
+  index: number;
+  style: TasmeeStyle;
+  accentColor: string;
+  borderColor: string;
+  showAnswers: boolean;
+  showTranslation: boolean;
+  linesPerDef?: number;
+}): string {
+  const mode: "write_def" | "write_term" =
+    opts.style === "mixed" ? (opts.index % 2 === 1 ? "write_term" : "write_def") : opts.style;
+  const textSample = `${opts.item.term || ""} ${opts.item.definition || ""}`;
+  const isAr = /[\u0600-\u06FF]/.test(textSample);
+  const dir = isAr ? "rtl" : "ltr";
+  const align = isAr ? "right" : "left";
+  const linesCount = Math.max(1, Math.min(4, opts.linesPerDef ?? 2));
+
+  if (mode === "write_term" && opts.item.definition) {
+    const defIsAr = /[\u0600-\u06FF]/.test(opts.item.definition);
+    const defDir = defIsAr ? "rtl" : "ltr";
+    const defAlign = defIsAr ? "right" : "left";
+    const termAnswerHtml = opts.showAnswers
+      ? `<span style="color:#15803d;font-weight:800;padding:0.3mm 2mm;background:#f0fdf4;border:1px solid #86efac;border-radius:1mm;">${esc(opts.item.term)}</span>`
+      : `<span style="display:inline-block;min-width:46mm;border-bottom:1.2px dashed #64748b;height:4.2mm;vertical-align:bottom;"></span>`;
+
+    return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:1.6mm;padding:1.6mm 2.6mm;border:1px solid ${opts.borderColor};border-${defIsAr ? "right" : "left"}:2.5px solid ${opts.accentColor};border-radius:1.4mm;background:#ffffff;direction:${defDir};text-align:${defAlign};box-sizing:border-box;width:100%;">
+      <div style="display:flex;align-items:baseline;gap:1.8mm;line-height:1.5;overflow-wrap:anywhere;">
+        <span style="font-weight:800;color:${opts.accentColor};flex-shrink:0;">${opts.index}.</span>
+        <span style="font-weight:600;color:#0f172a;flex:1;">${esc(opts.item.definition)}</span>
+      </div>
+      ${opts.showTranslation && opts.item.translation ? `<div style="margin-top:0.5mm;font-size:0.84em;color:#475569;direction:rtl;text-align:right;">${esc(opts.item.translation)}</div>` : ""}
+      <div style="margin-top:1.4mm;display:flex;align-items:center;gap:2mm;font-size:0.88em;font-weight:700;color:#334155;">
+        <span>${defIsAr ? "المصطلح:" : "Term:"}</span>
+        ${termAnswerHtml}
+      </div>
+    </div>`;
+  }
+
+  // mode === "write_def"
+  return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:1.6mm;padding:1.6mm 2.6mm;border:1px solid ${opts.borderColor};border-${isAr ? "right" : "left"}:2.5px solid ${opts.accentColor};border-radius:1.4mm;background:#ffffff;direction:${dir};text-align:${align};box-sizing:border-box;width:100%;">
+    <div style="display:flex;align-items:baseline;gap:1.8mm;line-height:1.5;overflow-wrap:anywhere;">
+      <span style="font-weight:800;color:${opts.accentColor};flex-shrink:0;">${opts.index}.</span>
+      <span style="font-weight:800;color:#0f172a;">${isAr ? `عرّف: ${esc(opts.item.term)}` : `Define: ${esc(opts.item.term)}`}</span>
+    </div>
+    ${opts.showTranslation && opts.item.translation ? `<div style="margin-top:0.5mm;font-size:0.84em;color:#475569;direction:rtl;text-align:right;">${esc(opts.item.translation)}</div>` : ""}
+    ${
+      opts.showAnswers && opts.item.definition
+        ? `<div style="margin-top:1mm;padding:0.8mm 2mm;background:#f0fdf4;border-${isAr ? "right" : "left"}:2px solid #16a34a;font-size:0.88em;color:#166534;"><strong>${isAr ? "التعريف:" : "Definition:"}</strong> ${esc(opts.item.definition)}</div>`
+        : `<div style="margin-top:0.8mm;display:flex;flex-direction:column;width:100%;">
+            ${Array.from({ length: linesCount })
+              .map(() => `<div style="border-bottom:1px dashed #94a3b8;width:100%;height:5.4mm;"></div>`)
+              .join("")}
+          </div>`
+    }
+  </div>`;
+}

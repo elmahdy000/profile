@@ -14,6 +14,10 @@ import {
   parseDefinitionsText,
   buildLessonDefHeaderHtml,
   buildLessonDefRowHtml,
+  buildEssayAnswerSpaceHtml,
+  buildTasmeeHeaderHtml,
+  buildTasmeeRowHtml,
+  type TasmeeStyle,
   type LessonDefinitionItem,
   type TocEntry,
 } from "./memoStudioExtras";
@@ -58,6 +62,8 @@ import {
   MoveUp,
   MoveDown,
   Target,
+  Search,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -92,6 +98,7 @@ interface NormalizedQuestion {
   translation: string;
   unit?: string;
   lesson?: string;
+  customEssayLines?: number;
   enabled: boolean;
   _source?: number;
 }
@@ -136,6 +143,7 @@ interface MemoSettings {
   watermarkOpacity: number;
   numberingStyle?: "continuous" | "per_type";
   essayLines?: number;
+  essaySpaceStyle?: "box_lines" | "lined" | "open_box";
   showAnswerSummary?: boolean;
   showTopBrandLine?: boolean;
   showDocTypeBadge?: boolean;
@@ -160,8 +168,15 @@ interface MemoSettings {
   showQrCode?: boolean;
   qrUrl?: string;
   showLessonDefinitions?: boolean;
+  tasmeeEnabled?: boolean;
+  tasmeeStyle?: TasmeeStyle;
+  tasmeePlacement?: "dedicated_end" | "dedicated_start" | "per_lesson";
+  tasmeeMaxPerLesson?: number;
+  tasmeeLinesPerDef?: number;
+  tasmeeShuffle?: boolean;
   _v2Margins?: boolean;
   _v3Editorial?: boolean;
+  _v4ExamFeatures?: boolean;
 }
 
 const FONT_OPTIONS = PREMIUM_FONT_OPTIONS;
@@ -205,7 +220,8 @@ const DEFAULT_SETTINGS: MemoSettings = {
   watermarkLogoSizeMm: 95,
   watermarkOpacity: 0.07,
   numberingStyle: "continuous",
-  essayLines: 3,
+  essayLines: 4,
+  essaySpaceStyle: "box_lines",
   showAnswerSummary: false,
   showTopBrandLine: true,
   showDocTypeBadge: true,
@@ -228,8 +244,15 @@ const DEFAULT_SETTINGS: MemoSettings = {
   showQrCode: true,
   qrUrl: "https://drelmahdy.com",
   showLessonDefinitions: false,
+  tasmeeEnabled: false,
+  tasmeeStyle: "mixed",
+  tasmeePlacement: "dedicated_end",
+  tasmeeMaxPerLesson: 4,
+  tasmeeLinesPerDef: 2,
+  tasmeeShuffle: true,
   _v2Margins: true,
   _v3Editorial: true,
+  _v4ExamFeatures: true,
 };
 
 const escapeMemoHtml = (val: string) =>
@@ -739,6 +762,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           parsed._v2Margins = true;
           parsed._v3Editorial = true;
         }
+        if (!parsed._v4ExamFeatures) {
+          if (!parsed.essayLines || parsed.essayLines === 0) parsed.essayLines = 4;
+          if (!parsed.essaySpaceStyle) parsed.essaySpaceStyle = "box_lines";
+          parsed._v4ExamFeatures = true;
+        }
         return { ...DEFAULT_SETTINGS, ...parsed };
       }
       return DEFAULT_SETTINGS;
@@ -802,6 +830,16 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     definition: string;
     translation: string;
   } | null>(null);
+
+  // Question Swapper state (swap any question before printing from same lesson / unit / bank)
+  const [swappingQuestionIndex, setSwappingQuestionIndex] = useState<number | null>(null);
+  const [swapScope, setSwapScope] = useState<"lesson" | "unit" | "selected_lessons">("lesson");
+  const [swapTypeFilter, setSwapTypeFilter] = useState<"SAME" | "ALL" | "MCQ" | "TRUE_FALSE" | "ESSAY">("SAME");
+  const [swapSearch, setSwapSearch] = useState<string>("");
+  const [swapCandidates, setSwapCandidates] = useState<NormalizedQuestion[]>([]);
+  const [loadingSwapCandidates, setLoadingSwapCandidates] = useState<boolean>(false);
+  const [quickSwappingIndex, setQuickSwappingIndex] = useState<number | null>(null);
+  const bankPoolCacheRef = useRef<Map<string, NormalizedQuestion[]>>(new Map());
 
   useEffect(() => {
     ensureMemoGoogleFontsLoaded();
@@ -1099,16 +1137,19 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         </div>`
       : "";
 
+    const effectiveEssayLines = q.customEssayLines ?? settings.essayLines ?? 4;
     const essayRuledLinesHtml =
-      q.type === "ESSAY" && !settings.showAnswers && (settings.essayLines ?? 3) > 0
-        ? `<div style="margin-top:2mm;margin-bottom:0.8mm;display:flex;flex-direction:column;gap:3.2mm;width:100%;">
-            ${Array.from({ length: settings.essayLines ?? 3 })
-              .map(
-                () =>
-                  `<div style="border-bottom:1px dotted #94a3b8;width:100%;height:4.2mm;"></div>`,
-              )
-              .join("")}
-          </div>`
+      q.type === "ESSAY" && !settings.showAnswers && effectiveEssayLines > 0
+        ? buildEssayAnswerSpaceHtml({
+            lines: effectiveEssayLines,
+            style: settings.essaySpaceStyle || "box_lines",
+            isArabic: stmtIsArabic,
+            accentColor: theme.accentColor,
+            softTint: theme.softTint,
+            borderColor: theme.cardBorderColor,
+            showPoints: settings.showQuestionPoints,
+            points: settings.pointsPerQuestion || 1,
+          })
         : "";
 
     let containerStyle = "";
@@ -1403,7 +1444,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     return Array.from(map.values());
   }, [arrangedQuestions]);
 
-  const handleAutoPullKholasaDefinitions = async () => {
+  const handleAutoPullKholasaDefinitions = async (opts?: {
+    enableShowDefs?: boolean;
+    lessonsOverride?: Array<{ unit: string; lesson: string }>;
+  }): Promise<Record<string, LessonDefinitionItem[]> | null> => {
     try {
       setLoadingKholasaDefs(true);
       const res = await adminApi<{ materials?: Array<{ unit?: string; lesson?: string; summaryData?: any }> }>(
@@ -1420,11 +1464,25 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           .replace(/\s+/g, " ")
           .toLowerCase();
 
+      const targetMap = new Map<string, { key: string; unit: string; lesson: string }>();
+      for (const dl of distinctMemoLessons) {
+        if (dl.lesson || dl.unit) targetMap.set(dl.key, { key: dl.key, unit: dl.unit, lesson: dl.lesson });
+      }
+      for (const sl of opts?.lessonsOverride ?? selectedLessons) {
+        const u = (sl.unit || "").trim();
+        const l = (sl.lesson || "").trim();
+        if (u || l) {
+          const key = `${u}|||${l}`;
+          if (!targetMap.has(key)) targetMap.set(key, { key, unit: u, lesson: l });
+        }
+      }
+      const combinedTargets = Array.from(targetMap.values());
+
       const nextMap: Record<string, LessonDefinitionItem[]> = { ...lessonDefinitionsMap };
       let matchedLessons = 0;
       let totalTerms = 0;
 
-      for (const dl of distinctMemoLessons) {
+      for (const dl of combinedTargets) {
         const targetLesson = norm(dl.lesson);
         const targetUnit = norm(dl.unit);
         const mat = mats.find((m) => {
@@ -1469,10 +1527,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
       setLessonDefinitionsMap(nextMap);
       if (matchedLessons > 0) {
-        setSettings((s) => ({ ...s, showLessonDefinitions: true }));
+        if (opts?.enableShowDefs !== false) {
+          setSettings((s) => ({ ...s, showLessonDefinitions: true }));
+        }
         toast({
           title: `تم جلب ${totalTerms} تعريف تلقائياً لـ ${matchedLessons} درس ✅`,
-          description: "ظهرت التعريفات الآن قبل أسئلة كل درس في المعاينة والطباعة.",
+          description:
+            opts?.enableShowDefs === false
+              ? "أصبحت التعريفات جاهزة الآن في قسم «التسميع للطالب»."
+              : "ظهرت التعريفات الآن قبل أسئلة كل درس في المعاينة والطباعة.",
         });
       } else {
         toast({
@@ -1481,16 +1544,231 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           description: "يمكنك رفع ملف تعريفات (.txt / .json) أو لصقها يدوياً لكل درس.",
         });
       }
+      return nextMap;
     } catch (err: any) {
       toast({
         variant: "destructive",
         title: "تعذر جلب التعريفات من الخلاصة",
         description: err?.message || "حدث خطأ أثناء الاتصال بالخادم",
       });
+      return null;
     } finally {
       setLoadingKholasaDefs(false);
     }
   };
+
+  // Map bank API row into NormalizedQuestion preserving type/unit/lesson cleanly
+  const mapBankRowToNormalized = useCallback((item: any, idx: number, fallbackUnit?: string, fallbackLesson?: string): NormalizedQuestion => {
+    const qObj = item.question || item;
+    return normalizeQuestion(
+      {
+        ...item,
+        ...qObj,
+        id: item.id || `q-swap-${Date.now()}-${idx}`,
+        statement: qObj.prompt || qObj.statement || item.prompt || item.statement || "",
+        options: qObj.options || item.options || [],
+        answer: qObj.correctAnswer ?? qObj.answer ?? item.answer ?? item.modelAnswer ?? "",
+        explanation: qObj.explanation || item.explanation || "",
+        translation: qObj.translation || item.translation || "",
+        unit: item.unit || qObj.unit || fallbackUnit,
+        lesson: item.lesson || qObj.lesson || fallbackLesson,
+        enabled: true,
+      },
+      idx,
+    );
+  }, []);
+
+  const fetchSwapPool = useCallback(
+    async (
+      baseQ: NormalizedQuestion,
+      scope: "lesson" | "unit" | "selected_lessons",
+      typeFilter: "SAME" | "ALL" | "MCQ" | "TRUE_FALSE" | "ESSAY",
+    ): Promise<NormalizedQuestion[]> => {
+      const effectiveType = typeFilter === "SAME" ? baseQ.type : typeFilter;
+      const apiTypeParam =
+        effectiveType === "MCQ" || effectiveType === "TRUE_FALSE" || effectiveType === "ESSAY"
+          ? effectiveType
+          : "ALL";
+
+      const tasks: Array<{ unit?: string; lesson?: string }> = [];
+      if (scope === "lesson") {
+        if (baseQ.unit || baseQ.lesson) {
+          tasks.push({ unit: baseQ.unit, lesson: baseQ.lesson });
+        } else if (selectedLessons.length > 0) {
+          for (const sl of selectedLessons) tasks.push({ unit: sl.unit, lesson: sl.lesson });
+        }
+      } else if (scope === "unit") {
+        if (baseQ.unit) {
+          tasks.push({ unit: baseQ.unit });
+        } else if (selectedLessons.length > 0) {
+          const uniqUnits = Array.from(new Set(selectedLessons.map((sl) => sl.unit).filter(Boolean)));
+          for (const u of uniqUnits) tasks.push({ unit: u });
+        }
+      } else {
+        if (selectedLessons.length > 0) {
+          for (const sl of selectedLessons) tasks.push({ unit: sl.unit, lesson: sl.lesson });
+        } else if (baseQ.unit) {
+          tasks.push({ unit: baseQ.unit });
+        } else {
+          tasks.push({});
+        }
+      }
+      if (tasks.length === 0) tasks.push({});
+
+      const collected: NormalizedQuestion[] = [];
+      const seenStmts = new Set<string>();
+
+      for (const task of tasks) {
+        const cacheKey = `${selectedStageName || "all"}|${task.unit || "all"}|${task.lesson || "all"}|${apiTypeParam}`;
+        let mapped = bankPoolCacheRef.current.get(cacheKey);
+        if (!mapped) {
+          const params = new URLSearchParams();
+          if (selectedStageName) params.set("stage", selectedStageName);
+          if (task.unit) params.set("unit", task.unit);
+          if (task.lesson) params.set("lesson", task.lesson);
+          if (apiTypeParam !== "ALL") params.set("type", apiTypeParam);
+          const rows = await adminApi<any[]>(`/api/admin/learning/test-bank/questions?${params.toString()}`);
+          mapped = (Array.isArray(rows) ? rows : []).map((r, i) =>
+            mapBankRowToNormalized(r, i, task.unit, task.lesson),
+          );
+          bankPoolCacheRef.current.set(cacheKey, mapped);
+        }
+        for (const qItem of mapped) {
+          if (apiTypeParam !== "ALL" && qItem.type !== apiTypeParam) continue;
+          const key = qItem.statement.trim().toLowerCase();
+          if (!key || seenStmts.has(key)) continue;
+          seenStmts.add(key);
+          collected.push(qItem);
+        }
+      }
+      return collected;
+    },
+    [selectedStageName, selectedLessons, mapBankRowToNormalized],
+  );
+
+  const handleOpenSwapModal = useCallback(
+    async (rawIndex: number) => {
+      const targetQ = questions[rawIndex];
+      if (!targetQ) return;
+      const initialScope: "lesson" | "unit" | "selected_lessons" =
+        targetQ.lesson ? "lesson" : targetQ.unit ? "unit" : "selected_lessons";
+      setSwappingQuestionIndex(rawIndex);
+      setSwapScope(initialScope);
+      setSwapTypeFilter("SAME");
+      setSwapSearch("");
+      setLoadingSwapCandidates(true);
+      try {
+        const pool = await fetchSwapPool(targetQ, initialScope, "SAME");
+        setSwapCandidates(pool);
+      } catch (err: any) {
+        setSwapCandidates([]);
+        toast({
+          variant: "destructive",
+          title: "تعذر تحميل أسئلة الاستبدال",
+          description: err?.message || "حاول مرة أخرى",
+        });
+      } finally {
+        setLoadingSwapCandidates(false);
+      }
+    },
+    [questions, fetchSwapPool, toast],
+  );
+
+  const handleChangeSwapFilters = useCallback(
+    async (nextScope: "lesson" | "unit" | "selected_lessons", nextType: "SAME" | "ALL" | "MCQ" | "TRUE_FALSE" | "ESSAY") => {
+      setSwapScope(nextScope);
+      setSwapTypeFilter(nextType);
+      if (swappingQuestionIndex === null) return;
+      const targetQ = questions[swappingQuestionIndex];
+      if (!targetQ) return;
+      setLoadingSwapCandidates(true);
+      try {
+        const pool = await fetchSwapPool(targetQ, nextScope, nextType);
+        setSwapCandidates(pool);
+      } catch {
+        setSwapCandidates([]);
+      } finally {
+        setLoadingSwapCandidates(false);
+      }
+    },
+    [swappingQuestionIndex, questions, fetchSwapPool],
+  );
+
+  const handleApplySwapReplacement = useCallback(
+    (replacement: NormalizedQuestion) => {
+      if (swappingQuestionIndex === null) return;
+      const idx = swappingQuestionIndex;
+      setQuestions((prev) => {
+        const cur = prev[idx];
+        if (!cur) return prev;
+        const next = [...prev];
+        next[idx] = {
+          ...replacement,
+          unit: replacement.unit || cur.unit,
+          lesson: replacement.lesson || cur.lesson,
+          enabled: true,
+        };
+        return next;
+      });
+      setSwappingQuestionIndex(null);
+      toast({ title: `تم استبدال السؤال #${idx + 1} بنجاح ✅` });
+    },
+    [swappingQuestionIndex, toast],
+  );
+
+  const handleQuickSwapQuestion = useCallback(
+    async (rawIndex: number) => {
+      const targetQ = questions[rawIndex];
+      if (!targetQ || quickSwappingIndex !== null) return;
+      setQuickSwappingIndex(rawIndex);
+      try {
+        const activeSet = new Set(
+          questions.filter((x) => x.enabled).map((x) => x.statement.trim().toLowerCase()),
+        );
+        let pool = await fetchSwapPool(targetQ, targetQ.lesson ? "lesson" : "unit", "SAME");
+        let freshPool = pool.filter((c) => !activeSet.has(c.statement.trim().toLowerCase()));
+        let usedUnitFallback = false;
+        if (freshPool.length === 0 && targetQ.lesson) {
+          pool = await fetchSwapPool(targetQ, "unit", "SAME");
+          freshPool = pool.filter((c) => !activeSet.has(c.statement.trim().toLowerCase()));
+          usedUnitFallback = freshPool.length > 0;
+        }
+        if (freshPool.length === 0) {
+          toast({
+            title: "لا توجد أسئلة بديلة غير مستخدمة هنا",
+            description: "جرب فتح نافذة الاستبدال واختر من باقي دروس المذكرة.",
+          });
+          return;
+        }
+        const picked = freshPool[Math.floor(Math.random() * freshPool.length)];
+        setQuestions((prev) => {
+          const next = [...prev];
+          next[rawIndex] = {
+            ...picked,
+            unit: picked.unit || targetQ.unit,
+            lesson: picked.lesson || targetQ.lesson,
+            enabled: true,
+          };
+          return next;
+        });
+        toast({
+          title: "تم تغيير السؤال بنجاح 🎲",
+          description: usedUnitFallback
+            ? "تم السحب من نفس الوحدة لعدم وجود أسئلة متبقية بنفس الدرس."
+            : "تم استبدال السؤال من نفس الدرس بدون تكرار.",
+        });
+      } catch (err: any) {
+        toast({
+          variant: "destructive",
+          title: "تعذر استبدال السؤال",
+          description: err?.message || "حاول مرة أخرى",
+        });
+      } finally {
+        setQuickSwappingIndex(null);
+      }
+    },
+    [questions, quickSwappingIndex, fetchSwapPool, toast],
+  );
 
   // Exam Meta Bar HTML (Duration, Question Count, Total Score, Model Badge)
   const examMetaBarHtml = useMemo(() => {
@@ -1610,6 +1888,86 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     };
 
     const injectedDefLessons = new Set<string>();
+    const injectedTasmeeLessons = new Set<string>();
+    const tasmeePlacement = settings.tasmeePlacement || "dedicated_end";
+    const tasmeeStyle: TasmeeStyle = settings.tasmeeStyle || "mixed";
+    const tasmeeMax = settings.tasmeeMaxPerLesson ?? 4;
+    const tasmeeLinesPerDef = settings.tasmeeLinesPerDef ?? 2;
+
+    const getOrderedTasmeeItems = (defs: LessonDefinitionItem[], seedOffset: number) => {
+      if (!defs || defs.length === 0) return [];
+      const baseList = settings.tasmeeShuffle
+        ? seededShuffle(
+            defs,
+            (settings.examModelVariant === "B" ? 3079 : 1499) + seedOffset,
+          )
+        : defs;
+      return tasmeeMax > 0 ? baseList.slice(0, tasmeeMax) : baseList;
+    };
+
+    const pushTasmeeBlock = (
+      titleLabel: string,
+      entries: Array<{ lessonKey: string; defIndex: number; item: LessonDefinitionItem }>,
+    ) => {
+      if (entries.length === 0) return;
+      const headHtml = buildTasmeeHeaderHtml({
+        title: titleLabel,
+        count: entries.length,
+        style: tasmeeStyle,
+        accentColor: theme.accentColor,
+        softTint: theme.softTint,
+        borderColor: theme.cardBorderColor,
+        isRtl: isRtlDoc,
+      });
+      pushFlowItem({
+        html: headHtml,
+        h: measureHeight(headHtml, colWidthMm),
+        qNumber: 0,
+      });
+      entries.forEach((entry, idx) => {
+        const rowHtml = buildTasmeeRowHtml({
+          item: entry.item,
+          index: idx + 1,
+          style: tasmeeStyle,
+          accentColor: theme.accentColor,
+          borderColor: theme.cardBorderColor,
+          showAnswers: settings.showAnswers,
+          showTranslation: settings.showTranslations,
+          linesPerDef: tasmeeLinesPerDef,
+        });
+        pushFlowItem({
+          html: rowHtml,
+          h: measureHeight(rowHtml, colWidthMm),
+          qNumber: 0,
+          defMeta: { lessonKey: entry.lessonKey, defIndex: entry.defIndex },
+        });
+      });
+    };
+
+    const buildCombinedTasmeeEntries = () => {
+      const combined: Array<{ lessonKey: string; defIndex: number; item: LessonDefinitionItem }> = [];
+      distinctMemoLessons.forEach((dl, dlIdx) => {
+        const rawDefs = lessonDefinitionsMap[dl.key] || [];
+        if (rawDefs.length === 0) return;
+        const indexed = rawDefs.map((item, origIdx) => ({ item, origIdx }));
+        const ordered = settings.tasmeeShuffle
+          ? seededShuffle(indexed, (settings.examModelVariant === "B" ? 3079 : 1499) + dlIdx * 17)
+          : indexed;
+        const sliced = tasmeeMax > 0 ? ordered.slice(0, tasmeeMax) : ordered;
+        for (const s of sliced) {
+          combined.push({ lessonKey: dl.key, defIndex: s.origIdx, item: s.item });
+        }
+      });
+      return combined;
+    };
+
+    if (settings.tasmeeEnabled && tasmeePlacement === "dedicated_start") {
+      const combined = buildCombinedTasmeeEntries();
+      pushTasmeeBlock(
+        isRtlDoc ? "سؤال التسميع للطالب" : "Student Recitation & Terms",
+        combined,
+      );
+    }
 
     for (let idx = 0; idx < arrangedQuestions.length; idx++) {
       const { q, qNumber, rawIndex, sectionHeader } = arrangedQuestions[idx];
@@ -1663,6 +2021,31 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         });
       }
 
+      const tasmeeRawDefs =
+        settings.tasmeeEnabled && tasmeePlacement === "per_lesson" ? lessonDefinitionsMap[lessonKey] : undefined;
+      if (tasmeeRawDefs && tasmeeRawDefs.length > 0 && !injectedTasmeeLessons.has(lessonKey)) {
+        injectedTasmeeLessons.add(lessonKey);
+        const lessonDisplayTitle = l || u || (isRtlDoc ? "المذكرة" : "Lesson");
+        if (effectiveSectionHeader) {
+          const bannerHtml = `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(effectiveSectionHeader)}</div>`;
+          pushFlowItem({
+            html: bannerHtml,
+            h: measureHeight(bannerHtml, colWidthMm),
+            qNumber: 0,
+            sectionHeader: effectiveSectionHeader,
+          });
+          effectiveSectionHeader = undefined;
+        }
+        const orderedTasmee = getOrderedTasmeeItems(
+          tasmeeRawDefs.map((it, i) => ({ ...it, _orig: i })) as any,
+          idx * 13,
+        ) as Array<LessonDefinitionItem & { _orig: number }>;
+        pushTasmeeBlock(
+          isRtlDoc ? `التسميع: ${lessonDisplayTitle}` : `Recitation: ${lessonDisplayTitle}`,
+          orderedTasmee.map((it) => ({ lessonKey, defIndex: it._orig, item: it })),
+        );
+      }
+
       const html = getCardHtml(q, qNumber, effectiveSectionHeader);
       const h = measureHeight(html, colWidthMm);
 
@@ -1675,6 +2058,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
       pushFlowItem({ html, h, qNumber, rawQuestion: q, qIndex: rawIndex, sectionHeader: effectiveSectionHeader });
       count++;
+    }
+
+    if (settings.tasmeeEnabled && tasmeePlacement === "dedicated_end") {
+      const combined = buildCombinedTasmeeEntries();
+      pushTasmeeBlock(
+        isRtlDoc ? "سؤال التسميع للطالب" : "Student Recitation & Terms",
+        combined,
+      );
     }
 
     if (answerSummaryCells.length > 0) {
@@ -2430,12 +2821,18 @@ ${htmlChunks.join("")}
         wordContent += `</table>`;
       }
 
-      if (q.type === "ESSAY" && !settings.showAnswers && (settings.essayLines ?? 3) > 0) {
-        wordContent += `<div style="margin-top:6pt;margin-bottom:4pt;">`;
-        for (let l = 0; l < (settings.essayLines ?? 3); l++) {
-          wordContent += `<div class="ruled-line"></div>`;
-        }
-        wordContent += `</div>`;
+      const wordEssayLines = q.customEssayLines ?? settings.essayLines ?? 4;
+      if (q.type === "ESSAY" && !settings.showAnswers && wordEssayLines > 0) {
+        wordContent += buildEssayAnswerSpaceHtml({
+          lines: wordEssayLines,
+          style: settings.essaySpaceStyle || "box_lines",
+          isArabic: qIsArabic,
+          accentColor: theme.accentColor,
+          softTint: theme.softTint,
+          borderColor: theme.cardBorderColor,
+          showPoints: settings.showQuestionPoints,
+          points: settings.pointsPerQuestion || 1,
+        });
       }
 
       if (settings.showAnswers && q.answer) {
@@ -2458,6 +2855,43 @@ ${htmlChunks.join("")}
 
       wordContent += `</div>`;
     });
+
+    if (settings.tasmeeEnabled) {
+      const tasmeeEntries: Array<{ item: LessonDefinitionItem }> = [];
+      const tasmeeMaxWord = settings.tasmeeMaxPerLesson ?? 4;
+      distinctMemoLessons.forEach((dl, dlIdx) => {
+        const rawDefs = lessonDefinitionsMap[dl.key] || [];
+        if (rawDefs.length === 0) return;
+        const ordered = settings.tasmeeShuffle
+          ? seededShuffle(rawDefs, (settings.examModelVariant === "B" ? 3079 : 1499) + dlIdx * 17)
+          : rawDefs;
+        const sliced = tasmeeMaxWord > 0 ? ordered.slice(0, tasmeeMaxWord) : ordered;
+        for (const it of sliced) tasmeeEntries.push({ item: it });
+      });
+      if (tasmeeEntries.length > 0) {
+        wordContent += buildTasmeeHeaderHtml({
+          title: isRtl ? "سؤال التسميع للطالب (تعريفات الدروس)" : "Student Recitation & Terms",
+          count: tasmeeEntries.length,
+          style: settings.tasmeeStyle || "mixed",
+          accentColor: theme.accentColor,
+          softTint: theme.softTint,
+          borderColor: theme.cardBorderColor,
+          isRtl,
+        });
+        tasmeeEntries.forEach((entry, idx) => {
+          wordContent += buildTasmeeRowHtml({
+            item: entry.item,
+            index: idx + 1,
+            style: settings.tasmeeStyle || "mixed",
+            accentColor: theme.accentColor,
+            borderColor: theme.cardBorderColor,
+            showAnswers: settings.showAnswers,
+            showTranslation: settings.showTranslations,
+            linesPerDef: settings.tasmeeLinesPerDef ?? 2,
+          });
+        });
+      }
+    }
 
     if (settings.showAnswerSummary) {
       const objItems = exportList.filter((item) => item.q.type === "MCQ" || item.q.type === "TRUE_FALSE");
@@ -2712,6 +3146,12 @@ ${htmlChunks.join("")}
       });
 
       setQuestions(normalized);
+      if (settings.tasmeeEnabled) {
+        void handleAutoPullKholasaDefinitions({
+          enableShowDefs: false,
+          lessonsOverride: selectedLessons.map((sl) => ({ unit: sl.unit, lesson: sl.lesson })),
+        });
+      }
       toast({
         title: "تم استخراج وتجميع الأسئلة بنجاح ✨",
         description: `تم توليد ${normalized.length} سؤال في المستند حسب التوزيع الدقيق.`,
@@ -3462,6 +3902,38 @@ ${htmlChunks.join("")}
                   </label>
                 </div>
 
+                <label
+                  className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                    settings.tasmeeEnabled
+                      ? "bg-indigo-500/10 border-indigo-500 text-indigo-700 dark:text-indigo-300"
+                      : "bg-background border-border text-muted-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.tasmeeEnabled)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSettings((s) => ({ ...s, tasmeeEnabled: checked }));
+                        if (checked) {
+                          void handleAutoPullKholasaDefinitions({
+                            enableShowDefs: false,
+                            lessonsOverride: selectedLessons.map((sl) => ({ unit: sl.unit, lesson: sl.lesson })),
+                          });
+                        }
+                      }}
+                      className="h-3.5 w-3.5 accent-indigo-600 rounded"
+                    />
+                    <span>📝 إضافة تسميع للطالب (امتحان تعريفات الدروس المختارة)</span>
+                  </div>
+                  {settings.tasmeeEnabled && (
+                    <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-300">
+                      مُفعّل ✓
+                    </span>
+                  )}
+                </label>
+
                 {/* Pool Availability Summary */}
                 <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground pt-1 border-t border-border/60 flex-wrap gap-1">
                   <span>المتوفر في الدروس المحددة:</span>
@@ -3943,22 +4415,40 @@ ${htmlChunks.join("")}
                   </select>
                 </div>
 
-                {/* Essay Ruled Lines */}
-                <div className="flex items-center justify-between text-xs">
-                  <span>أسطر إجابة الأسئلة المقالية:</span>
-                  <select
-                    value={settings.essayLines ?? 3}
-                    onChange={(e) =>
-                      setSettings((s) => ({ ...s, essayLines: Number(e.target.value) }))
-                    }
-                    className="h-7 px-2 rounded border border-border bg-background text-xs font-bold cursor-pointer"
-                  >
-                    <option value="0">بدون أسطر (نصي فقط)</option>
-                    <option value="2">سطرين مسطرين</option>
-                    <option value="3">3 أسطر مسطرة (موصى به)</option>
-                    <option value="4">4 أسطر مسطرة</option>
-                    <option value="5">5 أسطر مسطرة</option>
-                  </select>
+                {/* Essay Student Answer Area (Styled Box + Ruled Lines) */}
+                <div className="space-y-1.5 rounded-lg border border-border/70 bg-background/60 p-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold">شكل مساحة حل الطالب (للمقالي):</span>
+                    <select
+                      value={settings.essaySpaceStyle || "box_lines"}
+                      onChange={(e) =>
+                        setSettings((s) => ({ ...s, essaySpaceStyle: e.target.value as any }))
+                      }
+                      className="h-7 px-2 rounded border border-border bg-background text-xs font-bold cursor-pointer"
+                    >
+                      <option value="box_lines">إطار مميز بأسطر مسطرة (موصى به)</option>
+                      <option value="lined">أسطر مسطرة بعنون الإجابة</option>
+                      <option value="open_box">صندوق كتابة حر بدون سطور</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span>عدد أسطر إجابة الأسئلة المقالية:</span>
+                    <select
+                      value={settings.essayLines ?? 4}
+                      onChange={(e) =>
+                        setSettings((s) => ({ ...s, essayLines: Number(e.target.value) }))
+                      }
+                      className="h-7 px-2 rounded border border-border bg-background text-xs font-bold cursor-pointer"
+                    >
+                      <option value="0">بدون مساحة حل (نص فقط)</option>
+                      <option value="2">سطرين</option>
+                      <option value="3">3 أسطر</option>
+                      <option value="4">4 أسطر (موصى به)</option>
+                      <option value="5">5 أسطر</option>
+                      <option value="6">6 أسطر</option>
+                      <option value="8">8 أسطر (للأسئلة الطويلة)</option>
+                    </select>
+                  </div>
                 </div>
 
                 {/* Density */}
@@ -4648,6 +5138,105 @@ ${htmlChunks.join("")}
                   </div>
                 )}
 
+                {/* 7b. Student Dictation / Tasmee Section (اختبار الطالب في تعريفات الدروس) */}
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/45 dark:bg-indigo-500/10 p-2.5 space-y-2">
+                  <label className="flex items-center justify-between text-xs cursor-pointer">
+                    <span className="font-black text-indigo-900 dark:text-indigo-200">
+                      📝 إضافة «تسميع للطالب» (امتحان تعريفات الدروس):
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.tasmeeEnabled)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSettings((s) => ({ ...s, tasmeeEnabled: checked }));
+                        if (checked) {
+                          const hasAnyDefs = distinctMemoLessons.some(
+                            (dl) => (lessonDefinitionsMap[dl.key] || []).length > 0,
+                          );
+                          if (!hasAnyDefs) {
+                            void handleAutoPullKholasaDefinitions({ enableShowDefs: false });
+                          }
+                        }
+                      }}
+                      className="h-4 w-4 accent-indigo-600 rounded cursor-pointer"
+                    />
+                  </label>
+                  {settings.tasmeeEnabled && (
+                    <div className="space-y-1.5 pt-1 border-t border-indigo-200/70 dark:border-indigo-500/30">
+                      <button
+                        type="button"
+                        disabled={loadingKholasaDefs}
+                        onClick={() => void handleAutoPullKholasaDefinitions({ enableShowDefs: false })}
+                        className="w-full h-7 px-2 rounded-lg border border-indigo-400/50 bg-indigo-500/10 text-[11px] font-extrabold text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/20 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingKholasaDefs ? "جارٍ سحب تعريفات الدروس..." : "⚡ سحب تعريفات الدروس تلقائياً للتسميع"}
+                      </button>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span>نوع أسئلة التسميع:</span>
+                        <select
+                          value={settings.tasmeeStyle || "mixed"}
+                          onChange={(e) => setSettings((s) => ({ ...s, tasmeeStyle: e.target.value as TasmeeStyle }))}
+                          className="h-6 px-1.5 rounded border border-border bg-background text-[11px] font-bold cursor-pointer"
+                        >
+                          <option value="mixed">متنوع (اكتب المصطلح + عرّف)</option>
+                          <option value="write_term">اكتب المصطلح العلمي</option>
+                          <option value="write_def">عرّف المصطلحات الآتية</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span>موضع التسميع في الورقة:</span>
+                        <select
+                          value={settings.tasmeePlacement || "dedicated_end"}
+                          onChange={(e) => setSettings((s) => ({ ...s, tasmeePlacement: e.target.value as any }))}
+                          className="h-6 px-1.5 rounded border border-border bg-background text-[11px] font-bold cursor-pointer"
+                        >
+                          <option value="dedicated_end">قسم مستقل في نهاية الاختبار</option>
+                          <option value="dedicated_start">قسم مستقل في بداية الاختبار</option>
+                          <option value="per_lesson">قبل أسئلة كل درس</option>
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span>لكل درس:</span>
+                          <select
+                            value={settings.tasmeeMaxPerLesson ?? 4}
+                            onChange={(e) => setSettings((s) => ({ ...s, tasmeeMaxPerLesson: Number(e.target.value) }))}
+                            className="h-6 px-1 rounded border border-border bg-background text-[10.5px] font-bold cursor-pointer"
+                          >
+                            <option value="3">3 بنود</option>
+                            <option value="4">4 بنود</option>
+                            <option value="6">6 بنود</option>
+                            <option value="8">8 بنود</option>
+                            <option value="0">الكل</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span>أسطر التعريف:</span>
+                          <select
+                            value={settings.tasmeeLinesPerDef ?? 2}
+                            onChange={(e) => setSettings((s) => ({ ...s, tasmeeLinesPerDef: Number(e.target.value) }))}
+                            className="h-6 px-1 rounded border border-border bg-background text-[10.5px] font-bold cursor-pointer"
+                          >
+                            <option value="1">سطر</option>
+                            <option value="2">سطرين</option>
+                            <option value="3">3 أسطر</option>
+                          </select>
+                        </div>
+                      </div>
+                      <label className="flex items-center justify-between text-[11px] cursor-pointer">
+                        <span>تبديل ترتيب التعريفات عشوائياً:</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.tasmeeShuffle !== false}
+                          onChange={(e) => setSettings((s) => ({ ...s, tasmeeShuffle: e.target.checked }))}
+                          className="h-3.5 w-3.5 accent-indigo-600 rounded cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
                 {/* 8. Per-Lesson Definitions Upload / Auto-Pull (قبل أسئلة كل درس) */}
                 <label className="flex items-center justify-between text-xs cursor-pointer pt-1">
                   <span className="font-bold">إظهار تعريفات كل درس قبل أسئلته:</span>
@@ -4664,12 +5253,16 @@ ${htmlChunks.join("")}
                     className="h-4 w-4 accent-primary rounded cursor-pointer"
                   />
                 </label>
-                {settings.showLessonDefinitions && (
+                {(settings.showLessonDefinitions || settings.tasmeeEnabled) && (
                   <div className="pr-3 border-r-2 border-primary/30 space-y-2">
                     <button
                       type="button"
                       disabled={loadingKholasaDefs}
-                      onClick={() => void handleAutoPullKholasaDefinitions()}
+                      onClick={() =>
+                        void handleAutoPullKholasaDefinitions({
+                          enableShowDefs: Boolean(settings.showLessonDefinitions),
+                        })
+                      }
                       className="w-full h-7 px-2.5 rounded-lg border border-primary/40 bg-primary/10 text-[11px] font-extrabold text-primary hover:bg-primary/15 transition cursor-pointer disabled:opacity-50"
                     >
                       {loadingKholasaDefs ? "جارٍ جلب التعريفات..." : "⚡ جلب تعريفات الدروس تلقائياً من الخلاصة"}
@@ -4911,6 +5504,23 @@ ${htmlChunks.join("")}
 
                         {/* Actions */}
                         <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={quickSwappingIndex === idx}
+                            onClick={() => void handleQuickSwapQuestion(idx)}
+                            className="p-1 rounded hover:bg-amber-100 text-muted-foreground hover:text-amber-700 disabled:opacity-40 cursor-pointer"
+                            title="تبديل سريع بسؤال آخر من نفس الدرس/الوحدة"
+                          >
+                            <Shuffle className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenSwapModal(idx)}
+                            className="p-1 rounded hover:bg-blue-100 text-muted-foreground hover:text-blue-700 cursor-pointer"
+                            title="اختيار سؤال بديل من بنك الأسئلة"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                          </button>
                           <button
                             type="button"
                             disabled={idx === 0}
@@ -5340,163 +5950,49 @@ ${htmlChunks.join("")}
 
                         {/* Dedicated flex content zone — physically cannot overlap the footer */}
                         <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1 }}>
-                        {pageData.rawHtml ? (
-                          <div dangerouslySetInnerHTML={{ __html: pageData.rawHtml }} />
-                        ) : isTwoCol ? (
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "1fr 1fr",
-                              gap: "6mm",
-                              alignItems: "start",
-                              width: "100%",
-                              boxSizing: "border-box",
-                            }}
-                          >
-                            <div style={{ minWidth: 0 }}>
-                              {pageData.col1.map((item, itemIdx) => (
-                                <div key={itemIdx} className="group relative rounded hover:bg-rose-50/40 transition-colors">
-                                  {typeof item.qIndex === "number" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const targetIdx = item.qIndex!;
-                                        setQuestions((prev) =>
-                                          prev.map((qItem, idx) =>
-                                            idx === targetIdx ? { ...qItem, enabled: false } : qItem,
-                                          ),
-                                        );
-                                        toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
-                                      }}
-                                      title="حذف هذا السؤال من المذكرة"
-                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      حذف
-                                    </button>
-                                  )}
-                                  {item.defMeta && (
-                                    <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const dm = item.defMeta!;
-                                          const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
-                                          if (!cur) return;
-                                          setEditingSingleDef({
-                                            lessonKey: dm.lessonKey,
-                                            defIndex: dm.defIndex,
-                                            term: cur.term || "",
-                                            definition: cur.definition || "",
-                                            translation: cur.translation || "",
-                                          });
-                                        }}
-                                        className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                      >
-                                        <Edit3 className="h-3 w-3" />
-                                        تعديل
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const dm = item.defMeta!;
-                                          setLessonDefinitionsMap((prev) => ({
-                                            ...prev,
-                                            [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
-                                          }));
-                                          toast({ title: "تم حذف التعريف من المذكرة" });
-                                        }}
-                                        className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                        حذف
-                                      </button>
-                                    </div>
-                                  )}
-                                  <div dangerouslySetInnerHTML={{ __html: item.html }} />
-                                </div>
-                              ))}
-                            </div>
-                            <div
-                              style={{
-                                minWidth: 0,
-                                borderInlineStart: pageData.col2.length > 0 ? "1px solid #e2e8f0" : undefined,
-                                paddingInlineStart: pageData.col2.length > 0 ? "3mm" : undefined,
-                              }}
-                            >
-                              {pageData.col2.map((item, itemIdx) => (
-                                <div key={itemIdx} className="group relative rounded hover:bg-rose-50/40 transition-colors">
-                                  {typeof item.qIndex === "number" && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const targetIdx = item.qIndex!;
-                                        setQuestions((prev) =>
-                                          prev.map((qItem, idx) =>
-                                            idx === targetIdx ? { ...qItem, enabled: false } : qItem,
-                                          ),
-                                        );
-                                        toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
-                                      }}
-                                      title="حذف هذا السؤال من المذكرة"
-                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      حذف
-                                    </button>
-                                  )}
-                                  {item.defMeta && (
-                                    <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const dm = item.defMeta!;
-                                          const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
-                                          if (!cur) return;
-                                          setEditingSingleDef({
-                                            lessonKey: dm.lessonKey,
-                                            defIndex: dm.defIndex,
-                                            term: cur.term || "",
-                                            definition: cur.definition || "",
-                                            translation: cur.translation || "",
-                                          });
-                                        }}
-                                        className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                      >
-                                        <Edit3 className="h-3 w-3" />
-                                        تعديل
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const dm = item.defMeta!;
-                                          setLessonDefinitionsMap((prev) => ({
-                                            ...prev,
-                                            [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
-                                          }));
-                                          toast({ title: "تم حذف التعريف من المذكرة" });
-                                        }}
-                                        className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                      >
-                                        <Trash2 className="h-3 w-3" />
-                                        حذف
-                                      </button>
-                                    </div>
-                                  )}
-                                  <div dangerouslySetInnerHTML={{ __html: item.html }} />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div style={{ width: "100%", boxSizing: "border-box" }}>
-                            {pageData.col1.map((item, itemIdx) => (
-                              <div
-                                key={itemIdx}
-                                className="group relative rounded hover:bg-rose-50/40 transition-colors"
-                                style={{ width: "100%", boxSizing: "border-box" }}
-                              >
-                                {typeof item.qIndex === "number" && (
+                        {(() => {
+                          const renderHoverControls = (item: PageCardItem) => (
+                            <>
+                              {typeof item.qIndex === "number" && (
+                                <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={quickSwappingIndex === item.qIndex}
+                                    onClick={() => void handleQuickSwapQuestion(item.qIndex!)}
+                                    title="تبديل سريع بسؤال بديل من نفس الدرس/الوحدة"
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Shuffle className="h-3 w-3" />
+                                    بدّل
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenSwapModal(item.qIndex!)}
+                                    title="اختيار سؤال بديل من بنك الأسئلة (نفس الدرس أو الوحدة)"
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                  >
+                                    <RefreshCw className="h-3 w-3" />
+                                    من البنك
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const targetIdx = item.qIndex!;
+                                      const curQ = questions[targetIdx];
+                                      if (!curQ) return;
+                                      setEditingQuestion({
+                                        index: targetIdx,
+                                        data: {
+                                          ...curQ,
+                                          options: curQ.options ? [...curQ.options.map((o) => ({ ...o }))] : [],
+                                        },
+                                      });
+                                    }}
+                                    title="تعديل السؤال"
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-slate-700 hover:bg-slate-800 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -5509,58 +6005,111 @@ ${htmlChunks.join("")}
                                       toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
                                     }}
                                     title="حذف هذا السؤال من المذكرة"
-                                    className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
+                              {item.defMeta && (
+                                <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const dm = item.defMeta!;
+                                      const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
+                                      if (!cur) return;
+                                      setEditingSingleDef({
+                                        lessonKey: dm.lessonKey,
+                                        defIndex: dm.defIndex,
+                                        term: cur.term || "",
+                                        definition: cur.definition || "",
+                                        translation: cur.translation || "",
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                    تعديل
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const dm = item.defMeta!;
+                                      setLessonDefinitionsMap((prev) => ({
+                                        ...prev,
+                                        [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
+                                      }));
+                                      toast({ title: "تم حذف البند من المذكرة" });
+                                    }}
+                                    className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
                                   >
                                     <Trash2 className="h-3 w-3" />
                                     حذف
                                   </button>
-                                )}
-                                {item.defMeta && (
-                                  <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const dm = item.defMeta!;
-                                        const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
-                                        if (!cur) return;
-                                        setEditingSingleDef({
-                                          lessonKey: dm.lessonKey,
-                                          defIndex: dm.defIndex,
-                                          term: cur.term || "",
-                                          definition: cur.definition || "",
-                                          translation: cur.translation || "",
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                    >
-                                      <Edit3 className="h-3 w-3" />
-                                      تعديل
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const dm = item.defMeta!;
-                                        setLessonDefinitionsMap((prev) => ({
-                                          ...prev,
-                                          [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
-                                        }));
-                                        toast({ title: "تم حذف التعريف من المذكرة" });
-                                      }}
-                                      className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      حذف
-                                    </button>
-                                  </div>
-                                )}
+                                </div>
+                              )}
+                            </>
+                          );
+
+                          if (pageData.rawHtml) {
+                            return <div dangerouslySetInnerHTML={{ __html: pageData.rawHtml }} />;
+                          }
+                          if (isTwoCol) {
+                            return (
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "1fr 1fr",
+                                  gap: "6mm",
+                                  alignItems: "start",
+                                  width: "100%",
+                                  boxSizing: "border-box",
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  {pageData.col1.map((item, itemIdx) => (
+                                    <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
+                                      {renderHoverControls(item)}
+                                      <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                    </div>
+                                  ))}
+                                </div>
                                 <div
-                                  dangerouslySetInnerHTML={{ __html: item.html }}
-                                  style={{ width: "100%", boxSizing: "border-box" }}
-                                />
+                                  style={{
+                                    minWidth: 0,
+                                    borderInlineStart: pageData.col2.length > 0 ? "1px solid #e2e8f0" : undefined,
+                                    paddingInlineStart: pageData.col2.length > 0 ? "3mm" : undefined,
+                                  }}
+                                >
+                                  {pageData.col2.map((item, itemIdx) => (
+                                    <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
+                                      {renderHoverControls(item)}
+                                      <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                            );
+                          }
+                          return (
+                            <div style={{ width: "100%", boxSizing: "border-box" }}>
+                              {pageData.col1.map((item, itemIdx) => (
+                                <div
+                                  key={itemIdx}
+                                  className="group relative rounded hover:bg-blue-50/40 transition-colors"
+                                  style={{ width: "100%", boxSizing: "border-box" }}
+                                >
+                                  {renderHoverControls(item)}
+                                  <div
+                                    dangerouslySetInnerHTML={{ __html: item.html }}
+                                    style={{ width: "100%", boxSizing: "border-box" }}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
 
                         {pageData.trailerHtml && (
                           <div dangerouslySetInnerHTML={{ __html: pageData.trailerHtml }} />
@@ -5749,6 +6298,35 @@ ${htmlChunks.join("")}
                     <Plus className="h-3 w-3" />
                     <span>إضافة خيار إضافي</span>
                   </button>
+                </div>
+              )}
+
+              {editingQuestion.data.type === "ESSAY" && (
+                <div>
+                  <label className="block text-xs font-bold mb-1">
+                    عدد أسطر مساحة إجابة الطالب لهذا السؤال:
+                  </label>
+                  <select
+                    value={editingQuestion.data.customEssayLines ?? ""}
+                    onChange={(e) =>
+                      setEditingQuestion({
+                        ...editingQuestion,
+                        data: {
+                          ...editingQuestion.data,
+                          customEssayLines: e.target.value ? Number(e.target.value) : undefined,
+                        },
+                      })
+                    }
+                    className="w-full h-8 px-2 rounded-lg border border-border bg-background text-xs font-bold"
+                  >
+                    <option value="">افتراضي الورقة ({settings.essayLines ?? 4} أسطر)</option>
+                    <option value="2">سطرين</option>
+                    <option value="3">3 أسطر</option>
+                    <option value="4">4 أسطر</option>
+                    <option value="5">5 أسطر</option>
+                    <option value="6">6 أسطر</option>
+                    <option value="8">8 أسطر (مساحة كبيرة)</option>
+                  </select>
                 </div>
               )}
 
@@ -5985,6 +6563,211 @@ ${htmlChunks.join("")}
           </div>
         </div>
       )}
+
+      {/* MODAL: Swap Question From Question Bank (Same Lesson / Unit / Selected Lessons) */}
+      {swappingQuestionIndex !== null && questions[swappingQuestionIndex] && (() => {
+        const curSwapQ = questions[swappingQuestionIndex];
+        const activeStatementsSet = new Set(
+          questions.filter((x, i) => x.enabled && i !== swappingQuestionIndex).map((x) => x.statement.trim().toLowerCase()),
+        );
+        const curStmtKey = curSwapQ.statement.trim().toLowerCase();
+        const searchNeedle = swapSearch.trim().toLowerCase();
+        const filteredCandidates = swapCandidates.filter((c) => {
+          const stmt = c.statement.trim().toLowerCase();
+          if (stmt === curStmtKey) return false;
+          if (!searchNeedle) return true;
+          const optsText = (c.options || []).map((o) => o.text).join(" ").toLowerCase();
+          return (
+            stmt.includes(searchNeedle) ||
+            optsText.includes(searchNeedle) ||
+            (c.answer || "").toLowerCase().includes(searchNeedle) ||
+            (c.lesson || "").toLowerCase().includes(searchNeedle)
+          );
+        });
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4" dir="rtl">
+            <div className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30">
+                <div>
+                  <h3 className="text-sm font-black text-foreground flex items-center gap-1.5">
+                    <RefreshCw className="h-4 w-4 text-primary" />
+                    تغيير السؤال #{swappingQuestionIndex + 1} من بنك الأسئلة
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-md">
+                    {curSwapQ.lesson || curSwapQ.unit || "بنك الأسئلة"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSwappingQuestionIndex(null)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3 border-b border-border bg-background/60">
+                {/* Current question preview */}
+                <div className="rounded-xl border border-border bg-muted/35 p-2.5 space-y-1">
+                  <span className="text-[10px] font-black text-muted-foreground">السؤال الحالي في الورقة:</span>
+                  <p className="text-xs font-bold text-foreground line-clamp-2">{curSwapQ.statement}</p>
+                </div>
+
+                {/* Scope & Type filters */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {(
+                      [
+                        { id: "lesson", label: "نفس الدرس" },
+                        { id: "unit", label: "نفس الوحدة" },
+                        { id: "selected_lessons", label: "كل دروس المذكرة" },
+                      ] as const
+                    ).map((sc) => (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => void handleChangeSwapFilters(sc.id, swapTypeFilter)}
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
+                          swapScope === sc.id
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={swapTypeFilter}
+                      onChange={(e) => void handleChangeSwapFilters(swapScope, e.target.value as any)}
+                      className="h-7 px-2 rounded-lg border border-border bg-background text-[11px] font-bold cursor-pointer"
+                    >
+                      <option value="SAME">نفس النوع ({curSwapQ.type === "MCQ" ? "اختياري" : curSwapQ.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"})</option>
+                      <option value="ALL">كل الأنواع</option>
+                      <option value="MCQ">اختيار من متعدد</option>
+                      <option value="TRUE_FALSE">صواب وخطأ</option>
+                      <option value="ESSAY">مقالي</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={quickSwappingIndex === swappingQuestionIndex}
+                      onClick={() => {
+                        const targetI = swappingQuestionIndex;
+                        setSwappingQuestionIndex(null);
+                        void handleQuickSwapQuestion(targetI);
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Shuffle className="h-3 w-3" />
+                      اختيار عشوائي
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search box */}
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={swapSearch}
+                    onChange={(e) => setSwapSearch(e.target.value)}
+                    placeholder="ابحث داخل بنك الأسئلة عن سؤال معين..."
+                    className="w-full h-8 pr-8 pl-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                {loadingSwapCandidates ? (
+                  <div className="py-10 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                    <span className="text-xs font-bold">جارٍ جلب أسئلة البنك المتاحة...</span>
+                  </div>
+                ) : filteredCandidates.length === 0 ? (
+                  <div className="py-10 text-center space-y-1.5">
+                    <p className="text-xs font-black text-foreground">لا توجد أسئلة مطابقة في هذا النطاق</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      جرّب التبديل إلى «نفس الوحدة» أو «كل دروس المذكرة» أو تغيير فلتر النوع.
+                    </p>
+                  </div>
+                ) : (
+                  filteredCandidates.map((cand, cIdx) => {
+                    const alreadyInPaper = activeStatementsSet.has(cand.statement.trim().toLowerCase());
+                    return (
+                      <div
+                        key={cand.id || cIdx}
+                        className={`rounded-xl border p-3 space-y-2 transition ${
+                          alreadyInPaper
+                            ? "border-amber-300/70 bg-amber-50/30 dark:bg-amber-500/5 opacity-75"
+                            : "border-border bg-card hover:border-primary/50"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                                cand.type === "MCQ"
+                                  ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
+                                  : cand.type === "TRUE_FALSE"
+                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                                    : "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
+                              }`}
+                            >
+                              {cand.type === "MCQ" ? "اختياري" : cand.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"}
+                            </span>
+                            {cand.lesson && (
+                              <span className="text-[10px] font-bold text-muted-foreground">{cand.lesson}</span>
+                            )}
+                            {alreadyInPaper && (
+                              <span className="text-[10px] font-black text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 px-1.5 py-0.5 rounded">
+                                موجود في الورقة حالياً
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleApplySwapReplacement(cand)}
+                            className="shrink-0 h-7 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black cursor-pointer"
+                          >
+                            استبدال بهذا ✓
+                          </button>
+                        </div>
+
+                        <p className="text-xs font-bold text-foreground leading-relaxed">{cand.statement}</p>
+
+                        {cand.options && cand.options.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-muted-foreground">
+                            {cand.options.map((o, oi) => (
+                              <div
+                                key={oi}
+                                className={`px-2 py-0.5 rounded border ${
+                                  o.isCorrect
+                                    ? "border-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-bold"
+                                    : "border-border/50 bg-muted/20"
+                                }`}
+                              >
+                                {o.text}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {cand.type === "ESSAY" && cand.answer && (
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-300 line-clamp-2">
+                            <strong>الإجابة:</strong> {cand.answer}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Inline Definition Quick-Edit Modal */}
       {editingSingleDef && (
