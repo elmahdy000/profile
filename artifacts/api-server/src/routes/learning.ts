@@ -16,6 +16,7 @@ import kholasaRouter from "./learning/kholasa";
 import offlineVaultRouter from "./learning/offline-vault";
 import progressCountersRouter from "./learning/progress-counters";
 import duelsRouter from "./learning/duels";
+import masteryRouter from "./learning/mastery";
 import diagnosticRouter from "./learning/diagnostic";
 import essayCoachRouter from "./learning/essay-coach";
 
@@ -38,6 +39,7 @@ router.use(offlineVaultRouter);
 router.use(progressCountersRouter);
 router.use(duelsRouter);
 router.use(diagnosticRouter);
+router.use(masteryRouter);
 router.use(essayCoachRouter);
 
 // Re-exports for backward compatibility

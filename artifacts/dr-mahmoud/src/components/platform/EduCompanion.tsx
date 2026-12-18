@@ -31,11 +31,15 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import {createPortal} from "react-dom";
+import {EduToday} from "./EduToday";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { EDU_TEXTBOOK_COMPARISONS } from "./eduComparisons";
 import { pickEduMotivation, type EduGender } from "./eduMotivations";
 
 interface EduCompanionProps {
+  slot?:HTMLDivElement|null;
+  onOpenCoach:(unit?:string,lesson?:string)=>void;
   studentName: string;
   activeTab: string;
   unresolvedMistakesCount: number;
@@ -232,6 +236,8 @@ function getDefaultEduPos(): { x: number; y: number } {
 }
 
 export function EduCompanion({
+  slot,
+  onOpenCoach,
   studentName,
   activeTab,
   unresolvedMistakesCount,
@@ -340,6 +346,8 @@ export function EduCompanion({
   // 10-second micro-quiz
   const [quickQ, setQuickQ] = useState<EduQuickQuestion | null>(null);
   const [loadingQ, setLoadingQ] = useState(false);
+  const [quickError,setQuickError]=useState("");
+  const [savingAnswer,setSavingAnswer]=useState(false);
   const [pickedOpt, setPickedOpt] = useState<number | null>(null);
 
   // 25-min / 15-min Pomodoro Focus Timer
@@ -722,13 +730,15 @@ export function EduCompanion({
 
   const fetchQuickQuestion = useCallback(async (excludeId?: number) => {
     setLoadingQ(true);
+    setQuickError("");
     setPickedOpt(null);
     try {
       const res = await studentApi<EduQuickQuestion>(
         `/api/learning/edu/quick-question${excludeId ? `?excludeId=${excludeId}` : ""}`,
       );
       setQuickQ(res);
-    } catch {
+    } catch (e) {
+      setQuickError((e as Error).message || "تعذر تحميل السؤال");
       setQuickQ(null);
     } finally {
       setLoadingQ(false);
@@ -736,41 +746,25 @@ export function EduCompanion({
   }, []);
 
   useEffect(() => {
-    if (open && mode === "quiz" && !quickQ && !loadingQ) {
+    if (!isHidden && !busyInActivity && open && mode === "quiz" && !quickError && !quickQ && !loadingQ) {
       void fetchQuickQuestion();
     }
-  }, [open, mode, quickQ, loadingQ, fetchQuickQuestion]);
+  }, [open, mode, quickQ, loadingQ, fetchQuickQuestion,quickError,isHidden,busyInActivity]);
 
-  const handleQuickAnswer = (optIdx: number) => {
-    if (!quickQ || pickedOpt !== null) return;
-    setPickedOpt(optIdx);
-    const isCorrect = optIdx === quickQ.correctIndex;
-    if (isCorrect) {
-      setShakeTick((t) => t + 1);
-    }
-    setStatus((prev) => {
-      if (!prev) return prev;
-      const nextSolved = (prev.solvedLast48h ?? 0) + 1;
-      const nextToday = (prev.solvedToday ?? 0) + 1;
-      const nextTotal = (prev.totalSolvedEver ?? 0) + 1;
-      const nextStreak = prev.streakAtRisk ? (prev.streakDays ?? 0) + 1 : Math.max(prev.streakDays ?? 0, 1);
-      const nextMood = nextSolved >= 10 ? "proud" : "normal";
-      return {
-        ...prev,
-        solvedLast48h: nextSolved,
-        solvedToday: nextToday,
-        totalSolvedEver: nextTotal,
-        streakDays: nextStreak,
-        streakAtRisk: false,
-        moodState: nextMood,
-      };
-    });
-    void studentApi("/api/learning/edu/quick-answer", {
-      method: "POST",
-      body: JSON.stringify({ questionBankId: quickQ.questionBankId, selectedOption: optIdx }),
-    })
-      .then(() => fetchStatus())
-      .catch(() => {});
+  const handleQuickAnswer = async (optIdx:number) => {
+    if (!quickQ || pickedOpt!==null || savingAnswer) return;
+    setSavingAnswer(true);
+    setQuickError("");
+    try {
+      const result=await studentApi<{isCorrect:boolean;correctIndex:number}>("/api/learning/edu/quick-answer",{
+        method:"POST",body:JSON.stringify({questionBankId:quickQ.questionBankId,selectedOption:optIdx})
+      });
+      setQuickQ({...quickQ,correctIndex:result.correctIndex});
+      setPickedOpt(optIdx);
+      if(result.isCorrect)setShakeTick(t=>t+1);
+      void fetchStatus();
+    }catch(e){setQuickError((e as Error).message||"تعذر حفظ الإجابة. اختار الإجابة تاني.")}
+    finally{setSavingAnswer(false)}
   };
 
   const handleMissingAction = useCallback(
@@ -785,19 +779,12 @@ export function EduCompanion({
         return;
       }
       if (item.targetTab === "essay-exams" && item.lessonTarget) {
-        onNavigateTab("essay-exams");
-        setTimeout(() => {
-          window.dispatchEvent(
-            new CustomEvent("edu:launch-essay-coach", {
-              detail: item.lessonTarget,
-            }),
-          );
-        }, 80);
+        onOpenCoach(item.lessonTarget.unit,item.lessonTarget.lesson);
         return;
       }
       onNavigateTab(item.targetTab);
     },
-    [onNavigateTab, onOpenKholasaLesson],
+    [onNavigateTab, onOpenKholasaLesson,onOpenCoach],
   );
 
   const handleAskDrMahmoud = () => {
@@ -855,6 +842,15 @@ export function EduCompanion({
 
   return (
     <>
+      {slot && activeTab==="dashboard" && createPortal(<EduToday name={firstName} track={status?.track} today={status?.solvedToday??0} streak={status?.streakDays??0} next={status?.missingChecklist?.[0]?.actionLabel} launch={(action)=>{
+        if(action==="essay"){setOpen(false);onOpenCoach();return}
+        const item=status?.missingChecklist?.[0];
+        if(action==="next"&&item&&item.targetTab!=="edu-quick-quiz"){handleMissingAction(item);return}
+        setCompactPersisted(false);setOpen(true);
+        if(action==="search"||action==="compare"){setAskSubMode(action);setMode("ask")}
+        else if(action==="quiz"||action==="next"){setMode("quiz")}
+        else setMode("coach");
+      }}/>,slot)}
       {/* Draggable Floating إيدو Avatar (can be moved anywhere or shrunk to tiny pill) */}
       <div
         dir="rtl"
@@ -1113,7 +1109,7 @@ export function EduCompanion({
                   <p className="text-xs font-black truncate">
                     إيدو · {gender === "girl" ? "رفيقك يا بطلة ✨" : gender === "boy" ? "صاحبك يا بطل 🔥" : "مساعدك الشخصي"}
                   </p>
-                  <p className="text-[10px] text-white/80 truncate">اسحب إيدو لأي مكان أو صغّره براحتك</p>
+                  <p className="text-[10px] text-white/80 truncate">{status?(isEnTrack?"لغات • English + عربي":"المسار العربي"):"اسحب إيدو لأي مكان أو صغّره براحتك"}</p>
                 </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -1189,7 +1185,7 @@ export function EduCompanion({
             </div>
 
             {/* Panel Body */}
-            <div className="p-3.5 max-h-[385px] overflow-y-auto space-y-2.5">
+            <div className="p-3.5 max-h-[min(385px,calc(100dvh-280px))] overflow-y-auto space-y-2.5">
               {/* ─── TAB 1: LIVE PERSONAL COACH + POMODORO TIMER ─── */}
               {mode === "coach" && (
                 <>
@@ -1717,17 +1713,7 @@ export function EduCompanion({
                         type="button"
                         onClick={() => {
                           setOpen(false);
-                          onNavigateTab("essay-exams");
-                          setTimeout(() => {
-                            window.dispatchEvent(
-                              new CustomEvent("edu:launch-essay-coach", {
-                                detail: {
-                                  unit: status?.weakestLesson?.unit,
-                                  lesson: status?.weakestLesson?.lesson,
-                                },
-                              }),
-                            );
-                          }, 80);
+                          onOpenCoach(status?.weakestLesson?.unit,status?.weakestLesson?.lesson);
                         }}
                         className="w-full rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-gradient-to-l from-blue-50 via-indigo-50/70 to-emerald-50/40 dark:from-blue-500/15 dark:via-indigo-500/10 dark:to-emerald-500/10 p-3 text-right hover:brightness-98 transition cursor-pointer flex items-center justify-between gap-2"
                       >
@@ -2149,7 +2135,7 @@ export function EduCompanion({
                     </div>
                   ) : !quickQ ? (
                     <div className="py-6 text-center space-y-2">
-                      <p className="text-xs text-muted-foreground">تعذر تحميل سؤال سريع دلوقتي.</p>
+                      <p className="text-xs text-muted-foreground">{quickError||"تعذر تحميل سؤال سريع دلوقتي."}</p>
                       <button
                         type="button"
                         onClick={() => void fetchQuickQuestion()}
@@ -2179,6 +2165,8 @@ export function EduCompanion({
                           </p>
 
                           <div className="space-y-1.5">
+                            {quickError&&<p role="alert" className="text-xs text-rose-600">{quickError}</p>}
+                            {savingAnswer&&<span role="status" className="text-xs">بحفظ إجابتك…</span>}
                             {quickQ.options.map((opt, idx) => {
                               const answered = pickedOpt !== null;
                               const isCorrectOpt = idx === quickQ.correctIndex;
@@ -2193,7 +2181,7 @@ export function EduCompanion({
                                 <button
                                   key={idx}
                                   type="button"
-                                  disabled={answered}
+                                  disabled={answered||savingAnswer}
                                   onClick={() => handleQuickAnswer(idx)}
                                   dir={isEnQ ? "ltr" : "rtl"}
                                   className={`w-full rounded-xl border px-3 py-2 text-[11px] font-bold flex items-center justify-between gap-2 transition cursor-pointer ${

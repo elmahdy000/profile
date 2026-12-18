@@ -48,7 +48,27 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { studentApi } from "@/components/kholasa/kholasa-api";
+import { studentApi, StudentApiError } from "@/components/kholasa/kholasa-api";
+
+function computeLocalGraceDeadlineMs(
+  graceEndsAtIso?: string | null,
+  serverNowIso?: string | null,
+  graceMs?: number | null,
+): number | null {
+  if (typeof graceMs === "number" && Number.isFinite(graceMs)) {
+    return Date.now() + Math.max(0, graceMs);
+  }
+  if (!graceEndsAtIso) return null;
+  const endMs = new Date(graceEndsAtIso).getTime();
+  if (!Number.isFinite(endMs)) return null;
+  if (serverNowIso) {
+    const serverMs = new Date(serverNowIso).getTime();
+    if (Number.isFinite(serverMs)) {
+      return Date.now() + Math.max(0, endMs - serverMs);
+    }
+  }
+  return endMs;
+}
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
@@ -363,10 +383,14 @@ export function DuelsTab({
   const [loadingDuel, setLoadingDuel] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [lastFeedback, setLastFeedback] = useState<DuelAnswerFeedback | null>(null);
-  const [questionElapsedSec, setQuestionElapsedSec] = useState(0);
+  const [questionTimer, setQuestionTimer] = useState<{ key: string; sec: number }>({ key: "", sec: 0 });
+  const currentQuestionTimerKey = duel ? `${duel.id}:${duel.me.currentIndex}` : "";
+  const questionElapsedSec =
+    questionTimer.key === currentQuestionTimerKey ? questionTimer.sec : 0;
   const [liveGraceEndsAtMs, setLiveGraceEndsAtMs] = useState<number | null>(null);
   const [liveGraceFinishedBy, setLiveGraceFinishedBy] = useState<string | null>(null);
   const [graceSecondsLeft, setGraceSecondsLeft] = useState<number | null>(null);
+  const graceLastSyncAtRef = useRef<number>(0);
   const timeoutSentKeyRef = useRef<string | null>(null);
 
   // Matching interactive state
@@ -458,23 +482,30 @@ export function DuelsTab({
   );
 
   const loadDuel = useCallback(
-    async (duelId: number) => {
-      loadingDuelIdRef.current = duelId;
-      setLoadingDuel(true);
+    async (duelId: number, options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        loadingDuelIdRef.current = duelId;
+        setLoadingDuel(true);
+      }
       try {
         const data = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${duelId}`);
         setDuel(data);
         setActiveDuelId(duelId);
+        setQuestionTimer({ key: `${data.id}:${data.me.currentIndex}`, sec: 0 });
         setActiveLeftIdx(null);
         setMatchingMap({});
+        setTappedFeedback(null);
         setLastFeedback(null);
-        setComboCount(0);
-        setFinishingEarly(false);
-        setFreezeAvailableCount(0);
-        setFreezeSecondsLeft(0);
-        setActivatingFreeze(false);
-        sprintEndsAtLocalMsRef.current = 0;
-        sprintFreezeEndsAtLocalMsRef.current = 0;
+        if (!silent) {
+          setComboCount(0);
+          setFinishingEarly(false);
+          setFreezeAvailableCount(0);
+          setFreezeSecondsLeft(0);
+          setActivatingFreeze(false);
+          sprintEndsAtLocalMsRef.current = 0;
+          sprintFreezeEndsAtLocalMsRef.current = 0;
+        }
         setUsedFiftyFifty(Boolean(data.usedLifelines?.fifty_fifty));
         setUsedHint(Boolean(data.usedLifelines?.hint));
         setUsedSkip(Boolean(data.usedLifelines?.skip));
@@ -482,12 +513,12 @@ export function DuelsTab({
         setActiveHintText(null);
         timeoutSentKeyRef.current = null;
         if (data.graceEndsAt && !data.me.finished) {
-          const endMs = new Date(data.graceEndsAt).getTime();
-          setLiveGraceEndsAtMs(Number.isFinite(endMs) ? endMs : null);
+          setLiveGraceEndsAtMs(computeLocalGraceDeadlineMs(data.graceEndsAt, data.serverNow));
           setLiveGraceFinishedBy(data.opponent?.name || null);
         } else {
           setLiveGraceEndsAtMs(null);
           setLiveGraceFinishedBy(null);
+          graceLastSyncAtRef.current = 0;
         }
         if (data.mode === "survival") {
           setHeartsLeft(data.heartsLeft ?? 3);
@@ -505,7 +536,7 @@ export function DuelsTab({
         } else {
           setCountdownSec(0);
         }
-        if (data.me.finished) {
+        if (data.me.finished || data.status === "completed") {
           const resData = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
           setResult(resData);
           setView("result");
@@ -514,19 +545,23 @@ export function DuelsTab({
           setView("arena");
         }
       } catch (err) {
-        toast({
-          title: "تعذر تحميل المبارزة",
-          description: err instanceof Error ? err.message : "حاول مرة أخرى",
-          variant: "destructive",
-        });
+        if (!silent) {
+          toast({
+            title: "تعذر تحميل المبارزة",
+            description: err instanceof Error ? err.message : "حاول مرة أخرى",
+            variant: "destructive",
+          });
+        }
       } finally {
-        if (loadingDuelIdRef.current === duelId) {
+        if (!silent && loadingDuelIdRef.current === duelId) {
           loadingDuelIdRef.current = null;
         }
-        setLoadingDuel(false);
+        if (!silent) {
+          setLoadingDuel(false);
+        }
       }
     },
-    [toast],
+    [toast, syncSprintTimers],
   );
 
   const loadResult = useCallback(
@@ -537,11 +572,11 @@ export function DuelsTab({
         setResult(data);
         setView("result");
         if (data.outcome === "waiting_opponent" && data.opponentGraceEndsAt) {
-          const endMs = new Date(data.opponentGraceEndsAt).getTime();
-          setLiveGraceEndsAtMs(Number.isFinite(endMs) ? endMs : null);
+          setLiveGraceEndsAtMs(computeLocalGraceDeadlineMs(data.opponentGraceEndsAt, data.serverNow));
         } else if (data.outcome !== "waiting_opponent") {
           setLiveGraceEndsAtMs(null);
           setLiveGraceFinishedBy(null);
+          graceLastSyncAtRef.current = 0;
         }
         if (data.outcome === "win" || data.accuracyPercent >= 80) {
           playVictorySound();
@@ -680,15 +715,19 @@ export function DuelsTab({
       } else if (evt.type === "duel:grace_countdown" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
         const endIso = String(evt.payload?.graceEndsAt || "");
+        const serverNowIso = typeof evt.payload?.serverNow === "string" ? evt.payload.serverNow : null;
+        const graceMsVal = typeof evt.payload?.graceMs === "number" ? evt.payload.graceMs : null;
+        const graceSec = Math.max(1, Number(evt.payload?.graceSeconds || 40));
         const finisherName = String(evt.payload?.finishedByName || "منافسك");
-        const endMs = endIso ? new Date(endIso).getTime() : NaN;
-        if (Number.isFinite(endMs) && (activeDuelId === dId || result?.id === dId)) {
-          setLiveGraceEndsAtMs(endMs);
+        const localEndMs = computeLocalGraceDeadlineMs(endIso, serverNowIso, graceMsVal);
+        if (localEndMs !== null && (activeDuelId === dId || result?.id === dId)) {
+          graceLastSyncAtRef.current = 0;
+          setLiveGraceEndsAtMs(localEndMs);
           setLiveGraceFinishedBy(finisherName);
           if (view === "arena" && duel && !duel.me.finished) {
             toast({
               title: `⚡ ${finisherName.split(" ")[0]} خلّص الجولة!`,
-              description: "باقيلك 40 ثانية وتتحسم النتيجة أوتوماتيك — أسرع!",
+              description: `باقيلك ${graceSec} ثانية وتتحسم النتيجة أوتوماتيك — أسرع!`,
             });
           }
         }
@@ -974,9 +1013,12 @@ export function DuelsTab({
 
   useEffect(() => {
     if (view !== "arena" || !duel || duel.me.finished || countdownSec > 0) return;
-    setQuestionElapsedSec(0);
+    const tKey = `${duel.id}:${duel.me.currentIndex}`;
+    setQuestionTimer({ key: tKey, sec: 0 });
     const t = window.setInterval(() => {
-      setQuestionElapsedSec((s) => s + 1);
+      setQuestionTimer((prev) =>
+        prev.key === tKey ? { key: tKey, sec: prev.sec + 1 } : { key: tKey, sec: 1 },
+      );
     }, 1000);
     return () => clearInterval(t);
   }, [view, duel?.id, duel?.me.currentIndex, duel?.me.finished, countdownSec > 0]);
@@ -985,10 +1027,14 @@ export function DuelsTab({
   useEffect(() => {
     if (view !== "arena" || !duel || duel.mode !== "live_1v1" || duel.me.finished || countdownSec > 0) return;
     const limitSec = duel.liveQuestionTimeSec ?? 25;
-    if (questionElapsedSec < limitSec || submittingAnswer) return;
+    const timerKey = `${duel.id}:${duel.me.currentIndex}`;
+    if (questionTimer.key !== timerKey || questionTimer.sec < limitSec || submittingAnswer) return;
     const qKey = `${duel.id}-${duel.me.currentIndex}`;
     if (timeoutSentKeyRef.current === qKey) return;
     timeoutSentKeyRef.current = qKey;
+
+    const duelIdSnap = duel.id;
+    const displayIndexSnap = duel.me.currentIndex;
 
     void studentApi<{
       timedOut: boolean;
@@ -998,9 +1044,9 @@ export function DuelsTab({
       correctCount: number;
       finished: boolean;
       duelCompleted: boolean;
-    }>(`/api/learning/duels/${duel.id}/timeout-question`, {
+    }>(`/api/learning/duels/${duelIdSnap}/timeout-question`, {
       method: "POST",
-      body: JSON.stringify({ displayIndex: duel.me.currentIndex }),
+      body: JSON.stringify({ displayIndex: displayIndexSnap }),
     })
       .then((res) => {
         playWrongSound();
@@ -1009,8 +1055,10 @@ export function DuelsTab({
         setMatchingMap({});
         setEliminatedIndices([]);
         setActiveHintText(null);
+        setTappedFeedback(null);
+        setQuestionTimer({ key: `${duelIdSnap}:${res.currentIndex}`, sec: 0 });
         setDuel((prev) =>
-          prev
+          prev && prev.id === duelIdSnap
             ? {
                 ...prev,
                 me: {
@@ -1024,7 +1072,7 @@ export function DuelsTab({
             : prev,
         );
         if (res.finished) {
-          void loadResult(duel.id);
+          void loadResult(duelIdSnap);
           void loadOverview(activeSubject || undefined);
         } else {
           toast({
@@ -1033,15 +1081,30 @@ export function DuelsTab({
           });
         }
       })
-      .catch(() => {
-        // Ignore transient race if player just answered on the exact millisecond
+      .catch((err) => {
+        if (err instanceof StudentApiError) {
+          if (err.status === 409 || err.code === "DUEL_GRACE_EXPIRED") {
+            void loadDuel(duelIdSnap, { silent: true });
+            return;
+          }
+          if (err.status === 425) {
+            window.setTimeout(() => {
+              if (timeoutSentKeyRef.current === qKey) timeoutSentKeyRef.current = null;
+            }, 1500);
+            return;
+          }
+        }
+        window.setTimeout(() => {
+          if (timeoutSentKeyRef.current === qKey) timeoutSentKeyRef.current = null;
+        }, 2000);
       });
   }, [
     view,
     duel,
     countdownSec,
-    questionElapsedSec,
+    questionTimer,
     submittingAnswer,
+    loadDuel,
     loadResult,
     loadOverview,
     selectedSubject,
@@ -1049,29 +1112,33 @@ export function DuelsTab({
     toast,
   ]);
 
-  // Live 40-second Decisive Grace Countdown ticker (runs on slower player's Arena OR faster player's Waiting screen)
+  // Live Decisive Grace Countdown ticker (immune to client clock skew, throttled expiry sync)
   useEffect(() => {
     const activeInWaiting = view === "result" && result?.outcome === "waiting_opponent";
     const activeInArena = view === "arena" && duel?.mode === "live_1v1" && !duel.me.finished;
-    if (!liveGraceEndsAtMs || (!activeInWaiting && !activeInArena)) {
+    const waitingResultId = activeInWaiting ? result?.id ?? null : null;
+    const arenaDuelId = activeInArena ? duel?.id ?? null : null;
+    if (!liveGraceEndsAtMs || (!waitingResultId && !arenaDuelId)) {
       setGraceSecondsLeft(null);
       return;
     }
     const updateTick = () => {
-      const rem = Math.max(0, Math.ceil((liveGraceEndsAtMs - Date.now()) / 1000));
+      const nowMs = Date.now();
+      const rem = Math.max(0, Math.ceil((liveGraceEndsAtMs - nowMs) / 1000));
       setGraceSecondsLeft(rem);
-      if (rem === 0) {
-        if (activeInWaiting && result) {
-          void loadResult(result.id);
-        } else if (activeInArena && duel) {
-          void loadDuel(duel.id);
+      if (rem === 0 && nowMs - graceLastSyncAtRef.current >= 2500) {
+        graceLastSyncAtRef.current = nowMs;
+        if (waitingResultId) {
+          void loadResult(waitingResultId);
+        } else if (arenaDuelId) {
+          void loadDuel(arenaDuelId, { silent: true });
         }
       }
     };
     updateTick();
     const t = window.setInterval(updateTick, 500);
     return () => clearInterval(t);
-  }, [liveGraceEndsAtMs, view, result, duel, loadResult, loadDuel]);
+  }, [liveGraceEndsAtMs, view, result?.id, result?.outcome, duel?.id, duel?.mode, duel?.me.finished, loadResult, loadDuel]);
 
   useEffect(() => {
     if (view !== "result" || !result || result.outcome !== "waiting_opponent") return;
@@ -1974,8 +2041,9 @@ export function DuelsTab({
         setTappedFeedback(null);
       }
 
+      setQuestionTimer({ key: `${duel.id}:${fb.currentIndex}`, sec: 0 });
       setDuel((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.id !== duel.id) return prev;
         return {
           ...prev,
           me: {
@@ -1993,12 +2061,16 @@ export function DuelsTab({
         void loadOverview(activeSubject || undefined);
       }
     } catch (err) {
+      if (err instanceof StudentApiError && (err.status === 409 || err.code === "DUEL_GRACE_EXPIRED")) {
+        void loadDuel(duel.id, { silent: true });
+      }
       toast({
         title: "تعذر تسجيل الإجابة",
         description: err instanceof Error ? err.message : "حاول مرة أخرى",
         variant: "destructive",
       });
     } finally {
+      setTappedFeedback(null);
       setSubmittingAnswer(false);
     }
   };
@@ -3015,7 +3087,7 @@ export function DuelsTab({
                       : "";
                     return (
                       <button
-                        key={idx}
+                        key={`${currentQuestion.displayIndex}-${idx}`}
                         type="button"
                         disabled={submittingAnswer || isEliminated}
                         onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
@@ -3066,7 +3138,7 @@ export function DuelsTab({
                       norm.startsWith("false");
                     return (
                       <button
-                        key={idx}
+                        key={`${currentQuestion.displayIndex}-${idx}`}
                         type="button"
                         disabled={submittingAnswer}
                         onClick={() => void submitAnswer({ selectedOptionIndex: idx })}

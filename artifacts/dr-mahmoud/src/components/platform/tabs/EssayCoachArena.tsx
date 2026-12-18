@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { StudyTeacher } from "../../TeacherTools";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
 import { isPrimarilyEnglish, speakEnglishText } from "@/components/kholasa/kholasa-speech";
@@ -133,11 +134,16 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
     }
   }, []);
 
+  const requestNumber = useRef(0);
+  const filtersRef = useRef({ mode, unit: selectedUnit, lesson: selectedLesson });
+  filtersRef.current = { mode, unit: selectedUnit, lesson: selectedLesson };
+
   const loadSession = useCallback(
     async (override?: { mode?: string; unit?: string; lesson?: string }) => {
-      const m = override?.mode ?? mode;
-      const u = override?.unit ?? selectedUnit;
-      const l = override?.lesson ?? selectedLesson;
+      const request = ++requestNumber.current;
+      const m = override?.mode ?? filtersRef.current.mode;
+      const u = override?.unit ?? filtersRef.current.unit;
+      const l = override?.lesson ?? filtersRef.current.lesson;
       setLoading(true);
       setGradeResult(null);
       setHintsUsed(0);
@@ -148,35 +154,27 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
       try {
         const qs = new URLSearchParams({ mode: m, unit: u, lesson: l, limit: "4" }).toString();
         const res = await studentApi<SessionResponse>(`/api/learning/essay-coach/session?${qs}`);
+        if (request !== requestNumber.current) return;
         setSession(res);
         setCurrentIdx(0);
       } catch (err) {
+        if (request !== requestNumber.current) return;
         toast({
           variant: "destructive",
           title: "تعذر تحميل تدريب المقالي",
           description: err instanceof Error ? err.message : "حاول مرة أخرى.",
         });
       } finally {
-        setLoading(false);
+        if (request === requestNumber.current) setLoading(false);
       }
     },
-    [mode, selectedUnit, selectedLesson, toast],
+    [toast],
   );
 
   useEffect(() => {
     void fetchStats();
     void loadSession();
   }, [fetchStats, loadSession]);
-
-  // Sync external navigation into specific lesson if props change
-  useEffect(() => {
-    if (initialLesson && initialLesson !== selectedLesson) {
-      setSelectedUnit(initialUnit || "all");
-      setSelectedLesson(initialLesson);
-      setMode("all");
-      void loadSession({ mode: "all", unit: initialUnit || "all", lesson: initialLesson });
-    }
-  }, [initialUnit, initialLesson, selectedLesson, loadSession]);
 
   const currentItem = session?.items?.[currentIdx] || null;
 
@@ -403,7 +401,12 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
         </div>
       </div>
 
-      {/* 2. Mode Switcher & Unit/Lesson Filter */}
+      {!!stats?.lessonSummary.length && <details className="rounded-2xl border bg-card p-4 text-sm">
+        <summary className="font-bold cursor-pointer">مستواك في كل درس • ابدأ بالأقل في متوسط التدريب</summary>
+        {stats.lessonSummary.map(l=><button key={l.unit+"_"+l.lesson} type="button" className="flex w-full flex-wrap justify-between gap-2 py-3 border-b text-start hover:text-blue-600" onClick={()=>{setSelectedUnit(l.unit);setSelectedLesson(l.lesson);setMode("all");void loadSession({mode:"all",unit:l.unit,lesson:l.lesson})}}>
+          <span>{l.unit} • {l.lesson}</span><span>{l.attempts} محاولة • {l.avgPct}% ← تدريب</span>
+        </button>)}
+      </details>}
       <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -626,7 +629,8 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                 )}
               </div>
 
-              {/* Edu Progressive Hints */}
+              <StudyTeacher bilingual={session?.track==="en"} key={currentItem.id} id={currentItem.id} canWrite={activeChallengeMode==="write"} apply={value=>{setAnswerText(prev=>[prev,value].filter(Boolean).join("\n"));setGradeResult(null)}} />
+              <p className="text-xs text-muted-foreground">التقييم للتدريب فقط. قد يُرسل نص الإجابة إلى Gemini عند التصحيح. تجنب كتابة بيانات شخصية.</p>
               {hintTexts.length > 0 && (
                 <div className="space-y-1.5">
                   {hintTexts.map((ht, hi) => (
@@ -817,7 +821,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   </div>
 
                   <p className="text-xs sm:text-sm font-bold text-foreground/95 leading-relaxed">
-                    {gradeResult.feedback}
+                    {gradeResult.engine==="gemini"?"مراجعة Gemini • ":"تقييم محلي تقريبي • "}{gradeResult.feedback}
                   </p>
 
                   {gradeResult.needsReview && (

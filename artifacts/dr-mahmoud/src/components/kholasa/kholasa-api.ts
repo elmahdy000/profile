@@ -37,26 +37,79 @@ export function preloadKholasaImages(urls: string[] | null | undefined): void {
   }
 }
 
-export async function studentApi<T>(url: string, options?: RequestInit): Promise<T> {
+export class StudentApiError extends Error {
+  status: number;
+  code?: string;
+  expectedIndex?: number;
+
+  constructor(message: string, status: number, code?: string, expectedIndex?: number) {
+    super(message);
+    this.name = "StudentApiError";
+    this.status = status;
+    this.code = code;
+    this.expectedIndex = expectedIndex;
+  }
+}
+
+export async function studentApi<T>(
+  url: string,
+  options?: RequestInit & { timeoutMs?: number },
+): Promise<T> {
   const deviceId = localStorage.getItem("dr_mahmoud_device_id") || "";
   const token = localStorage.getItem("dr_mahmoud_student_token") || "";
   const studentCode = localStorage.getItem("dr_mahmoud_student_code") || "";
 
-  const response = await fetch(url, {
-    credentials: "include",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(deviceId ? { "X-Device-Id": deviceId } : {}),
-      ...(token ? { Authorization: `Bearer ${token}`, "X-Student-Token": token } : {}),
-      ...(studentCode ? { "X-Student-Code": studentCode } : {}),
-      ...(options?.headers || {}),
-    },
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || "تعذر إتمام الطلب");
+  const { timeoutMs = 15_000, signal: externalSignal, ...fetchOptions } = options || {};
+  const controller = new AbortController();
+  const timeoutHandle =
+    timeoutMs > 0
+      ? window.setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), timeoutMs)
+      : null;
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
   }
-  return data as T;
+
+  try {
+    const response = await fetch(url, {
+      credentials: "include",
+      ...fetchOptions,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(deviceId ? { "X-Device-Id": deviceId } : {}),
+        ...(token ? { Authorization: `Bearer ${token}`, "X-Student-Token": token } : {}),
+        ...(studentCode ? { "X-Student-Code": studentCode } : {}),
+        ...(fetchOptions?.headers || {}),
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new StudentApiError(
+        data.error || "تعذر إتمام الطلب",
+        response.status,
+        typeof data.code === "string" ? data.code : undefined,
+        typeof data.expectedIndex === "number" ? data.expectedIndex : undefined,
+      );
+    }
+    return data as T;
+  } catch (err) {
+    if (err instanceof StudentApiError) throw err;
+    if ((err as { name?: string })?.name === "TimeoutError" || (controller.signal.aborted && !externalSignal?.aborted)) {
+      throw new StudentApiError(
+        "انتهت مهلة الاتصال بالخادم، تأكد من الإنترنت وحاول مرة أخرى",
+        408,
+        "TIMEOUT",
+      );
+    }
+    throw err;
+  } finally {
+    if (timeoutHandle !== null) window.clearTimeout(timeoutHandle);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
 }

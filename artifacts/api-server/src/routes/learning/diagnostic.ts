@@ -22,8 +22,10 @@ import {
 } from "@workspace/db";
 import { requireAdmin } from "../../middleware/auth";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
-import { getCairoDayKey, recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
+import { assertActivePaidStudent, getCairoDayKey, recordSubmissionMistakes, type MistakeRecordingItem } from "../../lib/kholasa-helpers";
 import { computeStudentProgressCounters, ensureProgressCountersSchema } from "./progress-counters";
+import {outsideExam} from "./teacher";
+import {eduAllows,dailyDefinition} from "./edu-content";
 import { getStudentTrack } from "./shared";
 
 const router: IRouter = Router();
@@ -1248,7 +1250,7 @@ router.get("/admin/learning/diagnostic/overview", requireAdmin, async (_req, res
 
 // ── 7. EDU (إيدو) SMART ASSISTANT ENDPOINTS ──────────────────────────────────
 let eduQuickAnswersSchemaPromise: Promise<void> | null = null;
-function ensureEduQuickAnswersSchema(): Promise<void> {
+export function ensureEduQuickAnswersSchema(): Promise<void> {
   if (eduQuickAnswersSchemaPromise) return eduQuickAnswersSchemaPromise;
   eduQuickAnswersSchemaPromise = (async () => {
     await db.execute(sql`
@@ -1318,7 +1320,7 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
       db
         .select()
         .from(diagnosticAssessmentsTable)
-        .where(eq(diagnosticAssessmentsTable.studentId, student.id))
+        .where(and(eq(diagnosticAssessmentsTable.studentId, student.id),eq(diagnosticAssessmentsTable.track,track)))
         .orderBy(desc(diagnosticAssessmentsTable.id))
         .limit(5),
       db
@@ -1469,7 +1471,7 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
           weakCnt: sql<number>`count(*) filter (where ${studentEssayPracticeAttemptsTable.needsReview} = true)::int`,
         })
         .from(studentEssayPracticeAttemptsTable)
-        .where(eq(studentEssayPracticeAttemptsTable.studentId, student.id))
+        .where(and(eq(studentEssayPracticeAttemptsTable.studentId, student.id),eq(studentEssayPracticeAttemptsTable.track,track)))
         .then((r) => r[0])
         .catch(() => null),
       db
@@ -1480,7 +1482,7 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         .where(
           and(
             eq(studentEssayPracticeAttemptsTable.studentId, student.id),
-            gte(studentEssayPracticeAttemptsTable.createdAt, fortyEightHoursAgo),
+            eq(studentEssayPracticeAttemptsTable.track,track),gte(studentEssayPracticeAttemptsTable.createdAt, fortyEightHoursAgo),
           ),
         )
         .then((r) => r[0])
@@ -1907,10 +1909,33 @@ function scoreEduSearchMatch(
   return 0;
 }
 
-router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
+router.get("/learning/edu/recall",requireStudent,outsideExam,async(_,res,next)=>{
+  try{
+    const student=assertActivePaidStudent(res);
+    if(!student)return;
+    const track=getStudentTrack(student);
+    const [rows,[last]]=await Promise.all([
+      db.select({stage:lessonKholasaMaterialsTable.stage,stages:lessonKholasaMaterialsTable.stages,
+        courseId:lessonKholasaMaterialsTable.courseId,unit:lessonKholasaMaterialsTable.unit,lesson:lessonKholasaMaterialsTable.lesson,
+        definitions:sql<unknown>`${lessonKholasaMaterialsTable.summaryData}->'definitions'`})
+        .from(lessonKholasaMaterialsTable).where(eq(lessonKholasaMaterialsTable.isPublished,true)).orderBy(lessonKholasaMaterialsTable.id),
+      db.select({report:diagnosticAssessmentsTable.reportData}).from(diagnosticAssessmentsTable)
+        .where(and(eq(diagnosticAssessmentsTable.studentId,student.id),eq(diagnosticAssessmentsTable.track,track),eq(diagnosticAssessmentsTable.status,"completed")))
+        .orderBy(desc(diagnosticAssessmentsTable.id)).limit(1)
+    ]);
+    const weak=last?.report?.lessonScores?.slice().sort((x,y)=>x.pct-y.pct)[0];
+    const cards=rows.filter(row=>eduAllows(student,row)).flatMap(row=>
+      (Array.isArray(row.definitions)?row.definitions:[]).map(d=>({
+        term:String(d?.term||"").trim(),meaning:String(d?.meaning||d?.definition||"").trim(),
+        translation:String(d?.translation||"").trim(),unit:row.unit,lesson:row.lesson
+      })).filter(d=>d.term&&d.meaning));
+    res.json({track,card:dailyDefinition(cards,getCairoDayKey(),student.id,weak)});
+  }catch(e){next(e)}
+});
+
+router.get("/learning/edu/ask", requireStudent, outsideExam, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
-    const track = getDiagnosticTrack(student);
     const rawQ = String(req.query.q || "").trim();
     const filterType = String(req.query.type || "all").trim().toLowerCase();
     if (rawQ.length < 2) {
@@ -1959,8 +1984,7 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
     const questionHits: EduSearchResult[] = [];
 
     for (const km of kholasaRows) {
-      const isEn = isEnQuestionRow(km.stage, km.unit, km.lesson);
-      if ((track === "en") !== isEn) continue;
+      if (!eduAllows(student,km)) continue;
       const sd = km.summaryData;
 
       if (Array.isArray(sd?.definitions)) {
@@ -2009,8 +2033,7 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
     }
 
     for (const row of qbRows) {
-      const isEn = isEnQuestionRow(row.stage, row.unit, row.lesson);
-      if ((track === "en") !== isEn) continue;
+      if (!eduAllows(student,row)) continue;
       const qObj = row.question;
       const prompt = String(qObj?.prompt || "").trim();
       const options = Array.isArray(qObj?.options)
@@ -2056,8 +2079,7 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
     }
 
     for (const er of essayRows) {
-      const isEn = isEnQuestionRow(er.stage, er.unit, er.lesson);
-      if ((track === "en") !== isEn) continue;
+      if (!eduAllows(student,er)) continue;
       const prompt = String(er.prompt || "").trim();
       const modelAnswer = String(er.modelAnswer || "").trim();
       if (!prompt || !modelAnswer) continue;
@@ -2142,17 +2164,15 @@ router.get("/learning/edu/ask", requireStudent, async (req, res, next) => {
   }
 });
 
-router.get("/learning/edu/quick-question", requireStudent, async (req, res, next) => {
+router.get("/learning/edu/quick-question", requireStudent, outsideExam, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getDiagnosticTrack(student);
     const excludeId = Number(req.query.excludeId || 0);
 
-    // 1. Check if student has a weakest lesson from latest diagnostic
-    const [latestDiag] = await db
-      .select()
-      .from(diagnosticAssessmentsTable)
-      .where(and(eq(diagnosticAssessmentsTable.studentId, student.id), eq(diagnosticAssessmentsTable.status, "completed")))
+    // Select the latest assessment in the student's current track.
+    const [latestDiag] = await db.select().from(diagnosticAssessmentsTable)
+      .where(and(eq(diagnosticAssessmentsTable.studentId,student.id),eq(diagnosticAssessmentsTable.track,track),eq(diagnosticAssessmentsTable.status,"completed")))
       .orderBy(desc(diagnosticAssessmentsTable.id))
       .limit(1);
 
@@ -2164,7 +2184,7 @@ router.get("/learning/edu/quick-question", requireStudent, async (req, res, next
     const allQb = await db.select().from(questionBankTable);
     const trackValid = allQb.filter((row) => {
       if (!row.unit || !row.lesson || row.id === excludeId) return false;
-      if ((track === "en") !== isEnQuestionRow(row.stage, row.unit, row.lesson)) return false;
+      if (!eduAllows(student,row)) return false;
       const qObj = (row.question || {}) as unknown as Record<string, unknown>;
       const qType = String(qObj.questionType || "mcq");
       if (qType !== "mcq" && qType !== "true_false") return false;
@@ -2204,7 +2224,7 @@ router.get("/learning/edu/quick-question", requireStudent, async (req, res, next
   }
 });
 
-router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next) => {
+router.post("/learning/edu/quick-answer", requireStudent, outsideExam, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const questionBankId = Number(req.body?.questionBankId);
@@ -2219,7 +2239,7 @@ router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next)
       .from(questionBankTable)
       .where(eq(questionBankTable.id, questionBankId))
       .limit(1);
-    if (!row) {
+    if (!row || !eduAllows(student,row)) {
       res.status(404).json({ error: "السؤال غير موجود." });
       return;
     }
@@ -2229,6 +2249,9 @@ router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next)
     const isCorrect = selectedOption === correctIndex;
     const options = Array.isArray(qObj.options) ? qObj.options.map((o) => String(o || "")) : [];
 
+    if(selectedOption>=options.length || !Number.isInteger(correctIndex)||correctIndex<0||correctIndex>=options.length){
+      res.status(400).json({error:"الاختيار غير متاح."});return;
+    }
     await ensureEduQuickAnswersSchema();
     await Promise.all([
       recordSubmissionMistakes({
@@ -2268,7 +2291,7 @@ router.post("/learning/edu/quick-answer", requireStudent, async (req, res, next)
   }
 });
 
-router.get("/learning/edu/mastaba", requireStudent, async (_req, res, next) => {
+router.get("/learning/edu/mastaba", requireStudent, outsideExam, async (_req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getDiagnosticTrack(student);
@@ -2277,6 +2300,8 @@ router.get("/learning/edu/mastaba", requireStudent, async (_req, res, next) => {
       .select({
         id: lessonKholasaMaterialsTable.id,
         stage: lessonKholasaMaterialsTable.stage,
+        stages: lessonKholasaMaterialsTable.stages,
+        courseId: lessonKholasaMaterialsTable.courseId,
         unit: lessonKholasaMaterialsTable.unit,
         lesson: lessonKholasaMaterialsTable.lesson,
         lessonOrder: lessonKholasaMaterialsTable.lessonOrder,
@@ -2287,7 +2312,7 @@ router.get("/learning/edu/mastaba", requireStudent, async (_req, res, next) => {
       .from(lessonKholasaMaterialsTable);
 
     const filtered = rows
-      .filter((r) => r.isPublished !== false && (track === "en") === isEnQuestionRow(r.stage, r.unit, r.lesson))
+      .filter((r) => eduAllows(student,r))
       .sort((a, b) => (a.lessonOrder || 999) - (b.lessonOrder || 999) || a.id - b.id);
 
     const items = filtered.map((r) => {

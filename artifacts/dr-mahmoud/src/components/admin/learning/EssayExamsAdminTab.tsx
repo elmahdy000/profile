@@ -41,6 +41,8 @@ interface CurriculumTreeNode {
   }>;
 }
 
+import { TeacherSettings, ReviewTeacher } from "../../TeacherTools";
+
 interface EssayQuestion {
   id: string;
   prompt: string;
@@ -257,6 +259,29 @@ export function EssayExamsAdminTab({
   const [questionScores, setQuestionScores] = useState<Record<string, number>>({});
   const [overallFeedback, setOverallFeedback] = useState("");
   const [savingGrade, setSavingGrade] = useState(false);
+  type Draft = {name:string; title:string; adminScore:number; questionScores:Record<string,number>;adminFeedback:string};
+  const [batch,setBatch]=useState<Record<string,Draft>>({});
+  const [publishing,setPublishing]=useState(false);
+  const removeDraft=(id:string)=>setBatch(prev=>{const next={...prev};delete next[id];return next;});
+  async function publishBatch(){
+    const entries=Object.entries(batch);
+    if(!entries.length||publishing||!window.confirm("اعتماد "+entries.length+" ورقة وإرسال النتائج للطلاب؟"))return;
+    setPublishing(true);
+    let failed=0;
+    for(const [id,draft] of entries){
+      try{
+        const {adminScore,questionScores,adminFeedback}=draft;
+        const result=await fetch("/api/admin/learning/essay-exams/submissions/"+id+"/grade",{
+          method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({adminScore,questionScores,adminFeedback,pendingOnly:true})
+        });
+        if(result.ok)removeDraft(id);else failed++;
+      }catch{failed++}
+    }
+    setPublishing(false);
+    toast({title:"تم اعتماد "+(entries.length-failed)+" ورقة",description:failed?"تعذّر اعتماد "+failed+" ورقة. راجع الحالة والدرجات قبل إعادة المحاولة.":"تم إرسال النتائج."});
+    void loadSubmissions();void loadExams(true);
+  }
 
   // Lightbox Preview
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -661,8 +686,9 @@ export function EssayExamsAdminTab({
         initialScores[ans.questionId] = ans.score ?? 0;
       });
     }
-    setQuestionScores(initialScores);
-    setOverallFeedback(sub.adminFeedback || "");
+    const draft=sub.status==="submitted"?batch[sub.id]:undefined;
+    setQuestionScores(draft?.questionScores??initialScores);
+    setOverallFeedback(draft?.adminFeedback??sub.adminFeedback??"");
   };
 
   // Submit Grade
@@ -680,7 +706,7 @@ export function EssayExamsAdminTab({
           adminScore: totalScore,
           adminFeedback: overallFeedback,
           questionScores,
-          status: "reviewed",
+          status: "reviewed",pendingOnly:gradingSubmission.status==="submitted",
         }),
       });
 
@@ -694,6 +720,7 @@ export function EssayExamsAdminTab({
         description: `تم رصد الدرجة (${totalScore}) وإرسال إشعار فوري للطالب على جهازه!`,
       });
 
+      removeDraft(String(gradingSubmission.id));
       setGradingSubmission(null);
       if (activeSubTab === "submissions") {
         loadSubmissions();
@@ -774,7 +801,41 @@ export function EssayExamsAdminTab({
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* 1. Header & Summary Stats */}
+      <TeacherSettings />
+      {Object.keys(batch).length > 0 && (
+        <div className="space-y-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <b className="text-xs sm:text-sm font-black text-amber-800 dark:text-amber-300">
+              قائمة الاعتماد • مسودات مؤقتة تُفقد عند مغادرة الصفحة ({Object.keys(batch).length})
+            </b>
+            <Button
+              size="sm"
+              disabled={publishing || !!gradingSubmission}
+              onClick={publishBatch}
+              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+            >
+              {publishing ? "جارٍ الاعتماد…" : "اعتماد الأوراق المراجَعة وإرسال النتائج"}
+            </Button>
+          </div>
+          <div className="space-y-1.5 divide-y divide-amber-500/15">
+            {Object.entries(batch).map(([id, d]) => (
+              <div key={id} className="flex flex-wrap items-center gap-3 justify-between pt-1.5 text-xs">
+                <span className="font-bold text-foreground">
+                  {d.name} • {d.title} • الدرجة: <b className="text-emerald-700 dark:text-emerald-300">{d.adminScore}</b>
+                </span>
+                <button
+                  type="button"
+                  disabled={publishing}
+                  onClick={() => removeDraft(id)}
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                >
+                  استبعاد
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex items-center gap-3">
           <div className="grid h-12 w-12 place-items-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
@@ -1751,7 +1812,24 @@ export function EssayExamsAdminTab({
 
                 return (
                   <div key={q.id} className="rounded-2xl border border-border bg-muted/20 p-4 space-y-4">
-                    {/* Header */}
+                    {gradingSubmission.status === "submitted" && ans && (
+                      <ReviewTeacher
+                        key={gradingSubmission.id + ":" + q.id}
+                        submissionId={gradingSubmission.id}
+                        questionId={q.id}
+                        attachment={ans.attachmentUrl}
+                        hasWritten={Boolean(ans.writtenText?.trim())}
+                        apply={(score, feedback) => {
+                          setQuestionScores((prev) => ({ ...prev, [q.id]: score }));
+                          const prefix = "س" + (idx + 1) + " • ";
+                          const line = prefix + feedback;
+                          setOverallFeedback((prev) => {
+                            const lines = prev ? prev.split("\n").filter((l) => !l.startsWith(prefix)) : [];
+                            return [...lines, line].filter(Boolean).join("\n");
+                          });
+                        }}
+                      />
+                    )}
                     <div className="flex items-center justify-between border-b border-border/60 pb-2">
                       <div className="flex items-center gap-2">
                         <span className="grid h-6 w-6 place-items-center rounded-lg bg-primary text-white text-xs font-bold">
@@ -1872,10 +1950,15 @@ export function EssayExamsAdminTab({
                 >
                   إلغاء
                 </Button>
+                {gradingSubmission.status==="submitted" && <Button disabled={savingGrade||publishing} variant="outline" onClick={()=>{
+                    const id=gradingSubmission.id;
+                    const draft={name:gradingSubmission.studentName||"طالب "+id,title:gradingExam?.title||"",adminScore:Object.values(questionScores).reduce((sum,s)=>sum+Number(s),0),questionScores,adminFeedback:overallFeedback};
+                    setBatch(prev=>({...prev,[id]:draft}));setGradingSubmission(null);
+                  }}>أضف لقائمة الاعتماد</Button>}
                 <Button
                   type="button"
                   onClick={handleSaveGrade}
-                  disabled={savingGrade}
+                  disabled={savingGrade||publishing}
                   className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-2 px-6 shadow-xs"
                 >
                   {savingGrade ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

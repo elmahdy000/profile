@@ -6041,7 +6041,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         payload: { duelId: duel.id, winnerId: finalized?.winnerId ?? null },
       });
       res.status(409).json({
-        error: "انتهت مهلة الـ 40 ثانية الحاسمة — شوف النتيجة النهائية دلوقتي!",
+        error: "انتهت مهلة الحسم — شوف النتيجة النهائية دلوقتي!",
         code: "DUEL_GRACE_EXPIRED",
       });
       return;
@@ -6349,28 +6349,9 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       const finalized = await finalizeDuelIfReady(duel.id);
       duelCompleted = finalized?.status === "completed";
 
-      // Anti-stall decisive countdown: once first player finishes live_1v1, clamp deadline to 40s!
+      // Anti-stall decisive countdown: once first player finishes live_1v1, clamp deadline fairly!
       if (!duelCompleted && duel.mode === "live_1v1") {
-        const graceDeadline = new Date(now.getTime() + LIVE_1V1_GRACE_MS);
-        const clamped =
-          duel.expiresAt && duel.expiresAt.getTime() < graceDeadline.getTime()
-            ? duel.expiresAt
-            : graceDeadline;
-        await db
-          .update(duelsTable)
-          .set({ expiresAt: clamped, updatedAt: now })
-          .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "active")));
-        graceEndsAt = clamped.toISOString();
-        emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
-          type: "duel:grace_countdown",
-          payload: {
-            duelId: duel.id,
-            finishedByStudentId: student.id,
-            finishedByName: student.name,
-            graceEndsAt,
-            graceSeconds: Math.round(LIVE_1V1_GRACE_MS / 1000),
-          },
-        });
+        graceEndsAt = await startLive1v1GraceCountdown(duel, student, now);
       }
     }
 
@@ -6400,6 +6381,56 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
     next(err);
   }
 });
+
+async function startLive1v1GraceCountdown(
+  duel: typeof duelsTable.$inferSelect,
+  finisher: ApprovedStudent,
+  now: Date,
+): Promise<string | null> {
+  if (duel.mode !== "live_1v1") return null;
+  const [other] = await db
+    .select({
+      currentIndex: duelParticipantsTable.currentIndex,
+      finishedAt: duelParticipantsTable.finishedAt,
+    })
+    .from(duelParticipantsTable)
+    .where(
+      and(
+        eq(duelParticipantsTable.duelId, duel.id),
+        ne(duelParticipantsTable.studentId, finisher.id),
+      ),
+    )
+    .limit(1);
+  if (!other || other.finishedAt) return null;
+
+  const remainingQuestions = Math.max(1, duel.totalQuestions - (other.currentIndex ?? 0));
+  const graceMs = Math.max(LIVE_1V1_GRACE_MS, Math.min(90_000, remainingQuestions * 12_000));
+  const graceDeadline = new Date(now.getTime() + graceMs);
+  const clamped =
+    duel.expiresAt && duel.expiresAt.getTime() < graceDeadline.getTime()
+      ? duel.expiresAt
+      : graceDeadline;
+  await db
+    .update(duelsTable)
+    .set({ expiresAt: clamped, updatedAt: now })
+    .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "active")));
+
+  const actualGraceMs = Math.max(0, clamped.getTime() - now.getTime());
+  const graceEndsAt = clamped.toISOString();
+  emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
+    type: "duel:grace_countdown",
+    payload: {
+      duelId: duel.id,
+      finishedByStudentId: finisher.id,
+      finishedByName: finisher.name,
+      graceEndsAt,
+      serverNow: now.toISOString(),
+      graceMs: actualGraceMs,
+      graceSeconds: Math.max(1, Math.round(actualGraceMs / 1000)),
+    },
+  });
+  return graceEndsAt;
+}
 
 // ── 7b. Live 1v1 Per-Question Timeout (Prevents mid-question AFK stall after 25s) ──
 router.post("/learning/duels/:id/timeout-question", requireStudent, requireDuelsAccess, async (req, res, next) => {
@@ -6499,27 +6530,8 @@ router.post("/learning/duels/:id/timeout-question", requireStudent, requireDuels
     if (finished) {
       const finalized = await finalizeDuelIfReady(duel.id);
       duelCompleted = finalized?.status === "completed";
-      if (!duelCompleted) {
-        const graceDeadline = new Date(now.getTime() + LIVE_1V1_GRACE_MS);
-        const clamped =
-          duel.expiresAt && duel.expiresAt.getTime() < graceDeadline.getTime()
-            ? duel.expiresAt
-            : graceDeadline;
-        await db
-          .update(duelsTable)
-          .set({ expiresAt: clamped, updatedAt: now })
-          .where(and(eq(duelsTable.id, duel.id), eq(duelsTable.status, "active")));
-        graceEndsAt = clamped.toISOString();
-        emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
-          type: "duel:grace_countdown",
-          payload: {
-            duelId: duel.id,
-            finishedByStudentId: student.id,
-            finishedByName: student.name,
-            graceEndsAt,
-            graceSeconds: Math.round(LIVE_1V1_GRACE_MS / 1000),
-          },
-        });
+      if (!duelCompleted && duel.mode === "live_1v1") {
+        graceEndsAt = await startLive1v1GraceCountdown(duel, student, now);
       }
     }
 

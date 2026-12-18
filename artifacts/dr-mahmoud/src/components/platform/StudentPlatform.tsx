@@ -588,6 +588,14 @@ export function StudentPlatform() {
   const latestNotificationIdRef = useRef(0);
   const handleNotificationClickRef = useRef<(n: StudentNotification) => void>(() => {});
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [eduLesson,setEduLesson]=useState<{unit?:string;lesson?:string}>();
+  const openEduCoach=useCallback((unit?:string,lesson?:string)=>{
+    setEduLesson({unit,lesson});
+    setTab("essay-exams");
+    if(tab==="essay-exams")window.dispatchEvent(new CustomEvent("edu:launch-essay-coach",{detail:{unit,lesson}}));
+  },[tab,setTab]);
+  useEffect(()=>{if(tab!=="essay-exams")setEduLesson(undefined)},[tab]);
+  const [eduSlot,setEduSlot]=useState<HTMLDivElement|null>(null);
   const isUnpaid = Boolean(student && (student.status !== "approved" || student.paymentStatus !== "paid"));
 
   const homeworkQuizzes = useMemo(
@@ -2618,6 +2626,7 @@ export function StudentPlatform() {
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16, ease: "easeOut" }}
               >
+            {tab === "dashboard" && !isUnpaid && <div ref={setEduSlot} />}
             {tab === "dashboard" ? (
             <DashboardTab
               student={student}
@@ -2789,16 +2798,7 @@ export function StudentPlatform() {
                   }}
                   onOpenMistakes={() => setTab("mistakes")}
                   onOpenDuels={() => setTab("duels")}
-                  onOpenEssayCoach={(unit, lesson) => {
-                    setTab("essay-exams");
-                    setTimeout(() => {
-                      window.dispatchEvent(
-                        new CustomEvent("edu:launch-essay-coach", {
-                          detail: { unit, lesson },
-                        }),
-                      );
-                    }, 80);
-                  }}
+                  onOpenEssayCoach={openEduCoach}
                 />
               </Suspense>
             </PaidGate>
@@ -2829,7 +2829,7 @@ export function StudentPlatform() {
               onOpenPayment={() => setShowPaymentModal(true)}
             >
               <Suspense fallback={<TabSuspenseFallback />}>
-                <EssayExamsTab student={student} onBackToDashboard={() => setTab("dashboard")} />
+                <EssayExamsTab initialUnit={eduLesson?.unit} initialLesson={eduLesson?.lesson} student={student} onBackToDashboard={() => setTab("dashboard")} />
               </Suspense>
             </PaidGate>
           ) : tab === "summaries" ? (
@@ -4201,6 +4201,9 @@ export function StudentPlatform() {
 
       {/* إيدو — AI Tech Companion (auto-hides during quizzes, exams, live games, or modals) */}
       <EduCompanion
+        key={student.id}
+        slot={eduSlot}
+        onOpenCoach={openEduCoach}
         studentName={student.name}
         activeTab={tab}
         unresolvedMistakesCount={isUnpaid ? 0 : unresolvedMistakesCount}

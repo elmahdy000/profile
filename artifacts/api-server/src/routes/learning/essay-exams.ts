@@ -48,7 +48,7 @@ const parseUpload = multer({
 const router: IRouter = Router();
 
 let essayTablesInitialized = false;
-async function ensureEssayExamsTables() {
+export async function ensureEssayExamsTables() {
   if (essayTablesInitialized) return;
   try {
     await db.execute(sql`
@@ -373,7 +373,11 @@ router.post("/learning/essay-exams/:id/submit", requireStudent, async (req, res,
     }
 
     const examQuestions: EssayQuestion[] = Array.isArray(exam.questions) ? exam.questions : [];
-    const validAnswers: EssayAnswer[] = Array.isArray(answers) ? answers : [];
+    const validAnswers: EssayAnswer[] = examQuestions.map(q=>{
+      const a = Array.isArray(answers) ? answers.find(item=>item?.questionId===q.id) : null;
+      return {questionId:q.id, writtenText:typeof a?.writtenText==="string"?a.writtenText:"",
+        attachmentUrl:typeof a?.attachmentUrl==="string" && /^\/api\/learning\/essay-exams\/attachment\/ans-[\w-]+\.[a-z0-9]+$/i.test(a.attachmentUrl)?a.attachmentUrl:undefined};
+    });
 
     // التحقق من الوقت المنقضي منذ بدء الاختبار
     const [existing] = await db
@@ -481,7 +485,7 @@ router.post("/learning/essay-exams/:id/self-assess", requireStudent, async (req,
     }
 
     // لا يُسمح بالتقييم الذاتي إذا اعتمد الأدمن الدرجة بالفعل (حتى لا يتم الكتابة فوق درجة المعلم)
-    if (existing.status === "reviewed" && !(existing.adminFeedback || "").startsWith("تقييم ذاتي") && existing.adminFeedback !== "تم التقييم الذاتي والمقارنة بالحل النموذجي") {
+    if (existing.status !== "submitted") {
       res.status(409).json({ error: "تم اعتماد درجة هذا الاختبار من المعلم ولا يمكن تعديلها" });
       return;
     }
@@ -491,65 +495,27 @@ router.post("/learning/essay-exams/:id/self-assess", requireStudent, async (req,
       .from(essayExamsTable)
       .where(eq(essayExamsTable.id, id))
       .limit(1);
-    const maxPoints = new Map<string, number>(
-      (Array.isArray(examRow?.questions) ? examRow.questions : []).map((q) => [q.id, Number(q.points) || 0]),
-    );
-
-    let updatedAnswers: EssayAnswer[] = [];
-    let totalSelfScore = 0;
-    if (questionScores && typeof questionScores === "object") {
-      const existingAnswers: EssayAnswer[] = Array.isArray(existing.answers) ? existing.answers : [];
-      const examQuestionsList: EssayQuestion[] = Array.isArray(examRow?.questions) ? examRow.questions : [];
-      
-      // إذا لم يكن لدى الطالب إجابات سابقة مسجلة (لأنه حل في ورقته فقط)، ننشئ سجلات لكل سؤال
-      if (existingAnswers.length === 0) {
-        updatedAnswers = examQuestionsList.map((q) => {
-          const qScore = questionScores[q.id];
-          const raw = qScore !== undefined && qScore !== null ? Number(qScore) : 0;
-          const max = maxPoints.get(q.id) ?? Number(q.points) ?? 0;
-          const assigned = Math.max(0, Number.isFinite(raw) ? Math.min(raw, max) : 0);
-          totalSelfScore += assigned;
-          return {
-            questionId: q.id,
-            writtenText: "حل ورقي خارجي",
-            score: assigned,
-          };
-        });
-      } else {
-        updatedAnswers = existingAnswers.map((ans) => {
-          const qScore = questionScores[ans.questionId];
-          const raw = qScore !== undefined && qScore !== null ? Number(qScore) : (ans.score ?? 0);
-          const max = maxPoints.get(ans.questionId);
-          const assigned = Math.max(0, Number.isFinite(raw) ? (max !== undefined ? Math.min(raw, max) : raw) : 0);
-          totalSelfScore += assigned;
-          return {
-            ...ans,
-            score: assigned,
-          };
-        });
-      }
-    } else {
-      updatedAnswers = Array.isArray(existing.answers) ? existing.answers : [];
+    if (!questionScores || typeof questionScores !== "object") {
+      res.status(400).json({error:"درجات التقييم الذاتي مطلوبة"}); return;
     }
-
-    const noteText = selfNotes ? String(selfNotes).trim() : "";
-    const feedbackText = noteText ? `تقييم ذاتي: ${noteText}` : "تم التقييم الذاتي والمقارنة بالحل النموذجي";
-
-    const [updated] = await db
-      .update(essayExamSubmissionsTable)
-      .set({
-        adminScore: totalSelfScore,
-        adminFeedback: feedbackText,
-        answers: updatedAnswers,
-        status: "reviewed",
-        updatedAt: new Date(),
-      })
-      .where(eq(essayExamSubmissionsTable.id, existing.id))
+    let totalSelfScore = 0;
+    // Keep self-assessment separate from the teacher's score, including in a concurrent review.
+    const updatedAnswers = (examRow?.questions || []).map((q,i)=>{
+      const answer=existing.answers.find(a=>a.questionId===q.id);
+      const raw=Number(questionScores[q.id]);
+      const selfScore=Number.isFinite(raw)?Math.max(0,Math.min(raw,q.points)):0;
+      totalSelfScore+=selfScore;
+      return {...answer,questionId:q.id,selfScore,selfNotes:i===0?String(selfNotes||"").trim().slice(0,3000):undefined};
+    });
+    const [updated] = await db.update(essayExamSubmissionsTable)
+      .set({answers:updatedAnswers,updatedAt:new Date()})
+      .where(and(eq(essayExamSubmissionsTable.id, existing.id),eq(essayExamSubmissionsTable.status,"submitted")))
       .returning();
+    if(!updated){res.status(409).json({error:"تم اعتماد الدرجة من المدرّس"});return}
 
     res.json({
       success: true,
-      message: "تم حفظ تقييمك الذاتي ورصد درجتك بنجاح 🎯",
+      message: "تم حفظ تقييمك الذاتي في انتظار مراجعة المدرّس",
       submission: updated,
       totalScore: totalSelfScore,
     });
@@ -868,29 +834,31 @@ router.post("/admin/learning/essay-exams/submissions/:id/grade", requireAdmin, a
       return;
     }
 
-    let updatedAnswers = submission.answers;
-    if (questionScores && typeof questionScores === "object") {
-      const existingAnswers: EssayAnswer[] = Array.isArray(submission.answers) ? submission.answers : [];
-      updatedAnswers = existingAnswers.map((ans) => {
-        const qScore = questionScores[ans.questionId];
-        return {
-          ...ans,
-          score: qScore !== undefined && qScore !== null ? Number(qScore) : ans.score,
-        };
-      });
+    const [exam] = await db.select().from(essayExamsTable).where(eq(essayExamsTable.id,submission.examId));
+    if (!exam || submission.status==="in_progress" || !questionScores || typeof questionScores!=="object") {
+      res.status(400).json({error:"راجع التسليم ودرجات الأسئلة."});return;
+    }
+    const updatedAnswers=exam.questions.map(q=>({
+      ...submission.answers.find(a=>a.questionId===q.id),questionId:q.id,score:Number(questionScores[q.id]??0)
+    }));
+    const total=updatedAnswers.reduce((sum,a)=>sum+a.score,0);
+    if(updatedAnswers.some((a,i)=>!Number.isFinite(a.score)||a.score<0||a.score>exam.questions[i].points)||
+      total!==Number(adminScore)||!Number.isInteger(total)||total>exam.totalPoints){
+      res.status(400).json({error:"راجع حدود الدرجات. المجموع لازم يكون عدد صحيح ومتطابق مع درجات الأسئلة."});return;
     }
 
     const [updated] = await db
       .update(essayExamSubmissionsTable)
       .set({
-        adminScore: adminScore !== undefined && adminScore !== null ? Number(adminScore) : submission.adminScore,
+        adminScore: total,
         adminFeedback: adminFeedback !== undefined ? String(adminFeedback).trim() : submission.adminFeedback,
         answers: updatedAnswers,
         status: "reviewed",
         updatedAt: new Date(),
       })
-      .where(eq(essayExamSubmissionsTable.id, submissionId))
+      .where(and(eq(essayExamSubmissionsTable.id, submissionId),req.body.pendingOnly?eq(essayExamSubmissionsTable.status,"submitted"):undefined))
       .returning();
+    if(!updated){res.status(409).json({error:"تغيّرت حالة الورقة. حدّث القائمة."});return}
 
     // Notify student about feedback
     if (submission.studentId) {

@@ -110,6 +110,8 @@ interface EssayExam {
       questionId: string;
       writtenText?: string;
       attachmentUrl?: string;
+      selfScore?: number;
+      selfNotes?: string;
       score?: number;
       feedback?: string;
     }>;
@@ -221,6 +223,12 @@ export function EssayExamsTab({
   // Active exam state
   const [activeExam, setActiveExam] = useState<EssayExamDetail | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "exam_room" | "model_answer">("list");
+  useEffect(() => {
+    if (viewMode !== "exam_room") return;
+    const busy = (value:boolean) => window.dispatchEvent(new CustomEvent("edu:busy",{detail:{busy:value}}));
+    busy(true);
+    return () => {busy(false)};
+  },[viewMode]);
   const [loadingExam, setLoadingExam] = useState(false);
 
   // Student answers in exam room: map of questionId -> { writtenText, attachmentUrl, score }
@@ -326,21 +334,24 @@ export function EssayExamsTab({
               attachmentUrl: ans.attachmentUrl,
               score: ans.score,
             };
-            if (ans.score !== undefined && ans.score !== null) {
-              scores[ans.questionId] = ans.score;
+            const displayed=submission.status==="reviewed"?ans.score:ans.selfScore;
+            if (displayed != null) {
+              scores[ans.questionId] = displayed;
             }
           });
         }
         setAnswers(map);
         setSelfScores(scores);
-        if (submission.adminFeedback?.startsWith("تقييم ذاتي:")) {
+        if (submission.status==="submitted") {
+          setSelfNotes(submission.answers?.[0]?.selfNotes||"");
+        } else if (submission.adminFeedback?.startsWith("تقييم ذاتي:")) {
           setSelfNotes(submission.adminFeedback.replace(/^تقييم ذاتي:\s*/, ""));
         } else if (submission.adminFeedback) {
           setSelfNotes(submission.adminFeedback);
         } else {
           setSelfNotes("");
         }
-        setSelfAssessedSuccess(submission.status === "reviewed");
+        setSelfAssessedSuccess(submission.status === "reviewed" || submission.answers?.[0]?.selfScore != null);
         setViewMode("model_answer");
       } else {
         // Either not started or in_progress
@@ -711,7 +722,7 @@ export function EssayExamsTab({
               الأسئلة والواجبات المقالية المعتمدة
             </h1>
             <p className="text-sm text-blue-100/90 leading-relaxed">
-              تدرّب على صياغة الحلول التحريرية وكتابة الأكواد وتتبع المفاهيم العلمية. كل سؤال مقالي مزود بالحل النموذجي وعناصر التصحيح والترجمة الصوتية لتقيّم نفسك وتتقن الإجابة بنسبة 100%.
+              تدرّب مع إيدو على التعريفات والمقارنات وأسئلة المنهج. جاوب بطريقتك، وبعدها راجع العناصر اللي ذكرتها واللي لسه ناقصة.
             </p>
           </div>
           <div className="absolute -left-12 -bottom-12 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
@@ -768,6 +779,7 @@ export function EssayExamsTab({
 
         {mainSection === "coach" ? (
           <EssayCoachArena
+            key={JSON.stringify([coachTarget.unit,coachTarget.lesson])}
             initialUnit={coachTarget.unit}
             initialLesson={coachTarget.lesson}
           />
@@ -1474,7 +1486,7 @@ export function EssayExamsTab({
                     <textarea
                       value={currentAnswer.writtenText}
                       onChange={(e) => handleTextChange(q.id, e.target.value)}
-                      placeholder="خانة مسودة اختيارية لكتابة ملاحظاتك أو كودك... (يمكنك حل السؤال بالكامل في كشكولك فقط)"
+                      placeholder="اكتب إجابتك أو ملاحظاتك هنا. تقدر تحل في كشكولك وترفق صورة لو الرفع متاح."
                       rows={3}
                       className="w-full rounded-2xl border border-border bg-background p-3.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary shadow-xs leading-relaxed resize-y"
                     />
@@ -1690,7 +1702,7 @@ export function EssayExamsTab({
               {isReviewed && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/30 border border-emerald-400/40 px-3 py-1 text-xs font-black text-emerald-200">
                   <CheckCheck className="h-4 w-4 text-emerald-300" />
-                  تم اعتماد تقييمك الذاتي
+                  {sub?.status==="reviewed"?"اعتمد المدرّس النتيجة":"تقييم ذاتي في انتظار المدرّس"}
                 </span>
               )}
             </div>
@@ -1700,7 +1712,7 @@ export function EssayExamsTab({
                 {activeExam.title}
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed max-w-3xl">
-                بناءً على نظام المنصة: يمكنك الآن مقارنة إجابتك التحريرية والبرمجية بالحل النموذجي وخطوات التتبع والشرح المعتمد، ثم رصد درجتك المستحقة لكل سؤال وتدوين ما كان ينقصك في الملاحظات لاعتماد تقييمك الذاتي.
+                قارن إجابتك بالنموذج، وحدّد النقاط اللي محتاج تراجعها. التقييم الذاتي للتدريب، والدرجة الرسمية بيعتمدها المدرّس.
               </p>
             </div>
 
@@ -1771,7 +1783,7 @@ export function EssayExamsTab({
                   </span>
                   <Button
                     onClick={handleSaveSelfAssessment}
-                    disabled={savingSelfScore}
+                    disabled={savingSelfScore || sub?.status==="reviewed"}
                     className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs gap-2 px-5 py-2 shadow-lg"
                   >
                     {savingSelfScore ? (
@@ -1779,7 +1791,7 @@ export function EssayExamsTab({
                     ) : (
                       <Save className="h-4 w-4" />
                     )}
-                    {isReviewed ? "تحديث واعتماد تقييمي الذاتي 🏆" : "حفظ واعتماد تقييمي الذاتي 🏆"}
+                    {sub?.status==="reviewed"?"الدرجة معتمدة": "حفظ التقييم الذاتي"}
                   </Button>
                 </div>
               </div>
@@ -2003,7 +2015,7 @@ export function EssayExamsTab({
                       {[
                         { label: "🌟 إجابة نموذجية كاملة", text: "إجابة نموذجية مطابقة تماماً" },
                         { label: "⚠️ نقص في خطوات الخوارزمية والتتبع", text: "نقص في تتبع المتغيرات أو خطوات الخوارزمية" },
-                        { label: "⚠️ خطأ في الشروط المنطقية أو الصياغة", text: "خطأ في الشرط المنطقي أو صياغة الأكواد" },
+                        { label: "⚠️ نقص في التعريف أو الصياغة", text: "أحتاج مراجعة المصطلحات وصياغة الإجابة" },
                         { label: "❌ الناتج النهائي غير صحيح", text: "الناتج النهائي غير مطابق للحل النموذجي" },
                         { label: "💡 سوء فهم لمطلوب السؤال", text: "سوء فهم لمطلوب المسألة" },
                       ].map((chip) => (
@@ -2049,7 +2061,7 @@ export function EssayExamsTab({
             </Button>
             <Button
               onClick={handleSaveSelfAssessment}
-              disabled={savingSelfScore}
+              disabled={savingSelfScore || sub?.status==="reviewed"}
               className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black gap-2 px-6 shadow-md"
             >
               {savingSelfScore ? (
@@ -2057,7 +2069,7 @@ export function EssayExamsTab({
               ) : (
                 <Save className="h-4 w-4" />
               )}
-              {isReviewed ? "تحديث واعتماد التقييم 🏆" : "حفظ واعتماد التقييم الذاتي 🏆"}
+              {sub?.status==="reviewed"?"الدرجة معتمدة": "حفظ التقييم الذاتي"}
             </Button>
           </div>
         </div>
