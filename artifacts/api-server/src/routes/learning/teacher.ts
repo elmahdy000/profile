@@ -83,7 +83,7 @@ export async function generate(
   if (!reserved.rowCount)
     throw new Error("انتهى الحد اليومي للطلبات. جرّب غدًا.");
   try {
-    const model = process.env.ESSAY_GEMINI_MODEL || "gemini-2.5-flash-lite";
+    const model = process.env.ESSAY_GEMINI_MODEL || "gemini-3.5-flash-lite";
     const response = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" +
         encodeURIComponent(model) +
