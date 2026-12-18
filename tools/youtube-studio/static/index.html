@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>استوديو نشر يوتيوب الذكي — د. محمود المهدي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --card: #131c31;
+      --card2: #18233c;
+      --border: #24324f;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --red: #ef4444;
+      --red-dark: #dc2626;
+      --blue: #2563eb;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .container { max-width: 1220px; margin: 0 auto; padding: 18px 20px 60px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 14px; padding: 14px 20px; border-radius: 18px;
+      background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border);
+      backdrop-filter: blur(12px); margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 44px; height: 44px; border-radius: 14px;
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      display: grid; place-items: center; font-size: 20px; font-weight: 900;
+      box-shadow: 0 10px 25px rgba(239, 68, 68, 0.35);
+    }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 900; }
+    .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 800;
+      background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    }
+    .pill.connected { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12); color: #6ee7b7; }
+    .pill img { width: 22px; height: 22px; border-radius: 999px; }
+    .btn {
+      border: 1px solid transparent; border-radius: 12px; padding: 9px 16px;
+      font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      transition: 0.16s ease;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #fff; box-shadow: 0 8px 20px rgba(37, 99, 235, 0.3); }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-youtube { background: linear-gradient(135deg, #ef4444, #dc2626); color: #fff; box-shadow: 0 10px 24px rgba(239, 68, 68, 0.35); }
+    .btn-youtube:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-emerald { background: var(--emerald); color: #052e16; }
+    .btn-emerald:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-ghost { background: var(--card2); border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover:not(:disabled) { border-color: #475569; background: #1e293b; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 20px; margin-bottom: 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+    .card-title { margin: 0 0 14px; font-size: 16px; font-weight: 900; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab {
+      padding: 9px 16px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-family: inherit;
+      font-size: 13px; font-weight: 800; cursor: pointer; transition: 0.15s;
+    }
+    .tab.active { background: rgba(37, 99, 235, 0.18); border-color: #3b82f6; color: #fff; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 820px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    label.field-label { display: block; font-size: 12px; font-weight: 800; color: #cbd5e1; margin-bottom: 6px; }
+    input[type="text"], input[type="url"], input[type="password"], input[type="datetime-local"], select, textarea {
+      width: 100%; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-family: inherit;
+      font-size: 13px; padding: 10px 13px; outline: none; transition: border-color 0.15s;
+    }
+    input:focus, select:focus, textarea:focus { border-color: #3b82f6; }
+    textarea { resize: vertical; line-height: 1.7; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+
+    .progress-wrap {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px; margin-top: 14px;
+    }
+    .progress-bar-bg { width: 100%; height: 10px; border-radius: 999px; background: #1e293b; overflow: hidden; margin: 8px 0; }
+    .progress-bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #10b981); transition: width 0.35s ease; }
+
+    .title-option {
+      padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border);
+      background: var(--surface); cursor: pointer; transition: 0.15s;
+    }
+    .title-option:hover, .title-option.selected { border-color: #3b82f6; background: rgba(37, 99, 235, 0.12); }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 800;
+    }
+    .badge-green { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .badge-amber { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-blue { background: rgba(59, 130, 246, 0.18); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4); }
+    .badge-red { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+
+    .short-card {
+      padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .thumb-preview {
+      width: 100%; aspect-ratio: 16/9; border-radius: 14px; border: 2px dashed var(--border);
+      background: var(--surface); display: grid; place-items: center; overflow: hidden; cursor: pointer;
+    }
+    .thumb-preview img { width: 100%; height: 100%; object-fit: cover; }
+
+    .alert {
+      padding: 12px 15px; border-radius: 14px; font-size: 13px; font-weight: 700; margin-top: 12px;
+    }
+    .alert-success { background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.45); color: #a7f3d0; }
+    .alert-error { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .alert-info { background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.4); color: #bfdbfe; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 660px; max-height: 90vh; overflow-y: auto;
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 22px;
+    }
+    .hidden { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- HEADER -->
+    <header>
+      <div class="brand">
+        <div class="brand-icon">▶</div>
+        <div>
+          <h1>استوديو نشر يوتيوب الذكي — د. محمود المهدي</h1>
+          <p>تفريغ محلي على RTX A2000 • مهارات YouTube Skills • رفع مباشر عبر YouTube Data API v3</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="channelPill" class="pill">غير مربوط بقناة يوتيوب</div>
+        <button id="connectBtn" class="btn btn-youtube" onclick="connectYouTube()">ربط قناة يوتيوب</button>
+        <button id="disconnectBtn" class="btn btn-ghost hidden" onclick="disconnectYouTube()">فصل القناة</button>
+        <button class="btn btn-ghost" onclick="openSettings()">⚙ الإعدادات والربط</button>
+      </div>
+    </header>
+
+    <!-- MAIN STUDIO NAVIGATION TABS (All 11 YouTube Agent Skills) -->
+    <nav class="tabs" style="margin-bottom: 18px;">
+      <button class="tab active" data-studio="publish" onclick="switchStudioTab('publish')">🎬 تجهيز ومونتاج ورفع فيديو (6 Skills)</button>
+      <button class="tab" data-studio="script" onclick="switchStudioTab('script')">✍️ كاتب السكريبت (yt-script · 21 Hook)</button>
+      <button class="tab" data-studio="retention" onclick="switchStudioTab('retention')">📉 تحليل الاحتفاظ (yt-retention · CSV)</button>
+      <button class="tab" data-studio="comments" onclick="switchStudioTab('comments')">💬 إدارة التعليقات (yt-comment)</button>
+      <button class="tab" data-studio="growth" onclick="switchStudioTab('growth')">🗓️ خطة النشر + تدقيق القناة + الفيروسية</button>
+    </nav>
+
+    <div id="studio-publish">
+    <!-- STEP 1: INPUT SOURCE -->
+    <section class="card">
+      <h2 class="card-title">
+        <span>1. أدخل لينك الفيديو أو اختره من جهازك</span>
+        <span class="badge badge-blue">محلي 100% — صفر تأثير على المنصة</span>
+      </h2>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="url" onclick="switchTab('url')">🔗 رابط فيديو (Drive / Zoom / MP4 / YouTube)</button>
+        <button class="tab" data-tab="local_path" onclick="switchTab('local_path')">⚡ مسار ملف على جهازك (فوري بدون نسخ)</button>
+        <button class="tab" data-tab="upload" onclick="switchTab('upload')">📁 رفع ملف من الجهاز</button>
+      </div>
+
+      <div id="pane-url">
+        <label class="field-label">رابط الفيديو</label>
+        <input id="videoUrl" type="url" dir="ltr" placeholder="https://drive.google.com/file/d/... أو رابط Zoom/MP4 مباشر أو رابط YouTube غير مدرج" />
+        <div class="hint">يدعم: روابط Google Drive العامة، روابط MP4/Zoom المباشرة، أو رابط فيديو YouTube غير مدرج (لتحديث عنوانه وفصوله ووصفه وترجمته تلقائياً).</div>
+      </div>
+
+      <div id="pane-local_path" class="hidden">
+        <label class="field-label">مسار ملف الفيديو على الكمبيوتر</label>
+        <input id="localPath" type="text" dir="ltr" placeholder='C:\Users\drelm\OneDrive\Documents\Zoom\...\video.mp4' />
+        <div class="hint">الأسرع للفيديوهات المسجلة على جهازك — يقرأه مباشرة بدون نسخ، ولو وجد ملف `.srt` بنفس الاسم بجانبه يستخدمه فوراً!</div>
+      </div>
+
+      <div id="pane-upload" class="hidden">
+        <label class="field-label">اختر ملف الفيديو (.mp4 / .mkv / .mov)</label>
+        <input id="videoFile" type="file" accept="video/*,audio/*" />
+      </div>
+
+      <div class="grid-3" style="margin-top: 14px;">
+        <div>
+          <label class="field-label">موضوع الدرس / السياق (يساعد الذكاء الاصطناعي)</label>
+          <input id="topicHint" type="text" placeholder="مثال: الوحدة الرابعة الدرس 1 و 2 — أنواع الوسائط وتصميم UX" />
+        </div>
+        <div>
+          <label class="field-label">المسار ولغة التفريغ</label>
+          <select id="trackLang">
+            <option value="ar|ar">مدارس عربي (تفريغ عربي + مصطلحات إنجليزية)</option>
+            <option value="en|en">مدارس لغات (تفريغ إنجليزي)</option>
+            <option value="bilingual|auto">مختلط (اكتشاف تلقائي للغة)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">نموذج التفريغ على كارت الشاشة (RTX A2000)</label>
+          <select id="whisperModel">
+            <option value="large-v3-turbo">large-v3-turbo (الأدق للعربي المصري — موصى به)</option>
+            <option value="small">small (سريع)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <label class="field-label" style="margin-bottom: 4px;">ملف ترجمة `.srt` جاهز (اختياري — يتخطى التفريغ)</label>
+          <input id="srtFile" type="file" accept=".srt,.vtt" style="padding: 6px;" />
+        </div>
+        <button id="prepareBtn" class="btn btn-primary" style="padding: 12px 26px; font-size: 14px;" onclick="startPrepare()">
+          🚀 تحليل وتجهيز حزمة يوتيوب الآن
+        </button>
+      </div>
+
+      <div id="prepareProgress" class="progress-wrap hidden">
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800;">
+          <span id="prepareStageText">جاري البدء...</span>
+          <span id="preparePct" class="mono">0%</span>
+        </div>
+        <div class="progress-bar-bg"><div id="prepareBar" class="progress-bar-fill" style="width:0%"></div></div>
+      </div>
+      <div id="prepareError" class="alert alert-error hidden"></div>
+    </section>
+
+    <!-- STEP 2 & 3: REVIEW PACKAGE & PUBLISH -->
+    <section id="reviewSection" class="hidden">
+      <!-- PRE-PUBLISH QUALITY READINESS + FFMPEG AUTO-CLEAN -->
+      <div class="card" style="border-color: rgba(16,185,129,0.4);">
+        <h2 class="card-title">
+          <span>✅ تقييم جاهزية الفيديو قبل النشر + المونتاج التلقائي (FFmpeg)</span>
+          <span id="readinessScoreBadge" class="badge badge-green" style="font-size:13px; padding:5px 14px;">— / 100</span>
+        </h2>
+        <div id="readinessChecks" style="display:flex; flex-direction:column; gap:7px; margin-bottom:14px;"></div>
+
+        <div style="padding:14px; border-radius:14px; background:var(--surface); border:1px solid var(--border);">
+          <div style="font-weight:900; font-size:13px; margin-bottom:10px;">✂ مونتاج وتنظيف تلقائي بـ FFmpeg قبل الرفع (يحفظ الملف الأصلي سليماً)</div>
+          <div class="grid-3">
+            <div>
+              <label class="field-label">قصّ من البداية (اختياري — مثال 00:05)</label>
+              <input id="trimStart" type="text" dir="ltr" placeholder="00:00" />
+            </div>
+            <div>
+              <label class="field-label">قصّ عند النهاية (اختياري — مثال 42:50 لإزالة كلام Zoom)</label>
+              <input id="trimEnd" type="text" dir="ltr" placeholder="اتركه فارغاً لكامل الفيديو" />
+            </div>
+            <div style="display:flex; flex-direction:column; justify-content:center; gap:6px; font-size:12px; font-weight:700;">
+              <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
+                <input id="cutSilencesCb" type="checkbox" checked />
+                <span>قصّ الوقفات الصامتة الطويلة (≥ 5 ثوانٍ)</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
+                <input id="normAudioCb" type="checkbox" checked />
+                <span>ضبط الصوت لمعيار يوتيوب (-14 LUFS)</span>
+              </label>
+            </div>
+          </div>
+          <div style="margin-top:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <span class="hint" style="margin:0;">بعد المونتاج، الفيديو النظيف يصبح تلقائياً هو الملف الذي سيُرفع على يوتيوب.</span>
+            <button id="autoCleanBtn" class="btn btn-emerald" onclick="runAutoClean()">✨ تنظيف ومونتاج الفيديو تلقائياً الآن</button>
+          </div>
+          <div id="autoCleanResult" class="alert hidden"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">
+          <span>2. مراجعة وتخصيص العنوان والصورة المصغّرة والوصف</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <span id="videoMetaBadge" class="badge badge-blue"></span>
+            <span id="deadairBadge" class="badge badge-amber"></span>
+            <a id="downloadSrtLink" class="btn btn-ghost" style="padding:5px 12px; font-size:12px;" target="_blank">⬇ تحميل SRT</a>
+          </div>
+        </h2>
+
+        <!-- AI Title Candidates -->
+        <label class="field-label">أفضل العناوين المقترحة (مفحوصة بـ `title.py` — اضغط لاختيار عنوان):</label>
+        <div id="titleCandidates" class="grid-3" style="margin-bottom: 16px;"></div>
+
+        <div class="grid-2">
+          <div>
+            <label class="field-label">العنوان النهائي للنشر (الأفضل ≤ 60 حرفاً)</label>
+            <div style="display:flex; gap:8px;">
+              <input id="finalTitle" type="text" oninput="updateCharCount()" />
+              <button class="btn btn-ghost" onclick="lintFinalTitle()" style="white-space:nowrap;">فحص العنوان</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; margin-top:5px;">
+              <span id="titleLintResult" class="hint"></span>
+              <span id="titleChars" class="hint mono">0 / 60</span>
+            </div>
+
+            <div style="margin-top: 14px;">
+              <label class="field-label">الوصف والفصول (جاهز للنسخ أو الرفع المباشر)</label>
+              <textarea id="finalDescription" rows="12"></textarea>
+            </div>
+
+            <div style="margin-top: 12px;">
+              <label class="field-label">الوسوم (Tags — مفصولة بفاصلة، 15 تاج مركّز)</label>
+              <input id="finalTags" type="text" />
+            </div>
+
+            <div style="margin-top: 12px;">
+              <label class="field-label">التعليق الأول (Pinned Comment)</label>
+              <textarea id="finalComment" rows="2"></textarea>
+            </div>
+          </div>
+
+          <!-- Right Column: Thumbnail + Publish Controls -->
+          <div>
+            <label class="field-label">الصورة المصغّرة (Thumbnail — 1280×720)</label>
+            <div class="thumb-preview" onclick="document.getElementById('thumbInput').click()">
+              <img id="thumbImg" class="hidden" alt="Thumbnail preview" />
+              <div id="thumbPlaceholder" style="text-align:center; padding:16px; color:var(--muted);">
+                <div style="font-size:28px;">🖼️</div>
+                <div style="font-weight:800; font-size:13px;">اضغط لاختيار صورة مصغّرة (اختياري)</div>
+                <div id="thumbBriefBox" class="hint" style="margin-top:8px; color:#93c5fd;"></div>
+              </div>
+            </div>
+            <input id="thumbInput" type="file" accept="image/*" class="hidden" onchange="previewThumb(this)" />
+
+            <div style="margin-top: 16px; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);">
+              <h3 style="margin:0 0 12px; font-size:15px; font-weight:900;">3. إعدادات الرفع المباشر على يوتيوب</h3>
+
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">حالة الخصوصية</label>
+                  <select id="privacyStatus" onchange="toggleScheduleInput()">
+                    <option value="unlisted">غير مدرج (Unlisted — موصى به للمراجعة)</option>
+                    <option value="public">عام (Public — نشر فوري)</option>
+                    <option value="private">خاص (Private)</option>
+                    <option value="scheduled">مجدول بتاريخ ووقت (Scheduled)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">قائمة التشغيل (Playlist)</label>
+                  <select id="playlistSelect">
+                    <option value="">بدون قائمة تشغيل</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="scheduleWrap" class="hidden" style="margin-top:10px;">
+                <label class="field-label">موعد النشر المجدول</label>
+                <input id="publishAt" type="datetime-local" />
+              </div>
+
+              <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px; font-size:13px; font-weight:700;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                  <input id="uploadCaptions" type="checkbox" checked />
+                  <span>رفع ملف الترجمة (SRT) تلقائياً مع الفيديو</span>
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                  <input id="postComment" type="checkbox" checked />
+                  <span>نشر التعليق الأول تلقائياً بعد الرفع</span>
+                </label>
+              </div>
+
+              <button id="publishBtn" class="btn btn-youtube" style="width:100%; margin-top:14px; padding:13px; font-size:15px;" onclick="publishNow()">
+                ▶ رفع ونشر مباشر على قناتي في يوتيوب
+              </button>
+
+              <div id="uploadProgress" class="progress-wrap hidden">
+                <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:800;">
+                  <span id="uploadStageText">جاري الرفع...</span>
+                  <span id="uploadPct" class="mono">0%</span>
+                </div>
+                <div class="progress-bar-bg"><div id="uploadBar" class="progress-bar-fill" style="width:0%"></div></div>
+              </div>
+
+              <div id="publishSuccess" class="alert alert-success hidden"></div>
+              <div id="publishError" class="alert alert-error hidden"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SHORTS & DEAD AIR CARD -->
+      <div class="card">
+        <h2 class="card-title">
+          <span>4. لقطات YouTube Shorts المستخرجة + قصّ تلقائي بـ FFmpeg</span>
+          <button id="exportShortsBtn" class="btn btn-emerald" onclick="exportShorts()">✂ قصّ الـ Shorts عمودياً (9:16) جاهزة للرفع</button>
+        </h2>
+        <div id="shortsGrid" class="grid-3"></div>
+        <div id="exportedShortsBox" class="alert alert-success hidden"></div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="historyCard" class="card hidden">
+      <h2 class="card-title"><span>سجل الفيديوهات المرفوعة مؤخراً</span></h2>
+      <div id="historyList" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </section>
+    </div> <!-- /studio-publish -->
+
+    <!-- TAB 2: YT-SCRIPT (21 HOOKS + HOOKSCORE.PY) -->
+    <section id="studio-script" class="card hidden">
+      <h2 class="card-title"><span>✍️ كاتب السكريبت الذكي (`yt-script` — 21 صيغة Hook + `hookscore.py`)</span></h2>
+      <div class="grid-3">
+        <div style="grid-column: span 2;">
+          <label class="field-label">فكرة الفيديو أو الدرس</label>
+          <input id="scriptIdea" type="text" placeholder="مثال: شرح الفرق بين التشفير بالمفتاح العام والتوقيع الرقمي في 10 دقائق بدون حفظ" />
+        </div>
+        <div>
+          <label class="field-label">المدة المستهدفة (دقائق)</label>
+          <input id="scriptMinutes" type="text" value="12" />
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; justify-content:flex-end;">
+        <button id="runScriptBtn" class="btn btn-primary" onclick="runScriptSkill()">✨ توليد 5 Hooks مقيّمة + السكريبت الكامل</button>
+      </div>
+      <div id="scriptOutput" style="margin-top:16px;"></div>
+    </section>
+
+    <!-- TAB 3: YT-RETENTION (CSV + RETENTION.PY) -->
+    <section id="studio-retention" class="card hidden">
+      <h2 class="card-title"><span>📉 تحليل الاحتفاظ بالمشاهدين (`yt-retention` + `retention.py`)</span></h2>
+      <p class="hint" style="margin-top:0; margin-bottom:12px;">صدّر ملف Audience Retention CSV من YouTube Studio وارفعه هنا لمعرفة الثانية بالضبط التي يغادر فيها الطلاب ولماذا.</p>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">عنوان الفيديو (اختياري)</label>
+          <input id="retTitle" type="text" placeholder="مثال: شرح الوحدة الرابعة الدرس 1 و 2" />
+        </div>
+        <div>
+          <label class="field-label">ملف Audience Retention (.csv)</label>
+          <input id="retCsvFile" type="file" accept=".csv" />
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; justify-content:flex-end;">
+        <button id="runRetBtn" class="btn btn-primary" onclick="runRetentionSkill()">📊 تحليل منحنى الاحتفاظ الآن</button>
+      </div>
+      <div id="retOutput" style="margin-top:16px;"></div>
+    </section>
+
+    <!-- TAB 4: YT-COMMENT -->
+    <section id="studio-comments" class="card hidden">
+      <h2 class="card-title"><span>💬 فرز التعليقات والرد بأسلوبك (`yt-comment`)</span></h2>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">رابط فيديو يوتيوب (لسحب التعليقات تلقائياً من قناتك)</label>
+          <input id="commentsYtUrl" type="url" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." />
+        </div>
+        <div>
+          <label class="field-label">أو الصق التعليقات يدوياً (تعليق في كل سطر)</label>
+          <textarea id="commentsPasted" rows="4" placeholder="أحمد: يا دكتور إمتى هينزل الدرس التالت؟&#10;سارة: شكراً جداً الشرح واضح أوي"></textarea>
+        </div>
+      </div>
+      <div style="margin-top:12px; display:flex; justify-content:flex-end;">
+        <button id="runCommentsBtn" class="btn btn-primary" onclick="runCommentsSkill()">💬 فرز التعليقات وكتابة الردود + اختيار المثبّت</button>
+      </div>
+      <div id="commentsOutput" style="margin-top:16px;"></div>
+    </section>
+
+    <!-- TAB 5: YT-PLAN + YT-AUDIT + YT-VIRAL -->
+    <section id="studio-growth" class="hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h2 class="card-title"><span>🗓️ خطة النشر الأسبوعية (`yt-plan`)</span></h2>
+          <label class="field-label">الساعات المتاحة لك أسبوعياً</label>
+          <input id="planHours" type="text" value="4" />
+          <label class="field-label" style="margin-top:10px;">التركيز الحالي</label>
+          <input id="planFocus" type="text" placeholder="الوحدة الرابعة + مراجعات ليلة الامتحان" />
+          <button id="runPlanBtn" class="btn btn-primary" style="margin-top:12px; width:100%;" onclick="runPlanSkill()">توليد خطة أسبوعين واقعية</button>
+          <div id="planOutput" style="margin-top:14px;"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title"><span>🔍 تدقيق القناة (`yt-audit` — أهم تعديل واحد)</span></h2>
+          <label class="field-label">ملاحظات إضافية أو بيانات فيديوهات (اختياري — يسحب آخر 15 فيديو تلقائياً لو القناة مربوطة)</label>
+          <textarea id="auditNotes" rows="4" placeholder="اتركه فارغاً لو القناة مربوطة، أو الصق عناوين ومشاهدات آخر 5 فيديوهات"></textarea>
+          <button id="runAuditBtn" class="btn btn-youtube" style="margin-top:12px; width:100%;" onclick="runAuditSkill()">تدقيق القناة واكتشاف أهم إصلاح</button>
+          <div id="auditOutput" style="margin-top:14px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title"><span>🔥 أفكار وصيغ الفيديوهات الفيروسية (`yt-viral` + `swipe.py`)</span></h2>
+        <div class="grid-2">
+          <div>
+            <label class="field-label">الموضوع / المجال</label>
+            <input id="viralTopic" type="text" placeholder="البرمجة والذكاء الاصطناعي للصف الثاني البكالوريا المصرية" />
+          </div>
+          <div>
+            <label class="field-label">بيانات JSON لتحليل `swipe.py` (اختياري)</label>
+            <input id="viralJson" type="text" dir="ltr" placeholder="اختياري" />
+          </div>
+        </div>
+        <button id="runViralBtn" class="btn btn-emerald" style="margin-top:12px;" onclick="runViralSkill()">🔥 استخراج 5 صيغ فيروسية لمجالك</button>
+        <div id="viralOutput" style="margin-top:14px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h2 style="margin:0; font-size:17px; font-weight:900;">⚙ إعدادات الربط مع YouTube API و Gemini</h2>
+        <button class="btn btn-ghost" onclick="closeSettings()">✕ إغلاق</button>
+      </div>
+
+      <div class="alert alert-info" style="margin-top:0; margin-bottom:14px; line-height:1.8;">
+        <strong>خطوات ربط قناة يوتيوب (مرة واحدة فقط — 3 دقائق مجاناً):</strong><br/>
+        1. افتح <strong>Google Cloud Console</strong> ← أنشئ مشروعاً جديداً ← فعّل <strong>YouTube Data API v3</strong>.<br/>
+        2. من <strong>Credentials</strong> ← أنشئ <strong>OAuth 2.0 Client ID</strong> من نوع <strong>Web application</strong>.<br/>
+        3. أضف رابط التحويل (Authorized redirect URI):<br/>
+        <span class="mono" style="background:#0f172a; padding:3px 8px; border-radius:6px; margin-top:4px;">http://localhost:8787/api/oauth/callback</span><br/>
+        4. حمّل ملف الـ JSON والصق محتواه بالأسفل ثم اضغط <strong>حفظ</strong> ← وبعدها اضغط <strong>ربط قناة يوتيوب</strong>.
+      </div>
+
+      <label class="field-label">محتوى ملف `client_secret.json` (يُحفظ محلياً فقط داخل مجلد credentials)</label>
+      <textarea id="clientSecretInput" rows="5" dir="ltr" placeholder='{"web":{"client_id":"...","client_secret":"..."}}'></textarea>
+
+      <div style="margin-top:12px;">
+        <label class="field-label">مفتاح Gemini API (لتوليد العناوين والفصول والوصف والـ Shorts تلقائياً)</label>
+        <input id="geminiKeyInput" type="password" dir="ltr" placeholder="AIza... (اختياري إذا كان محفوظاً مسبقاً في .env)" />
+        <div id="geminiStatusHint" class="hint"></div>
+      </div>
+
+      <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn btn-ghost" onclick="closeSettings()">إلغاء</button>
+        <button class="btn btn-primary" onclick="saveSettingsModal()">💾 حفظ الإعدادات</button>
+      </div>
+      <div id="settingsMsg" class="alert hidden"></div>
+    </div>
+  </div>
+
+  <script>
+    let activeTab = 'url';
+    let currentJobId = null;
+    let currentJob = null;
+    let pollTimer = null;
+
+    function switchStudioTab(tab) {
+      document.querySelectorAll('[data-studio]').forEach(el => el.classList.toggle('active', el.dataset.studio === tab));
+      ['publish', 'script', 'retention', 'comments', 'growth'].forEach(t => {
+        document.getElementById('studio-' + t).classList.toggle('hidden', t !== tab);
+      });
+    }
+
+    function renderReadiness(r) {
+      if (!r) return;
+      const badge = document.getElementById('readinessScoreBadge');
+      badge.textContent = `${r.score}/100 — ${r.grade}`;
+      badge.className = 'badge ' + (r.score >= 85 ? 'badge-green' : r.score >= 65 ? 'badge-amber' : 'badge-red');
+      document.getElementById('readinessChecks').innerHTML = (r.checks || []).map(c => {
+        const icon = c.status === 'ok' ? '✅' : c.status === 'warn' ? '⚠️' : '❌';
+        const col = c.status === 'ok' ? '#a7f3d0' : c.status === 'warn' ? '#fde68a' : '#fecaca';
+        return `<div style="font-size:13px; font-weight:700; color:${col};">${icon} ${c.label}</div>`;
+      }).join('');
+    }
+
+    async function runAutoClean() {
+      if (!currentJobId) return;
+      const btn = document.getElementById('autoCleanBtn');
+      const box = document.getElementById('autoCleanResult');
+      btn.disabled = true;
+      btn.textContent = '⏳ جاري المونتاج وضبط الصوت بـ FFmpeg...';
+      box.className = 'alert hidden';
+      try {
+        const res = await fetch(`/api/jobs/${currentJobId}/auto-clean`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trim_start: document.getElementById('trimStart').value.trim(),
+            trim_end: document.getElementById('trimEnd').value.trim(),
+            cut_silences: document.getElementById('cutSilencesCb').checked,
+            normalize_audio: document.getElementById('normAudioCb').checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل المونتاج التلقائي');
+        const c = data.cleaned;
+        box.className = 'alert alert-success';
+        box.innerHTML = `✅ تم تنظيف الفيديو بنجاح! المدة أصبحت <strong>${c.newDuration}</strong> (توفير ${c.savedSeconds}ث · ${c.cutsApplied} وقفات محذوفة · الحجم ${c.sizeMB}MB) وتم ضبط الصوت لـ -14 LUFS — جاهز الآن للرفع المباشر!`;
+        if (data.readiness) renderReadiness(data.readiness);
+      } catch (e) {
+        box.className = 'alert alert-error';
+        box.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ تنظيف ومونتاج الفيديو تلقائياً الآن';
+      }
+    }
+
+    function renderPreBox(text) {
+      return `<div style="white-space:pre-wrap; line-height:1.85; font-size:13px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px;">${String(text || '').replace(/</g, '&lt;')}</div>`;
+    }
+
+    async function runScriptSkill() {
+      const btn = document.getElementById('runScriptBtn');
+      const out = document.getElementById('scriptOutput');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري توليد 5 Hooks وتقييمها بـ hookscore.py وكتابة السكريبت...</div>';
+      try {
+        const res = await fetch('/api/skills/script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            idea: document.getElementById('scriptIdea').value.trim(),
+            target_minutes: Number(document.getElementById('scriptMinutes').value) || 12,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل توليد السكريبت');
+        const hooksHtml = (data.hooks || []).map((h, i) => `
+          <div class="short-card" style="margin-bottom:8px;">
+            <div style="display:flex; justify-content:space-between;">
+              <span class="badge badge-blue">#${i + 1} · ${h.formula || ''}</span>
+              <span class="badge badge-green">Hook Score: ${h.lint?.score ?? '—'}/100</span>
+            </div>
+            <div style="font-weight:800; font-size:13px;">${h.line || ''}</div>
+          </div>
+        `).join('');
+        out.innerHTML = hooksHtml + renderPreBox(data.scriptMarkdown);
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    async function runRetentionSkill() {
+      const f = document.getElementById('retCsvFile').files[0];
+      const out = document.getElementById('retOutput');
+      if (!f) { out.innerHTML = '<div class="alert alert-error">يرجى اختيار ملف CSV من YouTube Studio.</div>'; return; }
+      const btn = document.getElementById('runRetBtn');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري تشغيل retention.py وتحليل نقاط الهبوط...</div>';
+      try {
+        const fd = new FormData();
+        fd.append('csv_file', f);
+        fd.append('video_title', document.getElementById('retTitle').value.trim());
+        const res = await fetch('/api/skills/retention', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل التحليل');
+        out.innerHTML = renderPreBox(data.rawReport) + (data.aiAdvice ? '<div style="margin-top:12px;">' + renderPreBox(data.aiAdvice) + '</div>' : '');
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    async function runCommentsSkill() {
+      const btn = document.getElementById('runCommentsBtn');
+      const out = document.getElementById('commentsOutput');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري فرز التعليقات وصياغة الردود...</div>';
+      try {
+        const res = await fetch('/api/skills/comments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            youtube_url_or_id: document.getElementById('commentsYtUrl').value.trim(),
+            pasted_comments: document.getElementById('commentsPasted').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل معالجة التعليقات');
+        out.innerHTML = renderPreBox(data.resultMarkdown);
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    async function runPlanSkill() {
+      const btn = document.getElementById('runPlanBtn');
+      const out = document.getElementById('planOutput');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري إعداد الخطة...</div>';
+      try {
+        const res = await fetch('/api/skills/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            hours_per_week: Number(document.getElementById('planHours').value) || 4,
+            focus: document.getElementById('planFocus').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل التوليد');
+        out.innerHTML = renderPreBox(data.planMarkdown);
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    async function runAuditSkill() {
+      const btn = document.getElementById('runAuditBtn');
+      const out = document.getElementById('auditOutput');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري تدقيق القناة...</div>';
+      try {
+        const res = await fetch('/api/skills/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ manual_notes: document.getElementById('auditNotes').value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل التدقيق');
+        out.innerHTML = renderPreBox(data.auditMarkdown);
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    async function runViralSkill() {
+      const btn = document.getElementById('runViralBtn');
+      const out = document.getElementById('viralOutput');
+      btn.disabled = true;
+      out.innerHTML = '<div class="alert alert-info">⏳ جاري تحليل الصيغ الفيروسية...</div>';
+      try {
+        const res = await fetch('/api/skills/viral', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            niche_topic: document.getElementById('viralTopic').value.trim(),
+            json_data: document.getElementById('viralJson').value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل التحليل');
+        out.innerHTML = (data.swipeReport ? renderPreBox(data.swipeReport) + '<div style="height:10px;"></div>' : '') + renderPreBox(data.viralMarkdown);
+      } catch (e) {
+        out.innerHTML = `<div class="alert alert-error">${e.message}</div>`;
+      } finally { btn.disabled = false; }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tab));
+      ['url', 'local_path', 'upload'].forEach(t => {
+        document.getElementById('pane-' + t).classList.toggle('hidden', t !== tab);
+      });
+    }
+
+    function openSettings() { document.getElementById('settingsModal').classList.add('open'); }
+    function closeSettings() { document.getElementById('settingsModal').classList.remove('open'); }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        const pill = document.getElementById('channelPill');
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+
+        if (data.connected && data.channel) {
+          pill.className = 'pill connected';
+          pill.innerHTML = (data.channel.thumbnail ? `<img src="${data.channel.thumbnail}" />` : '') +
+            `<span>متصل: ${data.channel.title}</span>`;
+          connectBtn.classList.add('hidden');
+          disconnectBtn.classList.remove('hidden');
+        } else {
+          pill.className = 'pill';
+          pill.textContent = data.has_client_secret ? 'جاهز للربط مع يوتيوب' : 'يحتاج إعداد client_secret.json';
+          connectBtn.classList.remove('hidden');
+          disconnectBtn.classList.add('hidden');
+        }
+
+        const plSel = document.getElementById('playlistSelect');
+        plSel.innerHTML = '<option value="">بدون قائمة تشغيل</option>' +
+          (data.playlists || []).map(p => `<option value="${p.id}">${p.title}</option>`).join('');
+
+        document.getElementById('geminiStatusHint').textContent = data.has_gemini_key
+          ? '✅ مفتاح Gemini API مفعّل وجاهز.'
+          : '⚠️ لم يتم العثور على مفتاح Gemini API بعد.';
+
+        if (data.history && data.history.length) {
+          document.getElementById('historyCard').classList.remove('hidden');
+          document.getElementById('historyList').innerHTML = data.history.map(h => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-radius:12px; background:var(--surface); border:1px solid var(--border); gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:800; font-size:13px;">${h.title}</div>
+                <div class="hint">${h.publishedAt} • <span class="badge badge-blue">${h.privacyStatus}</span></div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <a class="btn btn-ghost" href="${h.watchUrl}" target="_blank">▶ مشاهدة</a>
+                <a class="btn btn-primary" href="${h.studioUrl}" target="_blank">YouTube Studio</a>
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function saveSettingsModal() {
+      const msg = document.getElementById('settingsMsg');
+      msg.className = 'alert hidden';
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_secret_json: document.getElementById('clientSecretInput').value || null,
+            gemini_api_key: document.getElementById('geminiKeyInput').value || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل الحفظ');
+        msg.className = 'alert alert-success';
+        msg.textContent = 'تم حفظ الإعدادات بنجاح! يمكنك الآن الضغط على «ربط قناة يوتيوب».';
+        document.getElementById('clientSecretInput').value = '';
+        document.getElementById('geminiKeyInput').value = '';
+        await refreshStatus();
+      } catch (e) {
+        msg.className = 'alert alert-error';
+        msg.textContent = e.message;
+      }
+    }
+
+    async function connectYouTube() {
+      try {
+        const res = await fetch('/api/oauth/start');
+        const data = await res.json();
+        if (!res.ok) {
+          openSettings();
+          const msg = document.getElementById('settingsMsg');
+          msg.className = 'alert alert-error';
+          msg.textContent = data.detail || 'يرجى إضافة client_secret.json أولاً';
+          return;
+        }
+        window.location.href = data.authUrl;
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    async function disconnectYouTube() {
+      await fetch('/api/oauth/disconnect', { method: 'POST' });
+      await refreshStatus();
+    }
+
+    async function startPrepare() {
+      const errBox = document.getElementById('prepareError');
+      errBox.classList.add('hidden');
+      const fd = new FormData();
+      fd.append('source_type', activeTab);
+      if (activeTab === 'url') {
+        const u = document.getElementById('videoUrl').value.trim();
+        if (!u) { errBox.textContent = 'يرجى إدخال رابط الفيديو.'; errBox.classList.remove('hidden'); return; }
+        fd.append('video_url', u);
+      } else if (activeTab === 'local_path') {
+        const p = document.getElementById('localPath').value.trim();
+        if (!p) { errBox.textContent = 'يرجى إدخال مسار الملف.'; errBox.classList.remove('hidden'); return; }
+        fd.append('local_path', p);
+      } else {
+        const f = document.getElementById('videoFile').files[0];
+        if (!f) { errBox.textContent = 'يرجى اختيار ملف فيديو.'; errBox.classList.remove('hidden'); return; }
+        fd.append('video_file', f);
+      }
+
+      const [track, lang] = document.getElementById('trackLang').value.split('|');
+      fd.append('topic_hint', document.getElementById('topicHint').value.trim());
+      fd.append('track', track);
+      fd.append('lang', lang);
+      fd.append('whisper_model', document.getElementById('whisperModel').value);
+
+      const srtF = document.getElementById('srtFile').files[0];
+      if (srtF) fd.append('srt_file', srtF);
+
+      document.getElementById('prepareBtn').disabled = true;
+      document.getElementById('prepareProgress').classList.remove('hidden');
+      document.getElementById('prepareStageText').textContent = 'جاري إرسال المهمة...';
+      document.getElementById('prepareBar').style.width = '5%';
+      document.getElementById('preparePct').textContent = '5%';
+
+      try {
+        const res = await fetch('/api/jobs/prepare', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل إنشاء المهمة');
+        currentJobId = data.jobId;
+        startPolling();
+      } catch (e) {
+        errBox.textContent = e.message;
+        errBox.classList.remove('hidden');
+        document.getElementById('prepareBtn').disabled = false;
+      }
+    }
+
+    function startPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        if (!currentJobId) return;
+        try {
+          const res = await fetch(`/api/jobs/${currentJobId}`);
+          const job = await res.json();
+          currentJob = job;
+
+          if (job.status === 'processing') {
+            document.getElementById('prepareStageText').textContent = job.stageText || '';
+            document.getElementById('prepareBar').style.width = (job.progress || 0) + '%';
+            document.getElementById('preparePct').textContent = (job.progress || 0) + '%';
+          } else if (job.status === 'ready') {
+            clearInterval(pollTimer);
+            document.getElementById('prepareBtn').disabled = false;
+            document.getElementById('prepareBar').style.width = '100%';
+            document.getElementById('preparePct').textContent = '100%';
+            document.getElementById('prepareStageText').textContent = job.stageText;
+            renderReview(job);
+          } else if (job.status === 'error') {
+            clearInterval(pollTimer);
+            document.getElementById('prepareBtn').disabled = false;
+            const errBox = document.getElementById('prepareError');
+            errBox.textContent = job.error || 'حدث خطأ أثناء المعالجة';
+            errBox.classList.remove('hidden');
+          } else if (job.status === 'uploading') {
+            document.getElementById('uploadStageText').textContent = job.stageText || '';
+            document.getElementById('uploadBar').style.width = (job.progress || 0) + '%';
+            document.getElementById('uploadPct').textContent = (job.progress || 0) + '%';
+          } else if (job.status === 'published') {
+            clearInterval(pollTimer);
+            document.getElementById('publishBtn').disabled = false;
+            document.getElementById('uploadBar').style.width = '100%';
+            document.getElementById('uploadPct').textContent = '100%';
+            document.getElementById('uploadStageText').textContent = job.stageText;
+            const r = job.uploadResult;
+            const box = document.getElementById('publishSuccess');
+            box.classList.remove('hidden');
+            box.innerHTML = `✅ تم النشر على يوتيوب بنجاح!<br/>
+              <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+                <a class="btn btn-emerald" href="${r.watchUrl}" target="_blank">▶ مشاهدة الفيديو</a>
+                <a class="btn btn-primary" href="${r.studioUrl}" target="_blank">فتح في YouTube Studio</a>
+              </div>` +
+              (r.warnings && r.warnings.length ? `<div class="hint" style="color:#fde68a; margin-top:8px;">ملاحظات: ${r.warnings.join(' | ')}</div>` : '');
+            refreshStatus();
+          } else if (job.status === 'upload_error') {
+            clearInterval(pollTimer);
+            document.getElementById('publishBtn').disabled = false;
+            const err = document.getElementById('publishError');
+            err.textContent = job.error || 'فشل الرفع إلى يوتيوب';
+            err.classList.remove('hidden');
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }, 1500);
+    }
+
+    function renderReview(job) {
+      document.getElementById('reviewSection').classList.remove('hidden');
+      if (job.readiness) renderReadiness(job.readiness);
+      const pkg = job.package || {};
+      document.getElementById('videoMetaBadge').textContent = `${job.videoName || 'فيديو'} • ${job.durationLabel || ''}`;
+      if (job.deadair) {
+        document.getElementById('deadairBadge').textContent = `صمت قابل للقص: ${job.deadair.totalCuts} قصّة (${job.deadair.totalRemovedSeconds}ث)`;
+      }
+      const srtLink = document.getElementById('downloadSrtLink');
+      if (job.srtPath) {
+        srtLink.href = `/api/jobs/${job.jobId}/srt`;
+        srtLink.classList.remove('hidden');
+      } else {
+        srtLink.classList.add('hidden');
+      }
+
+      const titles = pkg.titles || [];
+      document.getElementById('titleCandidates').innerHTML = titles.map((t, i) => `
+        <div class="title-option ${i === 0 ? 'selected' : ''}" onclick="selectTitle(${i})">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span class="badge ${(t.lint?.score || 0) >= 85 ? 'badge-green' : 'badge-amber'}">Score ${t.lint?.score ?? '—'}/100</span>
+            <span class="hint mono">${(t.title || '').length} chars</span>
+          </div>
+          <div style="font-weight:800; font-size:13px; line-height:1.5;">${t.title || ''}</div>
+          <div class="hint" style="margin-top:6px; color:#93c5fd;">Thumbnail: <strong>${t.thumbText || ''}</strong></div>
+        </div>
+      `).join('');
+
+      if (titles.length) selectTitle(0);
+      document.getElementById('finalDescription').value = pkg.description || '';
+      document.getElementById('finalTags').value = (pkg.tags || []).join(', ');
+      document.getElementById('finalComment').value = pkg.pinnedComment || '';
+
+      const shorts = pkg.shorts || [];
+      document.getElementById('shortsGrid').innerHTML = shorts.length
+        ? shorts.map((s, idx) => `
+            <div class="short-card">
+              <div style="display:flex; justify-content:space-between;">
+                <span class="badge badge-red">Short #${idx + 1}</span>
+                <span class="mono" style="font-size:12px; color:#93c5fd;">${s.start} → ${s.end}</span>
+              </div>
+              <div style="font-weight:800; font-size:13px;">${s.title || ''}</div>
+              <div class="hint"><strong>نص الشاشة:</strong> ${s.onScreenText || ''}</div>
+              <div class="hint"><strong>الافتتاحية:</strong> ${s.hook || ''}</div>
+            </div>
+          `).join('')
+        : '<div class="hint">أضف مفتاح Gemini API في الإعدادات لاستخراج لقطات Shorts تلقائياً من النص.</div>';
+
+      document.getElementById('exportShortsBtn').classList.toggle('hidden', !shorts.length || !job.videoPath);
+      document.getElementById('reviewSection').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function selectTitle(idx) {
+      const titles = currentJob?.package?.titles || [];
+      const t = titles[idx];
+      if (!t) return;
+      document.querySelectorAll('.title-option').forEach((el, i) => el.classList.toggle('selected', i === idx));
+      document.getElementById('finalTitle').value = t.title || '';
+      document.getElementById('thumbBriefBox').textContent = t.thumbText ? `النص المقترح: "${t.thumbText}" — ${t.thumbBrief || ''}` : '';
+      updateCharCount();
+      if (t.lint) {
+        document.getElementById('titleLintResult').textContent = `تقييم title.py: ${t.lint.score}/100`;
+      }
+    }
+
+    function updateCharCount() {
+      const len = document.getElementById('finalTitle').value.trim().length;
+      const el = document.getElementById('titleChars');
+      el.textContent = `${len} / 60`;
+      el.style.color = len > 60 ? '#fca5a5' : '#6ee7b7';
+    }
+
+    async function lintFinalTitle() {
+      const title = document.getElementById('finalTitle').value.trim();
+      const res = await fetch('/api/lint-title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, thumb: '' }),
+      });
+      const data = await res.json();
+      document.getElementById('titleLintResult').textContent = `Score: ${data.score}/100 — ${(data.notes || []).slice(0, 2).join(' | ')}`;
+    }
+
+    function previewThumb(input) {
+      const f = input.files[0];
+      if (!f) return;
+      const img = document.getElementById('thumbImg');
+      img.src = URL.createObjectURL(f);
+      img.classList.remove('hidden');
+      document.getElementById('thumbPlaceholder').classList.add('hidden');
+    }
+
+    function toggleScheduleInput() {
+      const val = document.getElementById('privacyStatus').value;
+      document.getElementById('scheduleWrap').classList.toggle('hidden', val !== 'scheduled');
+    }
+
+    async function exportShorts() {
+      if (!currentJobId || !currentJob?.package?.shorts?.length) return;
+      const btn = document.getElementById('exportShortsBtn');
+      btn.disabled = true;
+      btn.textContent = '⏳ جاري قصّ المقاطع بـ FFmpeg...';
+      try {
+        const res = await fetch(`/api/jobs/${currentJobId}/export-shorts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ shorts: currentJob.package.shorts, vertical: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل قصّ المقاطع');
+        const box = document.getElementById('exportedShortsBox');
+        box.classList.remove('hidden');
+        box.innerHTML = `✅ تم قصّ ${data.shorts.length} مقاطع Shorts عمودية (9:16) وحفظها في <span class="mono">${data.folder}</span>:<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">` +
+          data.shorts.map(s => `<a class="btn btn-ghost" href="/api/jobs/${currentJobId}/shorts/${s.filename}" target="_blank">⬇ ${s.filename} (${s.sizeMB}MB)</a>`).join('') + '</div>';
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✂ قصّ الـ Shorts عمودياً (9:16) جاهزة للرفع';
+      }
+    }
+
+    async function publishNow() {
+      if (!currentJobId) return;
+      document.getElementById('publishSuccess').classList.add('hidden');
+      document.getElementById('publishError').classList.add('hidden');
+      document.getElementById('publishBtn').disabled = true;
+      document.getElementById('uploadProgress').classList.remove('hidden');
+      document.getElementById('uploadBar').style.width = '5%';
+      document.getElementById('uploadPct').textContent = '5%';
+      document.getElementById('uploadStageText').textContent = 'جاري بدء الرفع إلى يوتيوب...';
+
+      const fd = new FormData();
+      fd.append('title', document.getElementById('finalTitle').value.trim());
+      fd.append('description', document.getElementById('finalDescription').value);
+      const tags = document.getElementById('finalTags').value.split(',').map(x => x.trim()).filter(Boolean);
+      fd.append('tags_json', JSON.stringify(tags));
+      const priv = document.getElementById('privacyStatus').value;
+      fd.append('privacy_status', priv === 'scheduled' ? 'private' : priv);
+      if (priv === 'scheduled' && document.getElementById('publishAt').value) {
+        fd.append('publish_at', new Date(document.getElementById('publishAt').value).toISOString());
+      }
+      fd.append('playlist_id', document.getElementById('playlistSelect').value);
+      fd.append('pinned_comment', document.getElementById('postComment').checked ? document.getElementById('finalComment').value : '');
+      fd.append('upload_captions', document.getElementById('uploadCaptions').checked ? 'true' : 'false');
+      const [, lang] = document.getElementById('trackLang').value.split('|');
+      fd.append('default_language', lang === 'en' ? 'en' : 'ar');
+      const thumbF = document.getElementById('thumbInput').files[0];
+      if (thumbF) fd.append('thumbnail_file', thumbF);
+
+      try {
+        const res = await fetch(`/api/jobs/${currentJobId}/publish`, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'فشل بدء الرفع');
+        startPolling();
+      } catch (e) {
+        document.getElementById('publishError').textContent = e.message;
+        document.getElementById('publishError').classList.remove('hidden');
+        document.getElementById('publishBtn').disabled = false;
+      }
+    }
+
+    refreshStatus();
+  </script>
+</body>
+</html>

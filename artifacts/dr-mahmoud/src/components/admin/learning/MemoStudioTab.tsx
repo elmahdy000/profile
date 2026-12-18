@@ -1029,11 +1029,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   }, [settings.templateStyle, settings.contentDir]);
 
   const getDensityMetrics = (density: MemoSettings["density"]) =>
-    ({
-      compact: { pad: "1.1mm 0", gap: "0.9mm 2.5mm", qGap: 1.8 },
-      balanced: { pad: "1.6mm 0", gap: "1.2mm 3.5mm", qGap: 3.0 },
-      comfortable: { pad: "2.2mm 0", gap: "1.8mm 4.5mm", qGap: 4.5 },
-    }[density || "balanced"]);
+  ({
+    compact: { pad: "1.1mm 0", gap: "0.9mm 2.5mm", qGap: 1.8 },
+    balanced: { pad: "1.6mm 0", gap: "1.2mm 3.5mm", qGap: 3.0 },
+    comfortable: { pad: "2.2mm 0", gap: "1.8mm 4.5mm", qGap: 4.5 },
+  }[density || "balanced"]);
 
   const computeOptionColCount = (
     opts: Array<{ text: string }>,
@@ -1141,15 +1141,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const essayRuledLinesHtml =
       q.type === "ESSAY" && !settings.showAnswers && effectiveEssayLines > 0
         ? buildEssayAnswerSpaceHtml({
-            lines: effectiveEssayLines,
-            style: settings.essaySpaceStyle || "box_lines",
-            isArabic: stmtIsArabic,
-            accentColor: theme.accentColor,
-            softTint: theme.softTint,
-            borderColor: theme.cardBorderColor,
-            showPoints: settings.showQuestionPoints,
-            points: settings.pointsPerQuestion || 1,
-          })
+          lines: effectiveEssayLines,
+          style: settings.essaySpaceStyle || "box_lines",
+          isArabic: stmtIsArabic,
+          accentColor: theme.accentColor,
+          softTint: theme.softTint,
+          borderColor: theme.cardBorderColor,
+          showPoints: settings.showQuestionPoints,
+          points: settings.pointsPerQuestion || 1,
+        })
         : "";
 
     let containerStyle = "";
@@ -1898,9 +1898,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       if (!defs || defs.length === 0) return [];
       const baseList = settings.tasmeeShuffle
         ? seededShuffle(
-            defs,
-            (settings.examModelVariant === "B" ? 3079 : 1499) + seedOffset,
-          )
+          defs,
+          (settings.examModelVariant === "B" ? 3079 : 1499) + seedOffset,
+        )
         : defs;
       return tasmeeMax > 0 ? baseList.slice(0, tasmeeMax) : baseList;
     };
@@ -2172,45 +2172,45 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         `;
         finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverImgHtml });
       } else {
-      const sliceQs = arrangedQuestions.slice(0, max);
-      const unitMap = new Map<string, { lessons: Set<string>; count: number }>();
-      let mcqCount = 0;
-      let tfCount = 0;
-      let essayCount = 0;
-      for (const item of sliceQs) {
-        if (item.q.type === "MCQ") mcqCount++;
-        else if (item.q.type === "TRUE_FALSE") tfCount++;
-        else if (item.q.type === "ESSAY") essayCount++;
-        const uName = (item.q.unit || "").trim() || (isRtlDoc ? "تدريبات وبنك أسئلة" : "Practice Question Bank");
-        if (!unitMap.has(uName)) unitMap.set(uName, { lessons: new Set(), count: 0 });
-        const entry = unitMap.get(uName)!;
-        if (item.q.lesson) entry.lessons.add(item.q.lesson);
-        entry.count++;
-      }
-      const coverHtml = buildCoverPageHtml({
-        title: sanitizeMemoText(settings.headerText) || (isRtlDoc ? "مذكرة التدريبات الشاملة" : "Comprehensive Workbook"),
-        subtitle: sanitizeMemoText(settings.subHeaderText),
-        stageText: settings.coverStageText || "الصف الثاني الثانوي — البكالوريا المصرية",
-        academicYear: settings.coverAcademicYear || "2025 / 2026",
-        contactText: settings.coverContactText || "منصة د. محمود المهدي التعليمية",
-        accentColor: theme.accentColor,
-        softTint: theme.softTint,
-        borderColor: theme.cardBorderColor,
-        isRtl: isRtlDoc,
-        totalQuestions: sliceQs.length,
-        mcqCount,
-        tfCount,
-        essayCount,
-        unitList: Array.from(unitMap.entries()).map(([unit, v]) => ({
-          unit,
-          lessonCount: v.lessons.size,
-          questionCount: v.count,
-        })),
-        qrDataUrl: settings.showQrCode !== false ? qrDataUrl : undefined,
-        qrUrl: settings.showQrCode !== false ? settings.qrUrl || "https://drelmahdy.com" : undefined,
-        modelBadge: modelBadgeText || undefined,
-      });
-      finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverHtml });
+        const sliceQs = arrangedQuestions.slice(0, max);
+        const unitMap = new Map<string, { lessons: Set<string>; count: number }>();
+        let mcqCount = 0;
+        let tfCount = 0;
+        let essayCount = 0;
+        for (const item of sliceQs) {
+          if (item.q.type === "MCQ") mcqCount++;
+          else if (item.q.type === "TRUE_FALSE") tfCount++;
+          else if (item.q.type === "ESSAY") essayCount++;
+          const uName = (item.q.unit || "").trim() || (isRtlDoc ? "تدريبات وبنك أسئلة" : "Practice Question Bank");
+          if (!unitMap.has(uName)) unitMap.set(uName, { lessons: new Set(), count: 0 });
+          const entry = unitMap.get(uName)!;
+          if (item.q.lesson) entry.lessons.add(item.q.lesson);
+          entry.count++;
+        }
+        const coverHtml = buildCoverPageHtml({
+          title: sanitizeMemoText(settings.headerText) || (isRtlDoc ? "مذكرة التدريبات الشاملة" : "Comprehensive Workbook"),
+          subtitle: sanitizeMemoText(settings.subHeaderText),
+          stageText: settings.coverStageText || "الصف الثاني الثانوي — البكالوريا المصرية",
+          academicYear: settings.coverAcademicYear || "2025 / 2026",
+          contactText: settings.coverContactText || "منصة د. محمود المهدي التعليمية",
+          accentColor: theme.accentColor,
+          softTint: theme.softTint,
+          borderColor: theme.cardBorderColor,
+          isRtl: isRtlDoc,
+          totalQuestions: sliceQs.length,
+          mcqCount,
+          tfCount,
+          essayCount,
+          unitList: Array.from(unitMap.entries()).map(([unit, v]) => ({
+            unit,
+            lessonCount: v.lessons.size,
+            questionCount: v.count,
+          })),
+          qrDataUrl: settings.showQrCode !== false ? qrDataUrl : undefined,
+          qrUrl: settings.showQrCode !== false ? settings.qrUrl || "https://drelmahdy.com" : undefined,
+          modelBadge: modelBadgeText || undefined,
+        });
+        finalPages.push({ pageKind: "cover", col1: [], col2: [], rawHtml: coverHtml });
       }
     }
 
@@ -2381,12 +2381,12 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         const resolvedWmLogo = rawWmLogo.startsWith("/") ? `${window.location.origin}${rawWmLogo}` : rawWmLogo;
         const watermarkHtml = settings.showWatermark
           ? buildWatermarkLayerHtml({
-              type: settings.watermarkType || "logo",
-              text: settings.watermarkText,
-              logoUrl: resolvedWmLogo,
-              opacity: settings.watermarkOpacity,
-              logoSizeMm: settings.watermarkLogoSizeMm || 95,
-            })
+            type: settings.watermarkType || "logo",
+            text: settings.watermarkText,
+            logoUrl: resolvedWmLogo,
+            opacity: settings.watermarkOpacity,
+            logoSizeMm: settings.watermarkLogoSizeMm || 95,
+          })
           : "";
 
         const cleanFooter = escapeMemoHtml(sanitizeMemoText(settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي"));
@@ -2767,14 +2767,14 @@ ${htmlChunks.join("")}
       const qAlign = qIsArabic ? "right" : "left";
       const typeTag = settings.showQuestionType
         ? `<span style="font-size:8pt;color:${theme.secondaryAccent};">[${escapeMemoHtml(
-            q.type === "MCQ"
-              ? qIsArabic ? "اختيار من متعدد" : "Multiple Choice"
-              : q.type === "TRUE_FALSE"
-                ? qIsArabic ? "صواب أم خطأ" : "True / False"
-                : q.type === "ESSAY"
-                  ? qIsArabic ? "سؤال مقالي" : "Essay"
-                  : qIsArabic ? "تعريف ومصطلح" : "Definition"
-          )}]</span> `
+          q.type === "MCQ"
+            ? qIsArabic ? "اختيار من متعدد" : "Multiple Choice"
+            : q.type === "TRUE_FALSE"
+              ? qIsArabic ? "صواب أم خطأ" : "True / False"
+              : q.type === "ESSAY"
+                ? qIsArabic ? "سؤال مقالي" : "Essay"
+                : qIsArabic ? "تعريف ومصطلح" : "Definition"
+        )}]</span> `
         : "";
 
       if (sectionHeader) {
@@ -2840,10 +2840,10 @@ ${htmlChunks.join("")}
         const formattedWordAns =
           q.type === "ESSAY"
             ? formatModelAnswerBulletsHtml(q.answer, {
-                dir: ansDir,
-                bulletColor: "#16a34a",
-                escapeHtml: escapeMemoHtml,
-              })
+              dir: ansDir,
+              bulletColor: "#16a34a",
+              escapeHtml: escapeMemoHtml,
+            })
             : escapeMemoHtml(q.answer);
         wordContent += `<div class="answer-box" dir="${ansDir}" style="text-align:${ansDir === "rtl" ? "right" : "left"};"><strong>${ansDir === "rtl" ? "الإجابة النموذجية:" : "Model Answer:"}</strong> ${formattedWordAns}</div>`;
       }
@@ -3084,18 +3084,18 @@ ${htmlChunks.join("")}
             const qObj = r.question || r;
             const detected = normalizeType(
               qObj.type ??
-                r.type ??
-                qObj.questionType ??
-                r.questionType ??
-                (qObj.definition
-                  ? "DEFINITION"
-                  : qObj.modelAnswer || r.modelAnswer
-                    ? "ESSAY"
-                    : qObj.options?.length === 2 || r.options?.length === 2
-                      ? "TRUE_FALSE"
-                      : qObj.options?.length > 2 || r.options?.length > 2
-                        ? "MCQ"
-                        : "ESSAY"),
+              r.type ??
+              qObj.questionType ??
+              r.questionType ??
+              (qObj.definition
+                ? "DEFINITION"
+                : qObj.modelAnswer || r.modelAnswer
+                  ? "ESSAY"
+                  : qObj.options?.length === 2 || r.options?.length === 2
+                    ? "TRUE_FALSE"
+                    : qObj.options?.length > 2 || r.options?.length > 2
+                      ? "MCQ"
+                      : "ESSAY"),
             );
             return detected === task.type;
           });
@@ -3255,11 +3255,10 @@ ${htmlChunks.join("")}
             <button
               type="button"
               onClick={setStudentMode}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                !settings.showAnswers
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${!settings.showAnswers
                   ? "bg-primary text-white shadow-xs font-black"
                   : "text-slate-300 hover:text-white"
-              }`}
+                }`}
             >
               <User className="h-3.5 w-3.5" />
               <span>نسخة الطالب</span>
@@ -3267,11 +3266,10 @@ ${htmlChunks.join("")}
             <button
               type="button"
               onClick={setTeacherMode}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                settings.showAnswers
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${settings.showAnswers
                   ? "bg-amber-500 text-slate-950 shadow-xs font-black"
                   : "text-slate-300 hover:text-white"
-              }`}
+                }`}
             >
               <CheckCircle className="h-3.5 w-3.5 text-slate-950" />
               <span>نموذج المعلم</span>
@@ -3341,11 +3339,10 @@ ${htmlChunks.join("")}
         <button
           type="button"
           onClick={() => setMobileWorkspaceTab("config")}
-          className={`flex-1 py-2 text-xs font-black rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
-            mobileWorkspaceTab === "config"
+          className={`flex-1 py-2 text-xs font-black rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${mobileWorkspaceTab === "config"
               ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
               : "text-muted-foreground"
-          }`}
+            }`}
         >
           <SettingsIcon className="h-3.5 w-3.5" />
           <span>إعدادات وتوزيع الأسئلة</span>
@@ -3353,11 +3350,10 @@ ${htmlChunks.join("")}
         <button
           type="button"
           onClick={() => setMobileWorkspaceTab("preview")}
-          className={`flex-1 py-2 text-xs font-black rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
-            mobileWorkspaceTab === "preview"
+          className={`flex-1 py-2 text-xs font-black rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${mobileWorkspaceTab === "preview"
               ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
               : "text-muted-foreground"
-          }`}
+            }`}
         >
           <Eye className="h-3.5 w-3.5 text-emerald-600" />
           <span>معاينة المستند A4 ({pages.length} صفحة)</span>
@@ -3368,20 +3364,18 @@ ${htmlChunks.join("")}
       <div className="flex flex-col lg:flex-row gap-5 items-start">
         {/* RIGHT PANEL: Configuration Workspace (~34% width on desktop) */}
         <aside
-          className={`no-print w-full lg:w-[36%] xl:w-[34%] shrink-0 space-y-4 ${
-            mobileWorkspaceTab === "preview" ? "hidden lg:block" : ""
-          }`}
+          className={`no-print w-full lg:w-[36%] xl:w-[34%] shrink-0 space-y-4 ${mobileWorkspaceTab === "preview" ? "hidden lg:block" : ""
+            }`}
         >
           {/* 4 Steps Stepper */}
           <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700/60">
             <button
               type="button"
               onClick={() => setActiveStep("step1_source")}
-              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${
-                activeStep === "step1_source"
+              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${activeStep === "step1_source"
                   ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
                   : "text-slate-600 dark:text-slate-400 hover:text-foreground"
-              }`}
+                }`}
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
               <span>١. المنهج</span>
@@ -3389,11 +3383,10 @@ ${htmlChunks.join("")}
             <button
               type="button"
               onClick={() => setActiveStep("step2_distribute")}
-              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${
-                activeStep === "step2_distribute"
+              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${activeStep === "step2_distribute"
                   ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
                   : "text-slate-600 dark:text-slate-400 hover:text-foreground"
-              }`}
+                }`}
             >
               <Shuffle className="h-3.5 w-3.5 shrink-0" />
               <span>٢. التوزيع</span>
@@ -3401,11 +3394,10 @@ ${htmlChunks.join("")}
             <button
               type="button"
               onClick={() => setActiveStep("step3_design")}
-              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${
-                activeStep === "step3_design"
+              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${activeStep === "step3_design"
                   ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
                   : "text-slate-600 dark:text-slate-400 hover:text-foreground"
-              }`}
+                }`}
             >
               <Palette className="h-3.5 w-3.5 shrink-0" />
               <span>٣. التنسيق</span>
@@ -3413,11 +3405,10 @@ ${htmlChunks.join("")}
             <button
               type="button"
               onClick={() => setActiveStep("step4_questions")}
-              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${
-                activeStep === "step4_questions"
+              className={`py-2 px-1 text-[11px] font-black rounded-lg transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer ${activeStep === "step4_questions"
                   ? "bg-white dark:bg-slate-900 text-primary shadow-xs font-black"
                   : "text-slate-600 dark:text-slate-400 hover:text-foreground"
-              }`}
+                }`}
             >
               <ListOrdered className="h-3.5 w-3.5 shrink-0" />
               <span>٤. المراجعة ({questions.length})</span>
@@ -3432,11 +3423,10 @@ ${htmlChunks.join("")}
                 <button
                   type="button"
                   onClick={() => setContentSourceTab("curriculum")}
-                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-                    contentSourceTab === "curriculum"
+                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${contentSourceTab === "curriculum"
                       ? "border-primary text-primary font-black"
                       : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <BookOpen className="h-3.5 w-3.5" />
                   <span>بنك المنهج</span>
@@ -3444,11 +3434,10 @@ ${htmlChunks.join("")}
                 <button
                   type="button"
                   onClick={() => setContentSourceTab("quizzes")}
-                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-                    contentSourceTab === "quizzes"
+                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${contentSourceTab === "quizzes"
                       ? "border-primary text-primary font-black"
                       : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <FileText className="h-3.5 w-3.5" />
                   <span>اختبارات المنصة ({quizzes.length})</span>
@@ -3456,11 +3445,10 @@ ${htmlChunks.join("")}
                 <button
                   type="button"
                   onClick={() => setContentSourceTab("external")}
-                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${
-                    contentSourceTab === "external"
+                  className={`text-xs font-bold pb-1 px-2 border-b-2 transition flex items-center gap-1.5 cursor-pointer ${contentSourceTab === "external"
                       ? "border-primary text-primary font-black"
                       : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>استيراد JSON</span>
@@ -3481,33 +3469,30 @@ ${htmlChunks.join("")}
                         <button
                           type="button"
                           onClick={() => setStageGradeFilter("2nd")}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                            stageGradeFilter === "2nd"
+                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${stageGradeFilter === "2nd"
                               ? "bg-primary text-white font-black shadow-xs"
                               : "bg-background border border-border text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           تانية بكالوريا (الصف 2)
                         </button>
                         <button
                           type="button"
                           onClick={() => setStageGradeFilter("1st")}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                            stageGradeFilter === "1st"
+                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${stageGradeFilter === "1st"
                               ? "bg-primary text-white font-black shadow-xs"
                               : "bg-background border border-border text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           أولى بكالوريا (الصف 1)
                         </button>
                         <button
                           type="button"
                           onClick={() => setStageGradeFilter("other")}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                            stageGradeFilter === "other"
+                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${stageGradeFilter === "other"
                               ? "bg-primary text-white font-black shadow-xs"
                               : "bg-background border border-border text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           مراحل أخرى
                         </button>
@@ -3523,22 +3508,20 @@ ${htmlChunks.join("")}
                         <button
                           type="button"
                           onClick={() => setStageTrackFilter("ar")}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                            stageTrackFilter === "ar"
+                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${stageTrackFilter === "ar"
                               ? "bg-amber-600 text-white font-black shadow-xs"
                               : "bg-background border border-border text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           مدارس عربي (عام)
                         </button>
                         <button
                           type="button"
                           onClick={() => setStageTrackFilter("en")}
-                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                            stageTrackFilter === "en"
+                          className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${stageTrackFilter === "en"
                               ? "bg-blue-600 text-white font-black shadow-xs"
                               : "bg-background border border-border text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           مدارس لغات (English)
                         </button>
@@ -3613,9 +3596,8 @@ ${htmlChunks.join("")}
                               className="flex items-center gap-2 min-w-0 flex-1 text-right cursor-pointer"
                             >
                               <ChevronDown
-                                className={`h-4 w-4 text-muted-foreground transition-transform shrink-0 ${
-                                  isExpanded ? "rotate-180" : ""
-                                }`}
+                                className={`h-4 w-4 text-muted-foreground transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""
+                                  }`}
                               />
                               <span className="text-xs font-black text-foreground truncate">
                                 {u.unit}
@@ -3628,11 +3610,10 @@ ${htmlChunks.join("")}
                             <button
                               type="button"
                               onClick={toggleAllUnitLessons}
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded transition cursor-pointer shrink-0 ${
-                                allLessonsSelected
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded transition cursor-pointer shrink-0 ${allLessonsSelected
                                   ? "bg-primary text-white"
                                   : "bg-background border border-border text-foreground hover:bg-muted"
-                              }`}
+                                }`}
                             >
                               {allLessonsSelected ? "إلغاء الوحدة" : "تحديد الوحدة"}
                             </button>
@@ -3671,11 +3652,10 @@ ${htmlChunks.join("")}
                                   <div
                                     key={les.lesson}
                                     onClick={toggleLesson}
-                                    className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
-                                      isLessonSelected
+                                    className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 cursor-pointer transition ${isLessonSelected
                                         ? "bg-primary/10 border-primary/40 text-primary font-bold"
                                         : "bg-muted/10 border-border hover:bg-muted/40 text-foreground"
-                                    }`}
+                                      }`}
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <input
@@ -3836,11 +3816,10 @@ ${htmlChunks.join("")}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <label
-                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                      selectedQuestionTypes.includes("MCQ")
+                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${selectedQuestionTypes.includes("MCQ")
                         ? "bg-blue-500/10 border-blue-500 text-blue-700 dark:text-blue-300"
                         : "bg-background border-border text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -3858,11 +3837,10 @@ ${htmlChunks.join("")}
                   </label>
 
                   <label
-                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                      selectedQuestionTypes.includes("TRUE_FALSE")
+                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${selectedQuestionTypes.includes("TRUE_FALSE")
                         ? "bg-amber-500/10 border-amber-500 text-amber-700 dark:text-amber-300"
                         : "bg-background border-border text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -3880,11 +3858,10 @@ ${htmlChunks.join("")}
                   </label>
 
                   <label
-                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                      selectedQuestionTypes.includes("ESSAY")
+                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${selectedQuestionTypes.includes("ESSAY")
                         ? "bg-violet-500/10 border-violet-500 text-violet-700 dark:text-violet-300"
                         : "bg-background border-border text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -3903,11 +3880,10 @@ ${htmlChunks.join("")}
                 </div>
 
                 <label
-                  className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                    settings.tasmeeEnabled
+                  className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs font-bold cursor-pointer transition ${settings.tasmeeEnabled
                       ? "bg-indigo-500/10 border-indigo-500 text-indigo-700 dark:text-indigo-300"
                       : "bg-background border-border text-muted-foreground"
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2">
                     <input
@@ -4059,11 +4035,10 @@ ${htmlChunks.join("")}
                                 max={les.mcqCount || 0}
                                 value={alloc.mcq}
                                 onChange={(e) => updateAlloc("mcq", Number(e.target.value))}
-                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${
-                                  alloc.mcq > (les.mcqCount || 0)
+                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${alloc.mcq > (les.mcqCount || 0)
                                     ? "border-rose-500 bg-rose-50 text-rose-700"
                                     : "border-border bg-background"
-                                }`}
+                                  }`}
                               />
                             </div>
                           )}
@@ -4080,11 +4055,10 @@ ${htmlChunks.join("")}
                                 max={les.tfCount || 0}
                                 value={alloc.tf}
                                 onChange={(e) => updateAlloc("tf", Number(e.target.value))}
-                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${
-                                  alloc.tf > (les.tfCount || 0)
+                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${alloc.tf > (les.tfCount || 0)
                                     ? "border-rose-500 bg-rose-50 text-rose-700"
                                     : "border-border bg-background"
-                                }`}
+                                  }`}
                               />
                             </div>
                           )}
@@ -4101,11 +4075,10 @@ ${htmlChunks.join("")}
                                 max={les.totalEssays || 0}
                                 value={alloc.essay}
                                 onChange={(e) => updateAlloc("essay", Number(e.target.value))}
-                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${
-                                  alloc.essay > (les.totalEssays || 0)
+                                className={`w-full h-7 text-center rounded border font-mono text-xs font-bold ${alloc.essay > (les.totalEssays || 0)
                                     ? "border-rose-500 bg-rose-50 text-rose-700"
                                     : "border-border bg-background"
-                                }`}
+                                  }`}
                               />
                             </div>
                           )}
@@ -4246,22 +4219,20 @@ ${htmlChunks.join("")}
                   <button
                     type="button"
                     onClick={() => setSettings((s) => ({ ...s, layoutColumns: 1 }))}
-                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                      (settings.layoutColumns ?? 1) === 1
+                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition cursor-pointer ${(settings.layoutColumns ?? 1) === 1
                         ? "bg-primary text-white border-primary font-black"
                         : "bg-muted/40 border-border text-muted-foreground hover:text-foreground"
-                    }`}
+                      }`}
                   >
                     عمود واحد (رسمي للامتحان)
                   </button>
                   <button
                     type="button"
                     onClick={() => setSettings((s) => ({ ...s, layoutColumns: 2 }))}
-                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                      settings.layoutColumns === 2
+                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold border transition cursor-pointer ${settings.layoutColumns === 2
                         ? "bg-primary text-white border-primary font-black"
                         : "bg-muted/40 border-border text-muted-foreground hover:text-foreground"
-                    }`}
+                      }`}
                   >
                     عمودان (مذكرة مراجعة مكثفة)
                   </button>
@@ -4285,11 +4256,10 @@ ${htmlChunks.join("")}
                       key={t.id}
                       type="button"
                       onClick={() => setSettings((s) => ({ ...s, templateStyle: t.id }))}
-                      className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${
-                        settings.templateStyle === t.id
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${settings.templateStyle === t.id
                           ? "bg-primary text-white font-black shadow-xs"
                           : "bg-muted/40 border border-border text-muted-foreground hover:text-foreground"
-                      }`}
+                        }`}
                     >
                       {t.label}
                     </button>
@@ -4603,11 +4573,10 @@ ${htmlChunks.join("")}
                         showFooter: true,
                       }))
                     }
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${
-                      !settings.studentFields
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${!settings.studentFields
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-foreground hover:border-primary/50"
-                    }`}
+                      }`}
                   >
                     وضع مذكرة نظيفة
                   </button>
@@ -4625,11 +4594,10 @@ ${htmlChunks.join("")}
                         showFooter: true,
                       }))
                     }
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${
-                      settings.studentFields
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${settings.studentFields
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-foreground hover:border-primary/50"
-                    }`}
+                      }`}
                   >
                     وضع ورقة اختبار
                   </button>
@@ -4881,22 +4849,20 @@ ${htmlChunks.join("")}
                         <button
                           type="button"
                           onClick={() => setSettings((s) => ({ ...s, coverImageFit: "cover" }))}
-                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                            (settings.coverImageFit || "cover") === "cover"
+                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${(settings.coverImageFit || "cover") === "cover"
                               ? "bg-primary text-white border-primary"
                               : "bg-background text-muted-foreground border-border"
-                          }`}
+                            }`}
                         >
                           ملء صفحة A4 بالكامل
                         </button>
                         <button
                           type="button"
                           onClick={() => setSettings((s) => ({ ...s, coverImageFit: "contain" }))}
-                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                            settings.coverImageFit === "contain"
+                          className={`h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${settings.coverImageFit === "contain"
                               ? "bg-primary text-white border-primary"
                               : "bg-background text-muted-foreground border-border"
-                          }`}
+                            }`}
                         >
                           احتواء كامل بدون قص
                         </button>
@@ -5015,11 +4981,10 @@ ${htmlChunks.join("")}
                         key={opt.id}
                         type="button"
                         onClick={() => setSettings((s) => ({ ...s, examModelVariant: opt.id }))}
-                        className={`rounded-lg border py-1 text-[11px] font-extrabold transition cursor-pointer ${
-                          (settings.examModelVariant || "none") === opt.id
+                        className={`rounded-lg border py-1 text-[11px] font-extrabold transition cursor-pointer ${(settings.examModelVariant || "none") === opt.id
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-background text-muted-foreground hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         {opt.label}
                       </button>
@@ -5051,11 +5016,10 @@ ${htmlChunks.join("")}
                           key={opt.id}
                           type="button"
                           onClick={() => setSettings((s) => ({ ...s, watermarkType: opt.id }))}
-                          className={`rounded-lg border py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
-                            (settings.watermarkType || "logo") === opt.id
+                          className={`rounded-lg border py-1 text-[10.5px] font-extrabold transition cursor-pointer ${(settings.watermarkType || "logo") === opt.id
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-border bg-background text-muted-foreground hover:text-foreground"
-                          }`}
+                            }`}
                         >
                           {opt.label}
                         </button>
@@ -5469,11 +5433,10 @@ ${htmlChunks.join("")}
                   questions.map((q, idx) => (
                     <div
                       key={q.id || idx}
-                      className={`p-2.5 rounded-xl border text-xs space-y-1.5 transition ${
-                        q.enabled
+                      className={`p-2.5 rounded-xl border text-xs space-y-1.5 transition ${q.enabled
                           ? "bg-card border-border"
                           : "bg-muted/40 border-dashed border-border opacity-60"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between gap-1">
                         <div className="flex items-center gap-2 min-w-0">
@@ -5490,13 +5453,12 @@ ${htmlChunks.join("")}
                           />
                           <span className="font-bold text-foreground">#{idx + 1}</span>
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                              q.type === "MCQ"
+                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${q.type === "MCQ"
                                 ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
                                 : q.type === "TRUE_FALSE"
                                   ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                                   : "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
-                            }`}
+                              }`}
                           >
                             {q.type === "MCQ" ? "MCQ" : q.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"}
                           </span>
@@ -5594,9 +5556,8 @@ ${htmlChunks.join("")}
 
         {/* LEFT PANEL: Live Document Preview (~66% width on desktop) */}
         <main
-          className={`flex-1 min-w-0 w-full space-y-4 ${
-            mobileWorkspaceTab === "config" ? "hidden lg:block" : ""
-          }`}
+          className={`flex-1 min-w-0 w-full space-y-4 ${mobileWorkspaceTab === "config" ? "hidden lg:block" : ""
+            }`}
         >
           {/* Live Preview Control Toolbar */}
           <div className="no-print flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl border border-border bg-card shadow-xs">
@@ -5623,22 +5584,20 @@ ${htmlChunks.join("")}
                 <button
                   type="button"
                   onClick={() => setShowAllPages(true)}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                    showAllPages
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${showAllPages
                       ? "bg-primary text-white"
                       : "bg-muted text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   عرض الكل متتالي
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowAllPages(false)}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                    !showAllPages
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${!showAllPages
                       ? "bg-primary text-white"
                       : "bg-muted text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
                 >
                   صفحة صفحة
                 </button>
@@ -5782,405 +5741,405 @@ ${htmlChunks.join("")}
                             dangerouslySetInnerHTML={{ __html: pageData.rawHtml }}
                           />
                         ) : (
-                        <>
-                        {/* Subtle Centered Watermark Layer (Logo / Text / Both) */}
-                        {settings.showWatermark && (
-                          <div
-                            dangerouslySetInnerHTML={{
-                              __html: buildWatermarkLayerHtml({
-                                type: settings.watermarkType || "logo",
-                                text: settings.watermarkText,
-                                logoUrl: settings.watermarkLogoUrl || "/logo.webp",
-                                opacity: settings.watermarkOpacity,
-                                logoSizeMm: settings.watermarkLogoSizeMm || 95,
-                              }),
-                            }}
-                          />
-                        )}
-                        {/* Clean Editorial Page 1 Masthead */}
-                        {isP1 && settings.headerEnabled && (
-                          <div
-                            style={{
-                              width: "100%",
-                              marginBottom: "3mm",
-                              paddingBottom: "2mm",
-                              borderBottom: theme.headerBorder,
-                              boxSizing: "border-box",
-                              color: "#0f172a",
-                            }}
-                          >
-                            {(settings.showTopBrandLine !== false || settings.showDocTypeBadge !== false) && (
+                          <>
+                            {/* Subtle Centered Watermark Layer (Logo / Text / Both) */}
+                            {settings.showWatermark && (
+                              <div
+                                dangerouslySetInnerHTML={{
+                                  __html: buildWatermarkLayerHtml({
+                                    type: settings.watermarkType || "logo",
+                                    text: settings.watermarkText,
+                                    logoUrl: settings.watermarkLogoUrl || "/logo.webp",
+                                    opacity: settings.watermarkOpacity,
+                                    logoSizeMm: settings.watermarkLogoSizeMm || 95,
+                                  }),
+                                }}
+                              />
+                            )}
+                            {/* Clean Editorial Page 1 Masthead */}
+                            {isP1 && settings.headerEnabled && (
                               <div
                                 style={{
+                                  width: "100%",
+                                  marginBottom: "3mm",
+                                  paddingBottom: "2mm",
+                                  borderBottom: theme.headerBorder,
+                                  boxSizing: "border-box",
+                                  color: "#0f172a",
+                                }}
+                              >
+                                {(settings.showTopBrandLine !== false || settings.showDocTypeBadge !== false) && (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "space-between",
+                                      width: "100%",
+                                      marginBottom: "1.4mm",
+                                      fontSize: "7.8pt",
+                                      fontWeight: 700,
+                                      color: theme.drSubTextColor,
+                                    }}
+                                  >
+                                    <span>
+                                      {settings.showTopBrandLine !== false
+                                        ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي"
+                                        : ""}
+                                    </span>
+                                    <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
+                                      {settings.showDocTypeBadge !== false
+                                        ? settings.showAnswers
+                                          ? "نموذج إجابة المعلم"
+                                          : badgeText
+                                        : ""}
+                                    </span>
+                                  </div>
+                                )}
+                                {(settings.showMainTitle !== false || settings.showSubHeader !== false) && (
+                                  <div style={{ width: "100%", padding: "0 1mm", textAlign: "center" }}>
+                                    {settings.showMainTitle !== false && (
+                                      <div
+                                        contentEditable
+                                        suppressContentEditableWarning
+                                        onFocus={(e) => {
+                                          if (e.currentTarget.textContent?.includes("انقر هنا لكتابة عنوان الورقة")) {
+                                            e.currentTarget.textContent = "";
+                                          }
+                                        }}
+                                        onBlur={(e) => {
+                                          const text = (e.currentTarget.textContent || "").trim();
+                                          if (!text || text.includes("انقر هنا لكتابة عنوان الورقة")) {
+                                            setSettings((s) => ({ ...s, headerText: "" }));
+                                          } else {
+                                            setSettings((s) => ({ ...s, headerText: sanitizeMemoText(text) }));
+                                          }
+                                        }}
+                                        title="انقر هنا للكتابة وتعديل العنوان بحرية تامة مباشرة على الورقة"
+                                        style={{
+                                          fontSize: "12.5pt",
+                                          fontWeight: 800,
+                                          lineHeight: 1.35,
+                                          wordBreak: "normal",
+                                          overflowWrap: "anywhere",
+                                          cursor: "text",
+                                          outline: "none",
+                                          minHeight: "18px",
+                                          textAlign: "center",
+                                          color: sanitizeMemoText(settings.headerText) ? "#0f172a" : "#94a3b8",
+                                          fontStyle: sanitizeMemoText(settings.headerText) ? "normal" : "italic",
+                                        }}
+                                        className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
+                                      >
+                                        {sanitizeMemoText(settings.headerText) || "انقر هنا لكتابة عنوان الورقة بنفسك بحرية... ✍️"}
+                                      </div>
+                                    )}
+                                    {settings.showSubHeader !== false && (
+                                      <div
+                                        contentEditable
+                                        suppressContentEditableWarning
+                                        onFocus={(e) => {
+                                          if (e.currentTarget.textContent?.includes("انقر هنا لكتابة العنوان الفرعي")) {
+                                            e.currentTarget.textContent = "";
+                                          }
+                                        }}
+                                        onBlur={(e) => {
+                                          const text = (e.currentTarget.textContent || "").trim();
+                                          if (!text || text.includes("انقر هنا لكتابة العنوان الفرعي")) {
+                                            setSettings((s) => ({ ...s, subHeaderText: "" }));
+                                          } else {
+                                            setSettings((s) => ({ ...s, subHeaderText: text }));
+                                          }
+                                        }}
+                                        title="انقر هنا لتعديل العنوان الفرعي / المرحلة مباشرة على الورقة"
+                                        style={{
+                                          fontSize: "8pt",
+                                          fontWeight: 600,
+                                          marginTop: "0.8mm",
+                                          color: sanitizeMemoText(settings.subHeaderText) ? "#475569" : "#94a3b8",
+                                          lineHeight: 1.35,
+                                          wordBreak: "normal",
+                                          overflowWrap: "anywhere",
+                                          cursor: "text",
+                                          outline: "none",
+                                          textAlign: "center",
+                                        }}
+                                        className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
+                                      >
+                                        {sanitizeMemoText(settings.subHeaderText) || "انقر هنا لكتابة العنوان الفرعي / تفاصيل المذكرة"}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Continuation Header */}
+                            {!isP1 && settings.continuationHeader === "minimal" && (
+                              <div
+                                style={{
+                                  width: "100%",
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "space-between",
-                                  width: "100%",
-                                  marginBottom: "1.4mm",
-                                  fontSize: "7.8pt",
-                                  fontWeight: 700,
-                                  color: theme.drSubTextColor,
-                                }}
-                              >
-                                <span>
-                                  {settings.showTopBrandLine !== false
-                                    ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي"
-                                    : ""}
-                                </span>
-                                <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
-                                  {settings.showDocTypeBadge !== false
-                                    ? settings.showAnswers
-                                      ? "نموذج إجابة المعلم"
-                                      : badgeText
-                                    : ""}
-                                </span>
-                              </div>
-                            )}
-                            {(settings.showMainTitle !== false || settings.showSubHeader !== false) && (
-                              <div style={{ width: "100%", padding: "0 1mm", textAlign: "center" }}>
-                                {settings.showMainTitle !== false && (
-                                  <div
-                                    contentEditable
-                                    suppressContentEditableWarning
-                                    onFocus={(e) => {
-                                      if (e.currentTarget.textContent?.includes("انقر هنا لكتابة عنوان الورقة")) {
-                                        e.currentTarget.textContent = "";
-                                      }
-                                    }}
-                                    onBlur={(e) => {
-                                      const text = (e.currentTarget.textContent || "").trim();
-                                      if (!text || text.includes("انقر هنا لكتابة عنوان الورقة")) {
-                                        setSettings((s) => ({ ...s, headerText: "" }));
-                                      } else {
-                                        setSettings((s) => ({ ...s, headerText: sanitizeMemoText(text) }));
-                                      }
-                                    }}
-                                    title="انقر هنا للكتابة وتعديل العنوان بحرية تامة مباشرة على الورقة"
-                                    style={{
-                                      fontSize: "12.5pt",
-                                      fontWeight: 800,
-                                      lineHeight: 1.35,
-                                      wordBreak: "normal",
-                                      overflowWrap: "anywhere",
-                                      cursor: "text",
-                                      outline: "none",
-                                      minHeight: "18px",
-                                      textAlign: "center",
-                                      color: sanitizeMemoText(settings.headerText) ? "#0f172a" : "#94a3b8",
-                                      fontStyle: sanitizeMemoText(settings.headerText) ? "normal" : "italic",
-                                    }}
-                                    className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
-                                  >
-                                    {sanitizeMemoText(settings.headerText) || "انقر هنا لكتابة عنوان الورقة بنفسك بحرية... ✍️"}
-                                  </div>
-                                )}
-                                {settings.showSubHeader !== false && (
-                                  <div
-                                    contentEditable
-                                    suppressContentEditableWarning
-                                    onFocus={(e) => {
-                                      if (e.currentTarget.textContent?.includes("انقر هنا لكتابة العنوان الفرعي")) {
-                                        e.currentTarget.textContent = "";
-                                      }
-                                    }}
-                                    onBlur={(e) => {
-                                      const text = (e.currentTarget.textContent || "").trim();
-                                      if (!text || text.includes("انقر هنا لكتابة العنوان الفرعي")) {
-                                        setSettings((s) => ({ ...s, subHeaderText: "" }));
-                                      } else {
-                                        setSettings((s) => ({ ...s, subHeaderText: text }));
-                                      }
-                                    }}
-                                    title="انقر هنا لتعديل العنوان الفرعي / المرحلة مباشرة على الورقة"
-                                    style={{
-                                      fontSize: "8pt",
-                                      fontWeight: 600,
-                                      marginTop: "0.8mm",
-                                      color: sanitizeMemoText(settings.subHeaderText) ? "#475569" : "#94a3b8",
-                                      lineHeight: 1.35,
-                                      wordBreak: "normal",
-                                      overflowWrap: "anywhere",
-                                      cursor: "text",
-                                      outline: "none",
-                                      textAlign: "center",
-                                    }}
-                                    className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
-                                  >
-                                    {sanitizeMemoText(settings.subHeaderText) || "انقر هنا لكتابة العنوان الفرعي / تفاصيل المذكرة"}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Continuation Header */}
-                        {!isP1 && settings.continuationHeader === "minimal" && (
-                          <div
-                            style={{
-                              width: "100%",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              paddingBottom: "1.2mm",
-                              marginBottom: "2.5mm",
-                              borderBottom: `1px solid ${theme.cardBorderColor}`,
-                              color: "#475569",
-                              boxSizing: "border-box",
-                            }}
-                          >
-                            <span style={{ fontSize: "8pt", fontWeight: 700 }}>
-                              {sanitizeMemoText(settings.headerText)}
-                            </span>
-                            <span style={{ fontSize: "7.6pt", fontWeight: 700 }}>
-                              د. محمود المهدي • Dr / Elmahdy
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Student Strip */}
-                        {isP1 && settings.studentFields && (
-                          <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
-                        )}
-
-                        {/* Exam Meta Bar (Duration, Questions, Total Score, Model Badge) */}
-                        {isP1 && examMetaBarHtml && (
-                          <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: examMetaBarHtml }} />
-                        )}
-
-                        {/* Dedicated flex content zone — physically cannot overlap the footer */}
-                        <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1 }}>
-                        {(() => {
-                          const renderHoverControls = (item: PageCardItem) => (
-                            <>
-                              {typeof item.qIndex === "number" && (
-                                <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={quickSwappingIndex === item.qIndex}
-                                    onClick={() => void handleQuickSwapQuestion(item.qIndex!)}
-                                    title="تبديل سريع بسؤال بديل من نفس الدرس/الوحدة"
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Shuffle className="h-3 w-3" />
-                                    بدّل
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleOpenSwapModal(item.qIndex!)}
-                                    title="اختيار سؤال بديل من بنك الأسئلة (نفس الدرس أو الوحدة)"
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                  >
-                                    <RefreshCw className="h-3 w-3" />
-                                    من البنك
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const targetIdx = item.qIndex!;
-                                      const curQ = questions[targetIdx];
-                                      if (!curQ) return;
-                                      setEditingQuestion({
-                                        index: targetIdx,
-                                        data: {
-                                          ...curQ,
-                                          options: curQ.options ? [...curQ.options.map((o) => ({ ...o }))] : [],
-                                        },
-                                      });
-                                    }}
-                                    title="تعديل السؤال"
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-slate-700 hover:bg-slate-800 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                  >
-                                    <Edit3 className="h-3 w-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const targetIdx = item.qIndex!;
-                                      setQuestions((prev) =>
-                                        prev.map((qItem, idx) =>
-                                          idx === targetIdx ? { ...qItem, enabled: false } : qItem,
-                                        ),
-                                      );
-                                      toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
-                                    }}
-                                    title="حذف هذا السؤال من المذكرة"
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
-                                </div>
-                              )}
-                              {item.defMeta && (
-                                <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const dm = item.defMeta!;
-                                      const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
-                                      if (!cur) return;
-                                      setEditingSingleDef({
-                                        lessonKey: dm.lessonKey,
-                                        defIndex: dm.defIndex,
-                                        term: cur.term || "",
-                                        definition: cur.definition || "",
-                                        translation: cur.translation || "",
-                                      });
-                                    }}
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                  >
-                                    <Edit3 className="h-3 w-3" />
-                                    تعديل
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const dm = item.defMeta!;
-                                      setLessonDefinitionsMap((prev) => ({
-                                        ...prev,
-                                        [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
-                                      }));
-                                      toast({ title: "تم حذف البند من المذكرة" });
-                                    }}
-                                    className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                    حذف
-                                  </button>
-                                </div>
-                              )}
-                            </>
-                          );
-
-                          if (pageData.rawHtml) {
-                            return <div dangerouslySetInnerHTML={{ __html: pageData.rawHtml }} />;
-                          }
-                          if (isTwoCol) {
-                            return (
-                              <div
-                                style={{
-                                  display: "grid",
-                                  gridTemplateColumns: "1fr 1fr",
-                                  gap: "6mm",
-                                  alignItems: "start",
-                                  width: "100%",
+                                  paddingBottom: "1.2mm",
+                                  marginBottom: "2.5mm",
+                                  borderBottom: `1px solid ${theme.cardBorderColor}`,
+                                  color: "#475569",
                                   boxSizing: "border-box",
                                 }}
                               >
-                                <div style={{ minWidth: 0 }}>
-                                  {pageData.col1.map((item, itemIdx) => (
-                                    <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
-                                      {renderHoverControls(item)}
-                                      <div dangerouslySetInnerHTML={{ __html: item.html }} />
-                                    </div>
-                                  ))}
-                                </div>
-                                <div
-                                  style={{
-                                    minWidth: 0,
-                                    borderInlineStart: pageData.col2.length > 0 ? "1px solid #e2e8f0" : undefined,
-                                    paddingInlineStart: pageData.col2.length > 0 ? "3mm" : undefined,
-                                  }}
-                                >
-                                  {pageData.col2.map((item, itemIdx) => (
-                                    <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
-                                      {renderHoverControls(item)}
-                                      <div dangerouslySetInnerHTML={{ __html: item.html }} />
-                                    </div>
-                                  ))}
-                                </div>
+                                <span style={{ fontSize: "8pt", fontWeight: 700 }}>
+                                  {sanitizeMemoText(settings.headerText)}
+                                </span>
+                                <span style={{ fontSize: "7.6pt", fontWeight: 700 }}>
+                                  د. محمود المهدي • Dr / Elmahdy
+                                </span>
                               </div>
-                            );
-                          }
-                          return (
-                            <div style={{ width: "100%", boxSizing: "border-box" }}>
-                              {pageData.col1.map((item, itemIdx) => (
-                                <div
-                                  key={itemIdx}
-                                  className="group relative rounded hover:bg-blue-50/40 transition-colors"
-                                  style={{ width: "100%", boxSizing: "border-box" }}
-                                >
-                                  {renderHoverControls(item)}
-                                  <div
-                                    dangerouslySetInnerHTML={{ __html: item.html }}
-                                    style={{ width: "100%", boxSizing: "border-box" }}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
+                            )}
 
-                        {pageData.trailerHtml && (
-                          <div dangerouslySetInnerHTML={{ __html: pageData.trailerHtml }} />
-                        )}
-                        </div>
+                            {/* Student Strip */}
+                            {isP1 && settings.studentFields && (
+                              <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: studentStripHtml }} />
+                            )}
 
-                        {/* Page Footer (dedicated flex slot — never overlapped by content) */}
-                        {settings.showFooter !== false && (
-                        <div
-                          style={{
-                            flexShrink: 0,
-                            marginTop: "2mm",
-                            display: "flex",
-                            justifyContent: settings.numPosition === "center" ? "center" : "space-between",
-                            alignItems: "center",
-                            fontSize: "7.5pt",
-                            fontWeight: 600,
-                            color: "#64748b",
-                            borderTop: "1px solid #e2e8f0",
-                            paddingTop: "1.2mm",
-                            backgroundColor: "#ffffff",
-                          }}
-                        >
-                          {settings.numPosition === "right" ? (
-                            <>
-                              <span style={{ color: theme.accentColor, fontWeight: 700 }}>
-                                {settings.showPageNumbers !== false ? pageNumLabel : ""}
-                              </span>
-                              <span>
-                                {sanitizeMemoText(
-                                  settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
-                                )}
-                              </span>
-                            </>
-                          ) : settings.numPosition === "center" ? (
-                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.4mm" }}>
-                              <span>
-                                {sanitizeMemoText(
-                                  settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
-                                )}
-                              </span>
-                              {settings.showPageNumbers !== false && (
-                                <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                            {/* Exam Meta Bar (Duration, Questions, Total Score, Model Badge) */}
+                            {isP1 && examMetaBarHtml && (
+                              <div style={{ flexShrink: 0, position: "relative", zIndex: 1 }} dangerouslySetInnerHTML={{ __html: examMetaBarHtml }} />
+                            )}
+
+                            {/* Dedicated flex content zone — physically cannot overlap the footer */}
+                            <div style={{ flex: "1 1 auto", minHeight: 0, overflow: "hidden", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1 }}>
+                              {(() => {
+                                const renderHoverControls = (item: PageCardItem) => (
+                                  <>
+                                    {typeof item.qIndex === "number" && (
+                                      <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={quickSwappingIndex === item.qIndex}
+                                          onClick={() => void handleQuickSwapQuestion(item.qIndex!)}
+                                          title="تبديل سريع بسؤال بديل من نفس الدرس/الوحدة"
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer disabled:opacity-50"
+                                        >
+                                          <Shuffle className="h-3 w-3" />
+                                          بدّل
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleOpenSwapModal(item.qIndex!)}
+                                          title="اختيار سؤال بديل من بنك الأسئلة (نفس الدرس أو الوحدة)"
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                        >
+                                          <RefreshCw className="h-3 w-3" />
+                                          من البنك
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const targetIdx = item.qIndex!;
+                                            const curQ = questions[targetIdx];
+                                            if (!curQ) return;
+                                            setEditingQuestion({
+                                              index: targetIdx,
+                                              data: {
+                                                ...curQ,
+                                                options: curQ.options ? [...curQ.options.map((o) => ({ ...o }))] : [],
+                                              },
+                                            });
+                                          }}
+                                          title="تعديل السؤال"
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-slate-700 hover:bg-slate-800 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                        >
+                                          <Edit3 className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const targetIdx = item.qIndex!;
+                                            setQuestions((prev) =>
+                                              prev.map((qItem, idx) =>
+                                                idx === targetIdx ? { ...qItem, enabled: false } : qItem,
+                                              ),
+                                            );
+                                            toast({ title: `تم حذف السؤال #${item.qNumber} من المذكرة` });
+                                          }}
+                                          title="حذف هذا السؤال من المذكرة"
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-1.5 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                        </button>
+                                      </div>
+                                    )}
+                                    {item.defMeta && (
+                                      <div className="no-print opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity absolute top-0.5 left-0.5 z-10 inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const dm = item.defMeta!;
+                                            const cur = (lessonDefinitionsMap[dm.lessonKey] || [])[dm.defIndex];
+                                            if (!cur) return;
+                                            setEditingSingleDef({
+                                              lessonKey: dm.lessonKey,
+                                              defIndex: dm.defIndex,
+                                              term: cur.term || "",
+                                              definition: cur.definition || "",
+                                              translation: cur.translation || "",
+                                            });
+                                          }}
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                        >
+                                          <Edit3 className="h-3 w-3" />
+                                          تعديل
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const dm = item.defMeta!;
+                                            setLessonDefinitionsMap((prev) => ({
+                                              ...prev,
+                                              [dm.lessonKey]: (prev[dm.lessonKey] || []).filter((_, i) => i !== dm.defIndex),
+                                            }));
+                                            toast({ title: "تم حذف البند من المذكرة" });
+                                          }}
+                                          className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 text-[10px] font-bold shadow cursor-pointer"
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                          حذف
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                );
+
+                                if (pageData.rawHtml) {
+                                  return <div dangerouslySetInnerHTML={{ __html: pageData.rawHtml }} />;
+                                }
+                                if (isTwoCol) {
+                                  return (
+                                    <div
+                                      style={{
+                                        display: "grid",
+                                        gridTemplateColumns: "1fr 1fr",
+                                        gap: "6mm",
+                                        alignItems: "start",
+                                        width: "100%",
+                                        boxSizing: "border-box",
+                                      }}
+                                    >
+                                      <div style={{ minWidth: 0 }}>
+                                        {pageData.col1.map((item, itemIdx) => (
+                                          <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
+                                            {renderHoverControls(item)}
+                                            <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                          </div>
+                                        ))}
+                                      </div>
+                                      <div
+                                        style={{
+                                          minWidth: 0,
+                                          borderInlineStart: pageData.col2.length > 0 ? "1px solid #e2e8f0" : undefined,
+                                          paddingInlineStart: pageData.col2.length > 0 ? "3mm" : undefined,
+                                        }}
+                                      >
+                                        {pageData.col2.map((item, itemIdx) => (
+                                          <div key={itemIdx} className="group relative rounded hover:bg-blue-50/40 transition-colors">
+                                            {renderHoverControls(item)}
+                                            <div dangerouslySetInnerHTML={{ __html: item.html }} />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div style={{ width: "100%", boxSizing: "border-box" }}>
+                                    {pageData.col1.map((item, itemIdx) => (
+                                      <div
+                                        key={itemIdx}
+                                        className="group relative rounded hover:bg-blue-50/40 transition-colors"
+                                        style={{ width: "100%", boxSizing: "border-box" }}
+                                      >
+                                        {renderHoverControls(item)}
+                                        <div
+                                          dangerouslySetInnerHTML={{ __html: item.html }}
+                                          style={{ width: "100%", boxSizing: "border-box" }}
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
+
+                              {pageData.trailerHtml && (
+                                <div dangerouslySetInnerHTML={{ __html: pageData.trailerHtml }} />
                               )}
                             </div>
-                          ) : (
-                            <>
-                            <span style={{ display: "inline-flex", alignItems: "center" }}>
-                              {settings.showQrCode && qrDataUrl && !settings.showCoverPage && (
-                                <img
-                                  src={qrDataUrl}
-                                  alt="QR"
-                                  style={{ width: "7.5mm", height: "7.5mm", marginInlineEnd: "1.5mm", borderRadius: "0.8mm" }}
-                                />
-                              )}
-                              {sanitizeMemoText(
-                                settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
-                              )}
-                            </span>
-                            <span style={{ color: theme.accentColor, fontWeight: 700 }}>
-                              {settings.showPageNumbers !== false ? pageNumLabel : ""}
-                            </span>
+
+                            {/* Page Footer (dedicated flex slot — never overlapped by content) */}
+                            {settings.showFooter !== false && (
+                              <div
+                                style={{
+                                  flexShrink: 0,
+                                  marginTop: "2mm",
+                                  display: "flex",
+                                  justifyContent: settings.numPosition === "center" ? "center" : "space-between",
+                                  alignItems: "center",
+                                  fontSize: "7.5pt",
+                                  fontWeight: 600,
+                                  color: "#64748b",
+                                  borderTop: "1px solid #e2e8f0",
+                                  paddingTop: "1.2mm",
+                                  backgroundColor: "#ffffff",
+                                }}
+                              >
+                                {settings.numPosition === "right" ? (
+                                  <>
+                                    <span style={{ color: theme.accentColor, fontWeight: 700 }}>
+                                      {settings.showPageNumbers !== false ? pageNumLabel : ""}
+                                    </span>
+                                    <span>
+                                      {sanitizeMemoText(
+                                        settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
+                                      )}
+                                    </span>
+                                  </>
+                                ) : settings.numPosition === "center" ? (
+                                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.4mm" }}>
+                                    <span>
+                                      {sanitizeMemoText(
+                                        settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
+                                      )}
+                                    </span>
+                                    {settings.showPageNumbers !== false && (
+                                      <span style={{ color: theme.accentColor, fontWeight: 700 }}>{pageNumLabel}</span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <>
+                                    <span style={{ display: "inline-flex", alignItems: "center" }}>
+                                      {settings.showQrCode && qrDataUrl && !settings.showCoverPage && (
+                                        <img
+                                          src={qrDataUrl}
+                                          alt="QR"
+                                          style={{ width: "7.5mm", height: "7.5mm", marginInlineEnd: "1.5mm", borderRadius: "0.8mm" }}
+                                        />
+                                      )}
+                                      {sanitizeMemoText(
+                                        settings.footerText || "د. محمود المهدي | الحاسب الآلي والذكاء الاصطناعي",
+                                      )}
+                                    </span>
+                                    <span style={{ color: theme.accentColor, fontWeight: 700 }}>
+                                      {settings.showPageNumbers !== false ? pageNumLabel : ""}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            )}
                           </>
                         )}
                       </div>
-                      )}
-                      </>
-                      )}
                     </div>
                   </div>
-                </div>
                 );
               })
             )}
@@ -6628,11 +6587,10 @@ ${htmlChunks.join("")}
                         key={sc.id}
                         type="button"
                         onClick={() => void handleChangeSwapFilters(sc.id, swapTypeFilter)}
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
-                          swapScope === sc.id
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${swapScope === sc.id
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-card text-muted-foreground border-border hover:text-foreground"
-                        }`}
+                          }`}
                       >
                         {sc.label}
                       </button>
@@ -6699,22 +6657,20 @@ ${htmlChunks.join("")}
                     return (
                       <div
                         key={cand.id || cIdx}
-                        className={`rounded-xl border p-3 space-y-2 transition ${
-                          alreadyInPaper
+                        className={`rounded-xl border p-3 space-y-2 transition ${alreadyInPaper
                             ? "border-amber-300/70 bg-amber-50/30 dark:bg-amber-500/5 opacity-75"
                             : "border-border bg-card hover:border-primary/50"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span
-                              className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
-                                cand.type === "MCQ"
+                              className={`text-[10px] font-black px-1.5 py-0.5 rounded ${cand.type === "MCQ"
                                   ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
                                   : cand.type === "TRUE_FALSE"
                                     ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                                     : "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
-                              }`}
+                                }`}
                             >
                               {cand.type === "MCQ" ? "اختياري" : cand.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"}
                             </span>
@@ -6743,11 +6699,10 @@ ${htmlChunks.join("")}
                             {cand.options.map((o, oi) => (
                               <div
                                 key={oi}
-                                className={`px-2 py-0.5 rounded border ${
-                                  o.isCorrect
+                                className={`px-2 py-0.5 rounded border ${o.isCorrect
                                     ? "border-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-bold"
                                     : "border-border/50 bg-muted/20"
-                                }`}
+                                  }`}
                               >
                                 {o.text}
                               </div>
@@ -6845,10 +6800,10 @@ ${htmlChunks.join("")}
                       [target.lessonKey]: (prev[target.lessonKey] || []).map((d, i) =>
                         i === target.defIndex
                           ? {
-                              term: target.term.trim(),
-                              definition: target.definition.trim(),
-                              translation: target.translation.trim() || undefined,
-                            }
+                            term: target.term.trim(),
+                            definition: target.definition.trim(),
+                            translation: target.translation.trim() || undefined,
+                          }
                           : d,
                       ),
                     }));

@@ -199,9 +199,8 @@ export function StudentNotificationsModal({
                     variant={meta.actionLabel ? "outline" : "default"}
                     disabled={isBusy}
                     onClick={() => void handleAckOne(item)}
-                    className={`h-9 px-4 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${
-                      !meta.actionLabel ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""
-                    }`}
+                    className={`h-9 px-4 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${!meta.actionLabel ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""
+                      }`}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>فهمت / تم الاطلاع ✓</span>

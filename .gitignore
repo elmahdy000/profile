@@ -74,3 +74,7 @@ tempo/
 exports/
 scripts/draft/
 *.db
+
+# Local YouTube Studio secrets and media outputs
+tools/youtube-studio/credentials/
+tools/youtube-studio/data/
