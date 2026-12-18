@@ -630,7 +630,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
               </div>
 
               <StudyTeacher bilingual={session?.track==="en"} key={currentItem.id} id={currentItem.id} canWrite={activeChallengeMode==="write"} apply={value=>{setAnswerText(prev=>[prev,value].filter(Boolean).join("\n"));setGradeResult(null)}} />
-              <p className="text-xs text-muted-foreground">التقييم للتدريب فقط. قد يُرسل نص الإجابة إلى Gemini عند التصحيح. تجنب كتابة بيانات شخصية.</p>
+              <p className="text-xs text-muted-foreground">التقييم للتدريب الفوري مع إيدو فقط — تجنب كتابة بيانات شخصية في إجابتك.</p>
               {hintTexts.length > 0 && (
                 <div className="space-y-1.5">
                   {hintTexts.map((ht, hi) => (
@@ -821,7 +821,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   </div>
 
                   <p className="text-xs sm:text-sm font-bold text-foreground/95 leading-relaxed">
-                    {gradeResult.engine==="gemini"?"مراجعة Gemini • ":"تقييم محلي تقريبي • "}{gradeResult.feedback}
+                    {gradeResult.engine === "gemini" ? "مراجعة إيدو • " : "تقييم سريع • "}{gradeResult.feedback}
                   </p>
 
                   {gradeResult.needsReview && (

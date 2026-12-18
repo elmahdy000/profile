@@ -159,7 +159,7 @@ export function StudyTeacher({
 
       <div className="space-y-3 pt-2 border-t border-blue-500/15">
         <p className="text-xs text-muted-foreground leading-relaxed">
-          مرجع الشرح هو نموذج السؤال في بنك المقالي. عند الطلب تُرسل رسالتك أو صورتك إلى Gemini — اخفِ اسمك وأي بيانات شخصية.
+          مرجع الشرح هو نموذج السؤال في بنك المقالي فقط — يُفضّل إخفاء اسمك وأي بيانات شخصية عند إرسال سؤال أو صورة.
         </p>
 
         <div className="grid gap-2 sm:grid-cols-[200px_1fr] items-center">
