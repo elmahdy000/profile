@@ -377,6 +377,7 @@ export function DuelsTab({
   const [activeDuelId, setActiveDuelId] = useState<number | null>(null);
   const activeDuelIdRef = useRef<number | null>(activeDuelId);
   activeDuelIdRef.current = activeDuelId;
+  const activeSubjectRef = useRef<string>("");
   const loadingDuelIdRef = useRef<number | null>(null);
   const isWaitingOpponentRef = useRef<boolean>(false);
   const [duel, setDuel] = useState<ActiveDuelResponse | null>(null);
@@ -540,6 +541,19 @@ export function DuelsTab({
           const resData = await studentApi<DuelResultResponse>(`/api/learning/duels/${duelId}/result`);
           setResult(resData);
           setView("result");
+        } else if (data.status !== "active") {
+          setDuel(null);
+          setActiveDuelId(null);
+          setLiveGraceEndsAtMs(null);
+          setLiveGraceFinishedBy(null);
+          setView("map");
+          void loadOverview(activeSubjectRef.current || undefined);
+          if (!silent) {
+            toast({
+              title: "انتهت أو أُلغيت المبارزة",
+              description: "هذه المبارزة لم تعد نشطة حاليًا — يمكنك بدء جولة جديدة.",
+            });
+          }
         } else {
           setResult(null);
           setView("arena");
@@ -1083,6 +1097,15 @@ export function DuelsTab({
       })
       .catch((err) => {
         if (err instanceof StudentApiError) {
+          if (err.code === "DUEL_NOT_ACTIVE" || err.status === 400) {
+            setDuel(null);
+            setActiveDuelId(null);
+            setLiveGraceEndsAtMs(null);
+            setLiveGraceFinishedBy(null);
+            setView("map");
+            void loadOverview(activeSubjectRef.current || undefined);
+            return;
+          }
           if (err.status === 409 || err.code === "DUEL_GRACE_EXPIRED") {
             void loadDuel(duelIdSnap, { silent: true });
             return;
@@ -1149,6 +1172,7 @@ export function DuelsTab({
   }, [view, result, loadResult]);
 
   const activeSubject = selectedSubject || overview?.activeSubject || "";
+  activeSubjectRef.current = activeSubject;
   const unresolvedMistakesCount = overview?.unresolvedMistakesCount ?? 0;
   const todayKey = overview?.todayKey || new Date().toISOString().slice(0, 10);
   // Non-blocking: students can always keep playing; open mistakes are shown as a friendly reminder banner.
@@ -1957,10 +1981,24 @@ export function DuelsTab({
       return;
     }
     try {
-      await studentApi(`/api/learning/duels/${duelId}/accept`, { method: "POST" });
+      const acceptRes = await studentApi<{ duelId: number; status?: string }>(
+        `/api/learning/duels/${duelId}/accept`,
+        { method: "POST" },
+      );
       setIncomingChallenge(null);
+      if (acceptRes?.status && acceptRes.status !== "active") {
+        void loadOverview(activeSubject || undefined);
+        toast({
+          title: "تعذر قبول التحدي",
+          description: "تم إلغاء هذا التحدي بالفعل — لم يعد متاحًا.",
+          variant: "destructive",
+        });
+        return;
+      }
       await loadDuel(duelId);
     } catch (err) {
+      setIncomingChallenge(null);
+      void loadOverview(activeSubject || undefined);
       toast({
         title: "تعذر قبول التحدي",
         description: err instanceof Error ? err.message : "حاول مرة أخرى",
@@ -2061,7 +2099,14 @@ export function DuelsTab({
         void loadOverview(activeSubject || undefined);
       }
     } catch (err) {
-      if (err instanceof StudentApiError && (err.status === 409 || err.code === "DUEL_GRACE_EXPIRED")) {
+      if (err instanceof StudentApiError && err.code === "DUEL_NOT_ACTIVE") {
+        setDuel(null);
+        setActiveDuelId(null);
+        setLiveGraceEndsAtMs(null);
+        setLiveGraceFinishedBy(null);
+        setView("map");
+        void loadOverview(activeSubjectRef.current || undefined);
+      } else if (err instanceof StudentApiError && (err.status === 409 || err.code === "DUEL_GRACE_EXPIRED")) {
         void loadDuel(duel.id, { silent: true });
       }
       toast({

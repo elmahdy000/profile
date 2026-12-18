@@ -4163,7 +4163,21 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
     });
 
     if ("alreadyHandled" in acceptOutcome) {
-      res.json({ duelId: duel.id, status: acceptOutcome.status });
+      if (acceptOutcome.status === "active") {
+        res.json({ duelId: duel.id, status: acceptOutcome.status });
+        return;
+      }
+      const msg =
+        acceptOutcome.status === "declined" || acceptOutcome.status === "cancelled"
+          ? "تم إلغاء هذا التحدي بالفعل — لم يعد متاحًا."
+          : acceptOutcome.status === "expired"
+            ? "انتهت مدة هذا التحدي."
+            : "هذه المبارزة لم تعد نشطة.";
+      res.status(409).json({
+        error: msg,
+        code: "DUEL_NOT_ACTIVE",
+        status: acceptOutcome.status,
+      });
       return;
     }
     if ("busyCode" in acceptOutcome) {
@@ -6022,7 +6036,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
 
     const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
     if (!duel || duel.status !== "active") {
-      res.status(400).json({ error: "هذه المبارزة غير نشطة حاليًا." });
+      res.status(400).json({ error: "هذه المبارزة غير نشطة حاليًا.", code: "DUEL_NOT_ACTIVE" });
       return;
     }
     if (duel.mode === "live_1v1" && duel.expiresAt && duel.expiresAt.getTime() < Date.now()) {
@@ -6441,7 +6455,7 @@ router.post("/learning/duels/:id/timeout-question", requireStudent, requireDuels
 
     const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
     if (!duel || duel.status !== "active" || duel.mode !== "live_1v1") {
-      res.status(400).json({ error: "هذه المبارزة غير نشطة أو لا تدعم تخطي الوقت." });
+      res.status(400).json({ error: "هذه المبارزة غير نشطة أو لا تدعم تخطي الوقت.", code: "DUEL_NOT_ACTIVE" });
       return;
     }
 

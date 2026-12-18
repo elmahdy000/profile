@@ -66,9 +66,18 @@ export function useWebPush(studentId?: number | null) {
       const auth = json.keys?.auth;
       if (!p256dh || !auth) throw new Error("مفاتيح التشفير غير مكتملة");
 
+      const deviceId = localStorage.getItem("dr_mahmoud_device_id") || "";
+      const token = localStorage.getItem("dr_mahmoud_student_token") || "";
+      const studentCode = localStorage.getItem("dr_mahmoud_student_code") || "";
+
       const saveRes = await fetch("/api/push/subscribe", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(deviceId ? { "X-Device-Id": deviceId } : {}),
+          ...(token ? { Authorization: `Bearer ${token}`, "X-Student-Token": token } : {}),
+          ...(studentCode ? { "X-Student-Code": studentCode } : {}),
+        },
         credentials: "include",
         body: JSON.stringify({
           subscription: {
@@ -92,9 +101,14 @@ export function useWebPush(studentId?: number | null) {
     }
   }, [isSupported, studentId]);
 
-  // If permission is already granted, verify subscription on mount
+  // If permission is already granted, verify subscription on mount (only when authenticated)
   useEffect(() => {
     if (!isSupported || Notification.permission !== "granted") return;
+    const hasStudentAuth =
+      Boolean(studentId) ||
+      Boolean(localStorage.getItem("dr_mahmoud_student_token")) ||
+      Boolean(localStorage.getItem("dr_mahmoud_student_code"));
+    if (!hasStudentAuth) return;
     navigator.serviceWorker.ready.then((reg) => {
       reg.pushManager.getSubscription().then((sub) => {
         if (sub) {
@@ -104,7 +118,7 @@ export function useWebPush(studentId?: number | null) {
         }
       });
     }).catch(() => {});
-  }, [isSupported, subscribeToPush]);
+  }, [isSupported, studentId, subscribeToPush]);
 
   return {
     isSupported,
