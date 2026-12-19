@@ -164,7 +164,7 @@ interface MemoSettings {
   showQuestionPoints?: boolean;
   pointsPerQuestion?: number;
   showBubbleSheet?: boolean;
-  examModelVariant?: "none" | "A" | "B";
+  examModelVariant?: "none" | "A" | "B" | "C" | "D" | "E";
   showQrCode?: boolean;
   qrUrl?: string;
   showLessonDefinitions?: boolean;
@@ -266,6 +266,24 @@ const escapeMemoHtml = (val: string) =>
 const resolveWordFontFamily = (fontSelect: string): string => {
   const found = FONT_OPTIONS.find((f) => f.value === fontSelect);
   return found ? found.wordFamily : "Tahoma, Arial, sans-serif";
+};
+
+const normalizeQuestionKey = (text: string): string =>
+  String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+const dedupeNormalizedQuestions = (list: NormalizedQuestion[]): NormalizedQuestion[] => {
+  const seen = new Set<string>();
+  const out: NormalizedQuestion[] = [];
+  for (const item of list) {
+    const key = normalizeQuestionKey(item.statement);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
 };
 
 // Global sanitizer to purge any "أكاديمية", "[ للمعلم]", or legacy titles from strings
@@ -1208,7 +1226,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const variant = settings.examModelVariant || "none";
     if (variant === "none") return enabled;
 
-    const seed = variant === "A" ? 1013 : 2027;
+    const variantSeeds: Record<"A" | "B" | "C" | "D" | "E", number> = {
+      A: 1013,
+      B: 2027,
+      C: 3049,
+      D: 4093,
+      E: 5119,
+    };
+    const seed = variantSeeds[variant as "A" | "B" | "C" | "D" | "E"] ?? 1013;
     const shuffled = seededShuffle(enabled, seed);
     return shuffled.map((entry, idx) => {
       if (entry.q.type === "MCQ" && entry.q.options && entry.q.options.length > 1) {
@@ -1229,7 +1254,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const v = settings.examModelVariant || "none";
     if (v === "none") return "";
     const isRtl = settings.contentDir === "rtl";
-    return v === "A" ? (isRtl ? "نموذج (أ)" : "Model A") : (isRtl ? "نموذج (ب)" : "Model B");
+    const arLabels: Record<string, string> = {
+      A: "نموذج (أ)",
+      B: "نموذج (ب)",
+      C: "نموذج (ج)",
+      D: "نموذج (د)",
+      E: "نموذج (هـ)",
+    };
+    return isRtl ? (arLabels[v] ?? `نموذج (${v})`) : `Model ${v}`;
   }, [settings.examModelVariant, settings.contentDir]);
 
   const arrangedQuestions = useMemo(() => {
@@ -1698,9 +1730,27 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     (replacement: NormalizedQuestion) => {
       if (swappingQuestionIndex === null) return;
       const idx = swappingQuestionIndex;
+      const repKey = normalizeQuestionKey(replacement.statement);
+      if (
+        repKey &&
+        questions.some((x, i) => i !== idx && x.enabled && normalizeQuestionKey(x.statement) === repKey)
+      ) {
+        toast({
+          variant: "destructive",
+          title: "هذا السؤال موجود بالفعل في الورقة",
+          description: "اختر سؤالاً بديلاً غير مكرر.",
+        });
+        return;
+      }
       setQuestions((prev) => {
         const cur = prev[idx];
         if (!cur) return prev;
+        if (
+          repKey &&
+          prev.some((x, i) => i !== idx && x.enabled && normalizeQuestionKey(x.statement) === repKey)
+        ) {
+          return prev;
+        }
         const next = [...prev];
         next[idx] = {
           ...replacement,
@@ -1713,7 +1763,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       setSwappingQuestionIndex(null);
       toast({ title: `تم استبدال السؤال #${idx + 1} بنجاح ✅` });
     },
-    [swappingQuestionIndex, toast],
+    [swappingQuestionIndex, questions, toast],
   );
 
   const handleQuickSwapQuestion = useCallback(
@@ -1723,14 +1773,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       setQuickSwappingIndex(rawIndex);
       try {
         const activeSet = new Set(
-          questions.filter((x) => x.enabled).map((x) => x.statement.trim().toLowerCase()),
+          questions.filter((x) => x.enabled).map((x) => normalizeQuestionKey(x.statement)),
         );
         let pool = await fetchSwapPool(targetQ, targetQ.lesson ? "lesson" : "unit", "SAME");
-        let freshPool = pool.filter((c) => !activeSet.has(c.statement.trim().toLowerCase()));
+        let freshPool = pool.filter((c) => !activeSet.has(normalizeQuestionKey(c.statement)));
         let usedUnitFallback = false;
         if (freshPool.length === 0 && targetQ.lesson) {
           pool = await fetchSwapPool(targetQ, "unit", "SAME");
-          freshPool = pool.filter((c) => !activeSet.has(c.statement.trim().toLowerCase()));
+          freshPool = pool.filter((c) => !activeSet.has(normalizeQuestionKey(c.statement)));
           usedUnitFallback = freshPool.length > 0;
         }
         if (freshPool.length === 0) {
@@ -1741,7 +1791,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           return;
         }
         const picked = freshPool[Math.floor(Math.random() * freshPool.length)];
+        const pickedKey = normalizeQuestionKey(picked.statement);
         setQuestions((prev) => {
+          if (
+            pickedKey &&
+            prev.some((x, i) => i !== rawIndex && x.enabled && normalizeQuestionKey(x.statement) === pickedKey)
+          ) {
+            return prev;
+          }
           const next = [...prev];
           next[rawIndex] = {
             ...picked,
@@ -3145,7 +3202,8 @@ ${htmlChunks.join("")}
         );
       });
 
-      setQuestions(normalized);
+      const deduped = dedupeNormalizedQuestions(normalized);
+      setQuestions(deduped);
       if (settings.tasmeeEnabled) {
         void handleAutoPullKholasaDefinitions({
           enableShowDefs: false,
@@ -3154,7 +3212,7 @@ ${htmlChunks.join("")}
       }
       toast({
         title: "تم استخراج وتجميع الأسئلة بنجاح ✨",
-        description: `تم توليد ${normalized.length} سؤال في المستند حسب التوزيع الدقيق.`,
+        description: `تم توليد ${deduped.length} سؤال في المستند حسب التوزيع الدقيق بدون تكرار.`,
       });
       setActiveStep("step4_questions");
       setMobileWorkspaceTab("preview");
@@ -4964,10 +5022,10 @@ ${htmlChunks.join("")}
                   />
                 </label>
 
-                {/* 5. Model A / Model B Exam Variant */}
+                {/* 5. 5 Exam Variants (A..E) to prevent cheating */}
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold text-foreground block">
-                    توليد نماذج امتحان لمنع الغش (خلط الأسئلة والاختيارات):
+                    توليد نماذج امتحان لمنع الغش (٥ نماذج — خلط الأسئلة والاختيارات):
                   </span>
                   <div className="grid grid-cols-3 gap-1">
                     {(
@@ -4975,6 +5033,9 @@ ${htmlChunks.join("")}
                         { id: "none", label: "الترتيب العادي" },
                         { id: "A", label: "نموذج (أ)" },
                         { id: "B", label: "نموذج (ب)" },
+                        { id: "C", label: "نموذج (ج)" },
+                        { id: "D", label: "نموذج (د)" },
+                        { id: "E", label: "نموذج (هـ)" },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -6354,6 +6415,23 @@ ${htmlChunks.join("")}
                 size="sm"
                 onClick={() => {
                   const idx = editingQuestion.index;
+                  const editedKey = normalizeQuestionKey(editingQuestion.data.statement);
+                  if (!editedKey) {
+                    toast({ variant: "destructive", title: "نص السؤال مطلوب" });
+                    return;
+                  }
+                  if (
+                    questions.some(
+                      (x, i) => i !== idx && x.enabled && normalizeQuestionKey(x.statement) === editedKey,
+                    )
+                  ) {
+                    toast({
+                      variant: "destructive",
+                      title: "هذا السؤال مكرر وموجود بالفعل في الورقة!",
+                      description: "عدّل صياغة السؤال أو احذف النسخة المكررة لمنع التكرار.",
+                    });
+                    return;
+                  }
                   setQuestions((prev) => {
                     const next = [...prev];
                     next[idx] = { ...editingQuestion.data };
@@ -6423,6 +6501,19 @@ ${htmlChunks.join("")}
                   translation: "",
                   enabled: true,
                 };
+
+                const newKey = normalizeQuestionKey(statement);
+                if (
+                  newKey &&
+                  questions.some((x) => x.enabled && normalizeQuestionKey(x.statement) === newKey)
+                ) {
+                  toast({
+                    variant: "destructive",
+                    title: "هذا السؤال موجود بالفعل في الورقة!",
+                    description: "اكتب سؤالاً مختلفاً لمنع التكرار.",
+                  });
+                  return;
+                }
 
                 setQuestions((prev) => [...prev, newQ]);
                 setShowAddQuestionModal(false);
@@ -6527,13 +6618,13 @@ ${htmlChunks.join("")}
       {swappingQuestionIndex !== null && questions[swappingQuestionIndex] && (() => {
         const curSwapQ = questions[swappingQuestionIndex];
         const activeStatementsSet = new Set(
-          questions.filter((x, i) => x.enabled && i !== swappingQuestionIndex).map((x) => x.statement.trim().toLowerCase()),
+          questions.filter((x, i) => x.enabled && i !== swappingQuestionIndex).map((x) => normalizeQuestionKey(x.statement)),
         );
-        const curStmtKey = curSwapQ.statement.trim().toLowerCase();
+        const curStmtKey = normalizeQuestionKey(curSwapQ.statement);
         const searchNeedle = swapSearch.trim().toLowerCase();
         const filteredCandidates = swapCandidates.filter((c) => {
-          const stmt = c.statement.trim().toLowerCase();
-          if (stmt === curStmtKey) return false;
+          const stmt = normalizeQuestionKey(c.statement);
+          if (!stmt || stmt === curStmtKey || activeStatementsSet.has(stmt)) return false;
           if (!searchNeedle) return true;
           const optsText = (c.options || []).map((o) => o.text).join(" ").toLowerCase();
           return (
