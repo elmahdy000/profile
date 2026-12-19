@@ -37,7 +37,7 @@ test("deduplicates identical prompts even when bank IDs differ", () => {
   const picked = selectSmartDuelItems(pool, new Map(), new Set(), 10);
   assert.equal(picked.length, 2);
   assert.deepEqual(
-    picked.map((x) => x.id),
+    picked.map((x) => x.id).sort((a, b) => a - b),
     [1, 3],
   );
 });

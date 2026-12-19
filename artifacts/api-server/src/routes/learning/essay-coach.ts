@@ -19,10 +19,13 @@ const router: IRouter = Router();
 router.use(teacherRoutes(ensureEssayCoachTable));
 
 let coachTableReady = false;
+let coachTablePromise: Promise<void> | null = null;
 export async function ensureEssayCoachTable() {
   if (coachTableReady) return;
-  try {
-    await db.execute(sql`
+  if (coachTablePromise) return coachTablePromise;
+  coachTablePromise = (async () => {
+    try {
+      await db.execute(sql`
       CREATE TABLE IF NOT EXISTS student_essay_practice_attempts (
         id SERIAL PRIMARY KEY,
         student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
@@ -49,10 +52,13 @@ export async function ensureEssayCoachTable() {
       CREATE INDEX IF NOT EXISTS idx_essay_practice_question_id ON student_essay_practice_attempts(essay_question_id);
       CREATE INDEX IF NOT EXISTS idx_essay_practice_needs_review ON student_essay_practice_attempts(student_id, needs_review);
     `);
-    coachTableReady = true;
-  } catch (err) {
-    console.error("[EssayCoach] Table ensure error:", err);
-  }
+      coachTableReady = true;
+    } catch (err) {
+      coachTablePromise = null;
+      console.error("[EssayCoach] Table ensure error:", err);
+    }
+  })();
+  return coachTablePromise;
 }
 
 function stripArabicTranslationBlock(modelAnswer: string, isEn: boolean): string {
