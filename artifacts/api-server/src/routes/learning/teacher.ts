@@ -64,6 +64,18 @@ export const outsideExam: RequestHandler = async (_, res, next) => {
   }
 };
 
+function normalizeForQuote(text: string): string {
+  return String(text || "")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 export async function generate(
   actor: number,
   instruction: string,
@@ -163,16 +175,38 @@ export async function suggest(
 ) {
   if (!model.trim() || !answer.trim() || answer.length > 6000)
     throw Error("راجع الإجابة والنموذج أولًا. الحد ٦٠٠٠ حرف.");
-  const result = parseGrade(
-    await generate(
-      actor,
-      "Assess the answer only against the model and teacher rubric. Respect explicit point weights and equivalent wording. No credit for unrelated text. Do not require a code explanation or deduct points for its absence. Return {score:integer,matchedPoints:string[],missingPoints:string[],feedback:string} with concise Arabic feedback explaining point allocation. Never exceed max.",
-      { question, model, rubric, answer, max },
-    ),
-    max,
+  const raw = await generate(
+    actor,
+    "Assess the answer only against the model and teacher rubric. Respect explicit point weights and equivalent wording. If the question asks for a limited number of items (e.g. 'name one', 'mention three') and the model lists more or gives one example, award full credit for that many valid, curriculum-correct items even if they differ from the model's examples; do not require all listed items. No credit for unrelated text, filler, punctuation-only or placeholder answers. Do not require a code explanation or deduct points for its absence. Return {score:integer,matchedPoints:string[],evidence:string[],missingPoints:string[],feedback:string}. evidence[i] MUST be a short exact quote copied verbatim from the student's answer proving matchedPoints[i]; never credit a point without a quote. Concise Arabic feedback explaining point allocation. Never exceed max.",
+    { question, model, rubric, answer, max },
   );
+  const result = parseGrade(raw, max);
   if (!result) throw Error("الدرجة المقترحة غير صالحة. راجع الإجابة يدويًا.");
-  return { ...result, engine: "gemini" as const };
+
+  // Verify every credited point against an exact quote from the student's answer.
+  const evidence: unknown[] = Array.isArray((raw as { evidence?: unknown })?.evidence)
+    ? (raw as { evidence: unknown[] }).evidence
+    : [];
+  const answerNorm = normalizeForQuote(answer);
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  result.matchedPoints.forEach((point, i) => {
+    const quote = typeof evidence[i] === "string" ? normalizeForQuote(evidence[i] as string) : "";
+    (quote.length >= 3 && answerNorm.includes(quote) ? kept : dropped).push(point);
+  });
+  if (dropped.length === 0 && (kept.length > 0 || result.score === 0)) {
+    return { ...result, engine: "gemini" as const };
+  }
+  const total = result.matchedPoints.length;
+  const score = total > 0 ? Math.round((result.score * kept.length) / total) : 0;
+  return {
+    score,
+    scorePct: Math.round((score * 100) / max),
+    matchedPoints: kept,
+    missingPoints: [...result.missingPoints, ...dropped].slice(0, 10),
+    feedback: `${result.feedback}\n(اتحسبت بس النقاط اللي لقينا دليلها في إجابتك.)`.slice(0, 1500),
+    engine: "gemini" as const,
+  };
 }
 
 export function teacherRoutes(ensurePractice: () => Promise<void>) {

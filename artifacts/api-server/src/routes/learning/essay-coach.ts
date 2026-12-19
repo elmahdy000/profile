@@ -65,11 +65,16 @@ function stripArabicTranslationBlock(modelAnswer: string, isEn: boolean): string
   const raw = String(modelAnswer || "").trim();
   if (!isEn) return raw;
   // Many Languages answers append "\n---\nالترجمة..." — grade strictly against the official EN text unless none exists
-  const parts = raw.split(/\n\s*(?:---+|\*\*الترجمة|الترجمة\s*[:：])/i);
+  const parts = raw.split(/\n\s*(?:---+|\[الترجمة\]|\*\*الترجمة|الترجمة\s*[:：])/i);
   return parts[0]?.trim() || raw;
 }
 
-function extractRubricElements(modelAnswer: string, explanation: string | null | undefined, isEn: boolean): string[] {
+function extractRubricElements(
+  modelAnswer: string,
+  explanation: string | null | undefined,
+  isEn: boolean,
+  withExplanation = false,
+): string[] {
   const core = stripArabicTranslationBlock(modelAnswer, isEn);
   const rawChunks = core
     .split(/\n+|(?<=[.؛;])\s+(?=[A-Z\u0621-\u064A0-9])|(?:\s+-\s+|\s+•\s+|\d+\s*[\.\-\)]\s*)/)
@@ -82,12 +87,14 @@ function extractRubricElements(modelAnswer: string, explanation: string | null |
     if (!unique.some((u) => u.toLowerCase() === clean.toLowerCase())) {
       unique.push(clean);
     }
-    if (unique.length >= 5) break;
+    if (unique.length >= 8) break;
   }
   if (unique.length === 0 && core.length > 0) {
     unique.push(core.slice(0, 180));
   }
-  if (explanation && unique.length < 3) {
+  // The teacher explanation is a note, not a required answer point: only use it as an extra
+  // challenge element (fill_gap) when explicitly asked, never when grading.
+  if (withExplanation && explanation && unique.length < 3) {
     const expClean = String(explanation).trim().slice(0, 160);
     if (expClean.length >= 10) unique.push(expClean);
   }
@@ -119,6 +126,35 @@ function tokenizeMeaningful(text: string): string[] {
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 }
 
+// Index of the element hidden from the student in "fill_gap" mode (shared by session + grade).
+function hiddenElementIndex(count: number): number {
+  return count >= 3 ? count - 1 : 1;
+}
+
+function normalizeStepLine(line: string): string {
+  return normalizeTextForRubric(line.replace(/^\s*\d+\s*[.\-)]\s*/, ""));
+}
+
+// Deterministic grading for "order_compare": credit only steps placed in the correct position.
+function gradeOrderAnswer(studentAnswer: string, elements: string[], maxPoints: number, isEn: boolean) {
+  const lines = studentAnswer.split(/\n+/).map(normalizeStepLine).filter(Boolean);
+  const matchedPoints: string[] = [];
+  const missingPoints: string[] = [];
+  elements.forEach((el, i) => {
+    if (lines[i] && lines[i] === normalizeStepLine(el)) matchedPoints.push(el);
+    else missingPoints.push(el);
+  });
+  const scorePct = Math.round((matchedPoints.length / Math.max(1, elements.length)) * 100);
+  const score = Math.min(maxPoints, Math.round((scorePct / 100) * maxPoints));
+  const feedback =
+    scorePct === 100
+      ? "ترتيب صحيح 👏"
+      : isEn
+        ? "الترتيب مش مظبوط لسه — قارن بالترتيب الصحيح تحت وعدّل مكان الخطوات الغلط."
+        : "الترتيب مش مظبوط لسه — قارن بالترتيب الصحيح تحت وعدّل مكان الخطوات الغلط.";
+  return { score, scorePct, matchedPoints, missingPoints, feedback, engine: "rubric_fallback" as const };
+}
+
 function buildCreativeChallengeMeta(
   prompt: string,
   modelAnswer: string,
@@ -147,10 +183,11 @@ function buildCreativeChallengeMeta(
 
   // Spot-the-missing-point draft (gives all elements except one key element)
   let fillGapDraft: { prefixText: string; missingConceptHint: string } | null = null;
-  if (elements.length >= 2) {
-    const missingIdx = elements.length >= 3 ? elements.length - 1 : 1;
-    const given = elements.filter((_, idx) => idx !== missingIdx);
-    const hidden = elements[missingIdx];
+  const gapElements = extractRubricElements(modelAnswer, explanation, isEn, true);
+  if (gapElements.length >= 2) {
+    const missingIdx = hiddenElementIndex(gapElements.length);
+    const given = gapElements.filter((_, idx) => idx !== missingIdx);
+    const hidden = gapElements[missingIdx];
     const hiddenWords = tokenizeMeaningful(hidden).slice(0, 2);
     fillGapDraft = {
       prefixText: given.join(" · "),
@@ -174,12 +211,72 @@ function buildCreativeChallengeMeta(
   };
 }
 
+// How many items the question asks for ("Mention three...", "اذكر ثلاثة..."), or null.
+function parseRequiredCount(prompt: string): number | null {
+  const p = normalizeTextForRubric(prompt);
+  if (!/(mention|name|list|state|give|identify|outline|اذكر|عدد|اعط)/.test(p)) return null;
+  // Sum every quantity ("one persona, one decision, one principle" = 3 items).
+  const words: Array<[RegExp, number]> = [
+    [/\b(?:one|1)\b|واحد/g, 1],
+    [/\b(?:two|2)\b|اثن|اثنتين/g, 2],
+    [/\b(?:three|3)\b|ثلاث/g, 3],
+    [/\b(?:four|4)\b|اربع/g, 4],
+    [/\b(?:five|5)\b|خمس/g, 5],
+  ];
+  let total = 0;
+  for (const [re, n] of words) total += (p.match(re)?.length ?? 0) * n;
+  return total > 0 ? total : null;
+}
+
+const MAX_FALLBACK_PCT = 80; // lexical matching can never award full marks
+
+// Server-side hint tracking (client-supplied hintsUsed is not trusted). In-memory, 6h TTL.
+const HINT_TTL_MS = 6 * 60 * 60 * 1000;
+const hintLevels = new Map<string, { level: number; expires: number }>();
+function hintKey(studentId: number, questionId: number) {
+  return `${studentId}:${questionId}`;
+}
+function recordHint(studentId: number, questionId: number, level: number) {
+  const now = Date.now();
+  for (const [k, v] of hintLevels) if (v.expires < now) hintLevels.delete(k);
+  const prev = hintLevels.get(hintKey(studentId, questionId));
+  hintLevels.set(hintKey(studentId, questionId), {
+    level: Math.max(prev?.level ?? 0, level),
+    expires: now + HINT_TTL_MS,
+  });
+}
+function hintsFor(studentId: number, questionId: number): number {
+  const v = hintLevels.get(hintKey(studentId, questionId));
+  return v && v.expires >= Date.now() ? v.level : 0;
+}
+// Each hint level costs 10% of the score (max 30%).
+function applyHintPenalty<T extends { score: number; scorePct: number; feedback: string }>(
+  graded: T,
+  hints: number,
+  maxPoints: number,
+): T {
+  if (hints <= 0 || graded.score <= 0) return graded;
+  const factor = 1 - 0.1 * Math.min(3, hints);
+  const score = Math.max(0, Math.floor(graded.score * factor));
+  return {
+    ...graded,
+    score,
+    scorePct: Math.round((score * 100) / Math.max(1, maxPoints)),
+    feedback: `${graded.feedback}\n(خُصم ${Math.min(3, hints) * 10}% بسبب استخدام التلميحات.)`,
+  };
+}
+
+function stripArPrefix(w: string): string {
+  return w.replace(/^(?:وال|بال|لل|ال|و)(?=.{3,})/, "");
+}
+
 function gradeWithRubricFallback(
   studentAnswer: string,
   modelAnswer: string,
   explanation: string | null | undefined,
   maxPoints: number,
   isEn: boolean,
+  requiredCount: number | null = null,
 ): {
   score: number;
   scorePct: number;
@@ -189,7 +286,7 @@ function gradeWithRubricFallback(
 } {
   const elements = extractRubricElements(modelAnswer, explanation, isEn);
   const ansNorm = normalizeTextForRubric(studentAnswer);
-  const ansTokens = new Set(tokenizeMeaningful(studentAnswer));
+  const ansTokens = new Set(tokenizeMeaningful(studentAnswer).flatMap((t) => [t, stripArPrefix(t)]));
 
   if (ansNorm.length < 4 || ansTokens.size === 0) {
     return {
@@ -207,23 +304,27 @@ function gradeWithRubricFallback(
   const missingPoints: string[] = [];
 
   for (const el of elements) {
-    const elTokens = Array.from(new Set(tokenizeMeaningful(el)));
+    const elTokens = Array.from(new Set(tokenizeMeaningful(el).map(stripArPrefix)));
     if (elTokens.length === 0) continue;
     let hits = 0;
     for (const t of elTokens) {
-      if (ansTokens.has(t) || ansNorm.includes(t)) hits += 1;
+      if (ansTokens.has(t)) hits += 1;
     }
     const ratio = hits / elTokens.length;
-    if (ratio >= 0.38 || (elTokens.length <= 2 && hits >= 1)) {
+    if (ratio >= 0.5 || (elTokens.length <= 2 && hits === elTokens.length)) {
       matchedPoints.push(el);
     } else {
       missingPoints.push(el);
     }
   }
 
-  const totalEl = Math.max(1, matchedPoints.length + missingPoints.length);
-  const ratio = matchedPoints.length / totalEl;
-  const scorePct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
+  // "Mention three ..." with a longer model list: any N valid points earn full credit.
+  const allEl = matchedPoints.length + missingPoints.length;
+  const subsetMode = requiredCount !== null && allEl > requiredCount;
+  const totalEl = Math.max(1, subsetMode ? requiredCount : allEl);
+  const ratio = Math.min(matchedPoints.length, totalEl) / totalEl;
+  if (subsetMode && matchedPoints.length >= totalEl) missingPoints.length = 0;
+  const scorePct = Math.min(MAX_FALLBACK_PCT, Math.max(0, Math.round(ratio * 100)));
   const score = Math.min(maxPoints, Math.max(0, Math.round((scorePct / 100) * maxPoints)));
 
   let feedback: string;
@@ -444,6 +545,7 @@ router.post("/learning/essay-coach/hint", requireStudent, outsideExam, async (re
       hintText = `🪜 هيكل الإجابة من إيدو:\n${frames.join("\n")}`;
     }
 
+    recordHint(student.id, essayQuestionId, hintLevel);
     res.json({
       hintLevel,
       hintText,
@@ -464,7 +566,7 @@ router.post("/learning/essay-coach/grade", requireStudent, outsideExam, async (r
     const essayQuestionId = Number(req.body?.essayQuestionId);
     const studentAnswer = String(req.body?.studentAnswer || "").trim();
     const practiceMode = String(req.body?.practiceMode || "write").trim();
-    const hintsUsed = Math.max(0, Math.min(10, Number(req.body?.hintsUsed || 0)));
+    const hintsUsed = hintsFor(student.id, essayQuestionId);
 
     if (!Number.isInteger(essayQuestionId) || essayQuestionId <= 0) {
       res.status(400).json({ error: "معرّف السؤال غير صالح." });
@@ -490,8 +592,68 @@ router.post("/learning/essay-coach/grade", requireStudent, outsideExam, async (r
     const isEn = track === "en";
     const maxPoints = row.points || 5;
 
-    const graded = await suggest(student.id,row.prompt,row.modelAnswer,row.explanation||"",studentAnswer,maxPoints)
-      .catch(() => ({...gradeWithRubricFallback(studentAnswer,row.modelAnswer,row.explanation,maxPoints,isEn),engine:"rubric_fallback" as const}));
+    const elements = extractRubricElements(row.modelAnswer, row.explanation, isEn);
+    const isOrder = practiceMode === "order_compare" && elements.length >= 3 && elements.length <= 6;
+    const gapElements = extractRubricElements(row.modelAnswer, row.explanation, isEn, true);
+    const isGap = practiceMode === "fill_gap" && gapElements.length >= 2;
+
+    // Reject answers with no meaningful words (e.g. "........") before any grader sees them.
+    if (!isOrder && tokenizeMeaningful(studentAnswer).length === 0) {
+      res.status(400).json({ error: "اكتب إجابة حقيقية بكلماتك قبل التصحيح يا بطل!" });
+      return;
+    }
+
+    let graded;
+    if (isOrder) {
+      graded = gradeOrderAnswer(studentAnswer, elements, maxPoints, isEn);
+    } else {
+      try {
+        if (isGap) {
+          // Grade ONLY the hidden element; the visible elements were given to the student for free.
+          const hidden = gapElements[hiddenElementIndex(gapElements.length)];
+          graded = await suggest(
+            student.id,
+            `${row.prompt}\n(Grade only the missing key point.)`,
+            hidden,
+            "",
+            studentAnswer,
+            maxPoints,
+          );
+        } else {
+          // Feed Gemini the clean official model answer (without Arabic translation block on EN track).
+          const cleanModel = stripArabicTranslationBlock(row.modelAnswer, isEn);
+          graded = await suggest(
+            student.id,
+            row.prompt,
+            cleanModel,
+            row.explanation || "",
+            studentAnswer,
+            maxPoints,
+          );
+        }
+      } catch {
+        // Do not record an unfair lexical fallback score when Gemini is busy/unavailable; let the student self-compare.
+        res.json({
+          attemptId: 0,
+          essayQuestionId: row.id,
+          score: 0,
+          maxPoints,
+          scorePct: 0,
+          matchedPoints: [],
+          missingPoints: [],
+          feedback:
+            "المدرّس الذكي (إيدو) مشغول حاليًا أو غير متاح — قارن إجابتك بالإجابة النموذجية تحت، وتقدر تضغط «أعد التصحيح» بعد لحظات من غير ما تتحسب عليك درجة غلط.",
+          engine: "self_compare" as const,
+          modelAnswer: row.modelAnswer,
+          explanation: row.explanation || null,
+          needsReview: false,
+          planStepSynced: false,
+        });
+        return;
+      }
+    }
+
+    graded = applyHintPenalty(graded, hintsUsed, maxPoints);
 
     const [{ count: prevCount }] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -681,3 +843,4 @@ router.get("/learning/essay-coach/stats", requireStudent, async (req, res, next)
 });
 
 export default router;
+

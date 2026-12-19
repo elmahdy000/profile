@@ -79,6 +79,7 @@ import { StudentCardTab } from "./tabs/StudentCardTab";
 import { FilesTab } from "./tabs/FilesTab";
 import { QuizzesTab } from "./tabs/QuizzesTab";
 import { HomeworkTab } from "./tabs/HomeworkTab";
+import { NextSessionTab } from "./tabs/NextSessionTab";
 import { DashboardTab } from "./tabs/DashboardTab";
 import { SolvedQuestionsTab } from "./tabs/SolvedQuestionsTab";
 import { AccessScreen } from "./tabs/AccessScreen";
@@ -253,7 +254,7 @@ async function cropAvatar(file: File): Promise<Blob> {
 
 
 export function getNotificationTarget(notification: { title: string; message: string; type?: string | null }): {
-  tab: "dashboard" | "lessons" | "essay-exams" | "summaries" | "files" | "quizzes" | "homework" | "self-assessment" | "profile" | "external";
+  tab: "dashboard" | "next-session" | "lessons" | "essay-exams" | "summaries" | "files" | "quizzes" | "homework" | "self-assessment" | "profile" | "external";
   label: string;
   url?: string;
 } {
@@ -275,6 +276,16 @@ export function getNotificationTarget(notification: { title: string; message: st
     titleMsg.includes("تكريم")
   ) {
     return { tab: "external", label: "لوحة الشرف 🏆", url: "/honor-board" };
+  }
+
+  // 2.5. Next Session (الحصة الجاية)
+  if (
+    type === "next_session" ||
+    type === "next-session" ||
+    titleMsg.includes("الحصة الجاية") ||
+    titleMsg.includes("الحصه الجايه")
+  ) {
+    return { tab: "next-session", label: "الحصة الجاية 📌" };
   }
 
   // 3. Homework (الواجبات والمهام المنزلية)
@@ -413,6 +424,7 @@ export function getNotificationTarget(notification: { title: string; message: st
 export type PlatformTab =
   | "dashboard"
   | "lessons"
+  | "next-session"
   | "offline-vault"
   | "kholasa"
   | "mastaba"
@@ -436,6 +448,9 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
     case "lessons":
     case "videos":
       return "lessons";
+    case "next-session":
+    case "next-sessions":
+      return "next-session";
     case "offline-vault":
     case "offline":
     case "saved":
@@ -514,6 +529,7 @@ export function StudentPlatform() {
   useEffect(() => {
     const tabTitles: Record<PlatformTab, string> = {
       dashboard: "الرئيسية",
+      "next-session": "الحصة الجاية",
       lessons: "فيديوهات المنصة والدروس",
       "offline-vault": "محفظة الأوفلاين والمحتوى المحفوظ ⚡",
       kholasa: "الخلاصة والخرائط الذهنية",
@@ -2022,6 +2038,7 @@ export function StudentPlatform() {
 
   const nav = [
     ["dashboard", "الصفحة الرئيسية", Home],
+    ["next-session", "الحصة الجاية", CalendarDays],
     ["lessons", "فيديوهات الشرح", BookOpen],
     ["homework", "الواجب المنزلي", BookCheck],
     ["kholasa", "الخلاصة والخرائط", Sparkles],
@@ -2044,6 +2061,7 @@ export function StudentPlatform() {
       title: "الرئيسية",
       items: [
         { id: "dashboard" as const, label: "الصفحة الرئيسية", icon: Home },
+        { id: "next-session" as const, label: "الحصة الجاية", icon: CalendarDays },
       ],
     },
     {
@@ -2093,6 +2111,7 @@ export function StudentPlatform() {
 
   const navLabels: Record<string, string> = {
     dashboard: "الصفحة الرئيسية",
+    "next-session": "الحصة الجاية",
     lessons: "فيديوهات الشرح",
     homework: "الواجب المنزلي",
     "offline-vault": "محفظة الأوفلاين",
@@ -2383,6 +2402,7 @@ export function StudentPlatform() {
                 <span className="hidden sm:inline text-slate-300 dark:text-slate-700 font-mono">/</span>
                 <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 bg-slate-100/90 dark:bg-[#0D1726] px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-[#1E2E48] shadow-2xs">
                   {tab === "dashboard" && <Home className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
+                  {tab === "next-session" && <CalendarDays className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />}
                   {tab === "lessons" && <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
                   {tab === "offline-vault" && <FolderDown className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "kholasa" && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
@@ -2850,6 +2870,8 @@ export function StudentPlatform() {
                 />
               </Suspense>
             </PaidGate>
+          ) : tab === "next-session" ? (
+            <NextSessionTab />
           ) : tab === "files" ? (
             <PaidGate
               isUnpaid={isUnpaid}

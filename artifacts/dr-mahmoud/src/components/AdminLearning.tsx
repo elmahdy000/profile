@@ -66,6 +66,7 @@ const EssayExamsAdminTab = lazy(() => import("./admin/learning/EssayExamsAdminTa
 const KholasaAdminTab = lazy(() => import("./kholasa/KholasaAdminTab").then((m) => ({ default: m.KholasaAdminTab })));
 const MemoStudioTab = lazy(() => import("./admin/learning/MemoStudioTab").then((m) => ({ default: m.MemoStudioTab })));
 const HomeworkAdminTab = lazy(() => import("./admin/learning/HomeworkAdminTab").then((m) => ({ default: m.HomeworkAdminTab })));
+const NextSessionAdminTab = lazy(() => import("./admin/learning/NextSessionAdminTab").then((m) => ({ default: m.NextSessionAdminTab })));
 
 const isHomeworkItem = (q: any) =>
   q?.scope === "homework" ||
@@ -81,6 +82,7 @@ const SELF_CONTAINED_ADMIN_TABS = new Set<string>([
   "self-assessment-packs",
   "subscriptions",
   "summaries",
+  "next-session",
 ]);
 
 const WORKSPACE_SUBNAV_GROUPS: Array<{
@@ -91,6 +93,7 @@ const WORKSPACE_SUBNAV_GROUPS: Array<{
         { id: "students", label: "قائمة الطلاب" },
         { id: "attendance", label: "حضور السنتر QR" },
         { id: "center-bookings", label: "جدول السناتر" },
+        { id: "next-session", label: "الحصة الجاية" },
         { id: "summaries", label: "كشكول التلخيصات" },
       ],
     },
@@ -312,6 +315,7 @@ export type AdminLearningTab =
   | "summaries"
   | "grades-sheet"
   | "center-bookings"
+  | "next-session"
   | "payments"
   | "notifications"
   | "files"
@@ -1801,6 +1805,7 @@ export function AdminLearning({
               onRefresh={refreshAttemptsOnly}
             />
           )}
+          {tab === "next-session" && <NextSessionAdminTab />}
           {tab === "center-bookings" && (
             <CenterBookingsTab
               role={role}

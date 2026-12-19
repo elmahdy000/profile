@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   BellRing,
   BookCheck,
+  CalendarDays,
   CheckCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -24,6 +25,15 @@ interface StudentNotificationsModalProps {
 function getNotificationStyle(type?: string | null, title?: string) {
   const t = (type || "").toLowerCase();
   const ttl = (title || "").toLowerCase();
+  if (t === "next_session" || t === "next-session" || ttl.includes("الحصة الجاية") || ttl.includes("الحصه الجايه")) {
+    return {
+      icon: CalendarDays,
+      badge: "الحصة الجاية",
+      color: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
+      actionLabel: "افتح الحصة الجاية دلوقتي",
+      targetTab: "next-session",
+    };
+  }
   if (t.includes("homework") || ttl.includes("واجب")) {
     return {
       icon: BookCheck,

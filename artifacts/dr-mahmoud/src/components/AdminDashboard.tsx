@@ -214,6 +214,9 @@ export function parseAdminUrl(pathname: string, search = ""): { activeTab: Admin
     case "center-bookings":
     case "bookings":
       return { activeTab: "learning", learningSubTab: "center-bookings" };
+    case "next-session":
+    case "next-sessions":
+      return { activeTab: "learning", learningSubTab: "next-session" };
     case "self-assessment":
     case "self-assessment-packs":
     case "assessment-packs":
@@ -297,6 +300,7 @@ export function getAdminUrlForTab(activeTab: AdminTopTab, learningSubTab: AdminL
       case "payments": return "/admin/payments";
       case "grades-sheet": return "/admin/grades-sheet";
       case "center-bookings": return "/admin/center-bookings";
+      case "next-session": return "/admin/next-session";
       case "files": return "/admin/files";
       case "notifications": return "/admin/notifications";
       case "summaries": return "/admin/summaries";
@@ -400,6 +404,7 @@ export default function AdminDashboard() {
         "summaries",
         "grades-sheet",
         "center-bookings",
+        "next-session",
         "payments",
         "notifications",
         "files",

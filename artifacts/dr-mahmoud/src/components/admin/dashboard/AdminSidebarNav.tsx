@@ -126,6 +126,16 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
           badge: bookingsCount && bookingsCount > 0 ? bookingsCount : undefined,
         },
         {
+          id: "next-session",
+          label: "الحصة الجاية (للسناتر)",
+          icon: CalendarDays,
+          onClick: () => {
+            setActiveTab("learning");
+            setLearningSubTab("next-session" as any);
+          },
+          active: activeTab === "learning" && (learningSubTab as string) === "next-session",
+        },
+        {
           id: "summaries",
           label: "تدقيق كشكول التلخيصات",
           icon: FileEdit,

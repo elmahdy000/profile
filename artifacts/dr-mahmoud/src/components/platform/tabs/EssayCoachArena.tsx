@@ -72,7 +72,7 @@ interface GradeResult {
   matchedPoints: string[];
   missingPoints: string[];
   feedback: string;
-  engine: "gemini" | "rubric_fallback";
+  engine: "gemini" | "rubric_fallback" | "self_compare";
   modelAnswer: string;
   explanation: string | null;
   needsReview: boolean;
@@ -119,6 +119,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
   const [grading, setGrading] = useState(false);
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
   const [showModelAnswer, setShowModelAnswer] = useState(false);
+  const [submittedAnswer, setSubmittedAnswer] = useState("");
   const [showPromptTranslation, setShowPromptTranslation] = useState(false);
 
   // Voice Speech-to-Text
@@ -290,9 +291,9 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
     let payloadAnswer = answerText.trim();
     if (activeChallengeMode === "order_compare" && orderedSteps.length > 0) {
       payloadAnswer = orderedSteps.map((s, i) => `${i + 1}. ${s}`).join("\n");
-    } else if (activeChallengeMode === "fill_gap" && currentItem.fillGapDraft && payloadAnswer) {
-      payloadAnswer = `${currentItem.fillGapDraft.prefixText}\n+ ${payloadAnswer}`;
     }
+    // fill_gap: send only the student's own text; the server grades just the hidden element.
+    setSubmittedAnswer(payloadAnswer);
 
     if (payloadAnswer.length < 3) {
       toast({
@@ -322,29 +323,33 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
         }),
       });
       setGradeResult(res);
-      void fetchStats();
-      if (res.planStepSynced) {
-        onPlanSynced?.();
-      }
+      // Auto-open the official answer for comparison unless the student already got full marks.
+      setShowModelAnswer(res.engine === "self_compare" || res.scorePct < 100);
+      if (res.engine !== "self_compare") {
+        void fetchStats();
+        if (res.planStepSynced) {
+          onPlanSynced?.();
+        }
 
-      window.dispatchEvent(
-        new CustomEvent("edu:celebrate", {
-          detail:
-            res.scorePct >= 75
-              ? {
-                  title: `جامد في المقالي! ${res.score}/${res.maxPoints} 🔥`,
-                  message: res.planStepSynced
-                    ? "قفّلت المقالي وكمان اتسجّل «تم» في خطة مذاكرتك تلقائياً ✓"
-                    : "كتبت العناصر الأساسية بامتياز يا بطل!",
-                  tone: "happy",
-                }
-              : {
-                  title: `عاش إنك حاولت! ${res.score}/${res.maxPoints} 💪`,
-                  message: "بص على العناصر الناقصة بالأحمر وعدّل إجابتك دلوقتي ترفع درجتك!",
-                  tone: "encourage",
-                },
-        }),
-      );
+        window.dispatchEvent(
+          new CustomEvent("edu:celebrate", {
+            detail:
+              res.scorePct >= 75
+                ? {
+                    title: `جامد في المقالي! ${res.score}/${res.maxPoints} 🔥`,
+                    message: res.planStepSynced
+                      ? "قفّلت المقالي وكمان اتسجّل «تم» في خطة مذاكرتك تلقائياً ✓"
+                      : "كتبت العناصر الأساسية بامتياز يا بطل!",
+                    tone: "happy",
+                  }
+                : {
+                    title: `عاش إنك حاولت! ${res.score}/${res.maxPoints} 💪`,
+                    message: "بص على العناصر الناقصة بالأحمر وعدّل إجابتك دلوقتي ترفع درجتك!",
+                    tone: "encourage",
+                  },
+          }),
+        );
+      }
     } catch (err) {
       toast({
         variant: "destructive",
@@ -788,28 +793,38 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
               {gradeResult && (
                 <div
                   className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 ${
-                    gradeResult.scorePct >= 75
-                      ? "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/60 dark:bg-emerald-500/10"
-                      : gradeResult.scorePct >= 50
-                        ? "border-amber-300 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-500/10"
-                        : "border-rose-300 dark:border-rose-500/40 bg-rose-50/60 dark:bg-rose-500/10"
+                    gradeResult.engine === "self_compare"
+                      ? "border-blue-300 dark:border-blue-500/40 bg-blue-50/60 dark:bg-blue-500/10"
+                      : gradeResult.scorePct >= 75
+                        ? "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/60 dark:bg-emerald-500/10"
+                        : gradeResult.scorePct >= 50
+                          ? "border-amber-300 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-500/10"
+                          : "border-rose-300 dark:border-rose-500/40 bg-rose-50/60 dark:bg-rose-500/10"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span
                         className={`rounded-xl px-3 py-1.5 text-sm font-black text-white ${
-                          gradeResult.scorePct >= 75
-                            ? "bg-emerald-600"
-                            : gradeResult.scorePct >= 50
-                              ? "bg-amber-500"
-                              : "bg-rose-600"
+                          gradeResult.engine === "self_compare"
+                            ? "bg-blue-600"
+                            : gradeResult.scorePct >= 75
+                              ? "bg-emerald-600"
+                              : gradeResult.scorePct >= 50
+                                ? "bg-amber-500"
+                                : "bg-rose-600"
                         }`}
                       >
-                        {gradeResult.score} / {gradeResult.maxPoints} ({gradeResult.scorePct}%)
+                        {gradeResult.engine === "self_compare"
+                          ? "مقارنة ذاتية"
+                          : `${gradeResult.score} / ${gradeResult.maxPoints} (${gradeResult.scorePct}%)`}
                       </span>
                       <span className="text-xs font-black text-foreground">
-                        {gradeResult.scorePct >= 75 ? "إجابة ممتازة يا بطل!" : "رأي إيدو في إجابتك:"}
+                        {gradeResult.engine === "self_compare"
+                          ? "قارن إجابتك بالإجابة النموذجية:"
+                          : gradeResult.scorePct >= 75
+                            ? "إجابة ممتازة يا بطل!"
+                            : "رأي إيدو في إجابتك:"}
                       </span>
                     </div>
 
@@ -821,7 +836,12 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   </div>
 
                   <p className="text-xs sm:text-sm font-bold text-foreground/95 leading-relaxed">
-                    {gradeResult.engine === "gemini" ? "مراجعة إيدو • " : "تقييم سريع • "}{gradeResult.feedback}
+                    {gradeResult.engine === "gemini"
+                      ? "مراجعة إيدو • "
+                      : gradeResult.engine === "self_compare"
+                        ? ""
+                        : "تقييم سريع • "}
+                    {gradeResult.feedback}
                   </p>
 
                   {gradeResult.needsReview && (
@@ -831,6 +851,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                     </div>
                   )}
 
+                  {gradeResult.engine !== "self_compare" && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="rounded-xl bg-card/90 border border-emerald-200/80 p-3 space-y-1.5">
                       <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
@@ -870,8 +891,23 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                       )}
                     </div>
                   </div>
+                  )}
 
-                  {/* Collapsible Official Model Answer */}
+                  {gradeResult.engine !== "self_compare" && gradeResult.scorePct < 100 && (
+                    <div className="rounded-xl border border-blue-300/70 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-500/10 p-3 space-y-1.5">
+                      <p className="text-xs font-black text-blue-800 dark:text-blue-200">
+                        {gradeResult.scorePct >= 50
+                          ? "أنت قريب! ضيف العناصر الناقصة (بالأحمر) على إجابتك وأعد التصحيح."
+                          : "قارن إجابتك بالإجابة النموذجية تحت."}
+                      </p>
+                      <p className="text-[11px] font-bold text-foreground/90 leading-relaxed">
+                        لو كتبت زي الإجابة النموذجية ✓ كمّل للسؤال اللي بعده. لو مختلفة، اكتب الصح بأسلوبك في المربع فوق
+                        واضغط «أعد التصحيح».
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Official Model Answer (auto-open when not full marks) */}
                   <div className="pt-1">
                     <button
                       type="button"
@@ -884,6 +920,18 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
 
                     {showModelAnswer && (
                       <div className="mt-2 rounded-xl border border-border bg-card p-3.5 space-y-1.5">
+                        {submittedAnswer.trim() && (
+                          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1">
+                            <p className="text-[11px] font-black text-muted-foreground">إجابتك:</p>
+                            <p
+                              dir={isPrimarilyEnglish(submittedAnswer) ? "ltr" : "rtl"}
+                              className="text-xs font-semibold whitespace-pre-line leading-relaxed"
+                            >
+                              {submittedAnswer}
+                            </p>
+                          </div>
+                        )}
+                        <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300">الإجابة النموذجية:</p>
                         <div
                           dir={isPrimarilyEnglish(gradeResult.modelAnswer) ? "ltr" : "rtl"}
                           className={`text-xs font-semibold text-foreground leading-relaxed whitespace-pre-line ${

@@ -19,6 +19,7 @@ import duelsRouter from "./learning/duels";
 import masteryRouter from "./learning/mastery";
 import diagnosticRouter from "./learning/diagnostic";
 import essayCoachRouter from "./learning/essay-coach";
+import nextSessionRouter from "./learning/next-session";
 
 const router: IRouter = Router();
 
@@ -41,6 +42,7 @@ router.use(duelsRouter);
 router.use(diagnosticRouter);
 router.use(masteryRouter);
 router.use(essayCoachRouter);
+router.use(nextSessionRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";
