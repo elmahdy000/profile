@@ -191,6 +191,7 @@ export function GroupBattleView({
   const [matchingMap, setMatchingMap] = useState<Record<number, number>>({});
   const celebratedRef = useRef(false);
   const autoTimedOutIndexRef = useRef<number | null>(null);
+  const timerSyncedIndexRef = useRef<number | null>(null);
 
   const fetchState = useCallback(
     async (silent = false) => {
@@ -293,6 +294,7 @@ export function GroupBattleView({
       remaining = Math.max(1, perSec - elapsedSec);
     }
     setQSecondsLeft(remaining);
+    timerSyncedIndexRef.current = currentQuestion.displayIndex;
     setActiveLeftIdx(null);
     setMatchingMap({});
     autoTimedOutIndexRef.current = null;
@@ -363,7 +365,10 @@ export function GroupBattleView({
   useEffect(() => {
     if (!state || !currentQuestion || countdownSec > 0 || interstitial || submitting) return;
     if (qSecondsLeft <= 0) {
-      if (autoTimedOutIndexRef.current !== currentQuestion.displayIndex) {
+      if (
+        timerSyncedIndexRef.current === currentQuestion.displayIndex &&
+        autoTimedOutIndexRef.current !== currentQuestion.displayIndex
+      ) {
         autoTimedOutIndexRef.current = currentQuestion.displayIndex;
         void submitAnswer({ timedOut: true });
       }

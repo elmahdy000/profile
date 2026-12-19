@@ -31,6 +31,11 @@ import {
   type MistakeRecordingItem,
 } from "../../lib/kholasa-helpers";
 import {
+  normalizeDuelPrompt,
+  selectSmartDuelItems,
+  type QuestionHistoryEntry,
+} from "./duel-selection";
+import {
   getStudentTrack,
   matchStudentToStage,
   parseLessonSortOrder,
@@ -277,8 +282,8 @@ function checkAnswerRateLimit(studentId: number): { allowed: boolean; retryAfter
     answerRateState.set(studentId, { lastAt: now, windowStart: now, count: 1 });
     return { allowed: true };
   }
-  if (now - state.lastAt < 350) {
-    return { allowed: false, retryAfterMs: 350 - (now - state.lastAt) };
+  if (now - state.lastAt < 180) {
+    return { allowed: false, retryAfterMs: 180 - (now - state.lastAt) };
   }
   if (now - state.windowStart > 60_000) {
     state.windowStart = now;
@@ -659,6 +664,64 @@ function parseQuestionFilter(raw: unknown): DuelQuestionFilter {
   return "all";
 }
 
+async function loadStudentQuestionHistory(studentId: number): Promise<{
+  historyByBankId: Map<number, QuestionHistoryEntry>;
+  recentPrompts: Set<string>;
+}> {
+  const [priorRows, recentDuels] = await Promise.all([
+    db
+      .select({
+        questionBankId: duelAnswersTable.questionBankId,
+        isCorrect: duelAnswersTable.isCorrect,
+        answeredAt: duelAnswersTable.answeredAt,
+      })
+      .from(duelAnswersTable)
+      .where(
+        and(
+          eq(duelAnswersTable.studentId, studentId),
+          sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
+        ),
+      ),
+    db
+      .select({
+        questionSnapshot: duelsTable.questionSnapshot,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+      .where(eq(duelParticipantsTable.studentId, studentId))
+      .orderBy(desc(duelsTable.id))
+      .limit(3),
+  ]);
+
+  const historyByBankId = new Map<number, QuestionHistoryEntry>();
+  for (const pr of priorRows) {
+    if (!pr.questionBankId) continue;
+    const ms = pr.answeredAt ? new Date(pr.answeredAt).getTime() : 0;
+    const prev = historyByBankId.get(pr.questionBankId);
+    if (!prev) {
+      historyByBankId.set(pr.questionBankId, {
+        seenCount: 1,
+        everCorrect: Boolean(pr.isCorrect),
+        lastAnsweredAtMs: ms,
+      });
+    } else {
+      prev.seenCount += 1;
+      prev.everCorrect = prev.everCorrect || Boolean(pr.isCorrect);
+      if (ms > prev.lastAnsweredAtMs) prev.lastAnsweredAtMs = ms;
+    }
+  }
+
+  const recentPrompts = new Set<string>();
+  for (const rd of recentDuels) {
+    for (const q of rd.questionSnapshot || []) {
+      const key = normalizeDuelPrompt(q?.prompt || "");
+      if (key) recentPrompts.add(key);
+    }
+  }
+
+  return { historyByBankId, recentPrompts };
+}
+
 async function selectDuelQuestions(
   student: ApprovedStudent,
   subject: string,
@@ -685,81 +748,19 @@ async function selectDuelQuestions(
 
   if (eligible.length === 0) return [];
 
-  // Smart Unseen-First Selection:
-  // If the student replays the same lesson, prioritize UNSEEN questions first,
-  // then previously missed questions, and only recycle mastered questions once the lesson bank is exhausted!
-  const priorRows = await db
-    .select({
-      questionBankId: duelAnswersTable.questionBankId,
-      isCorrect: duelAnswersTable.isCorrect,
-    })
-    .from(duelAnswersTable)
-    .where(
-      and(
-        eq(duelAnswersTable.studentId, student.id),
-        sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
-      ),
-    );
-
-  const seenSet = new Set<number>();
-  const masteredSet = new Set<number>();
-  for (const pr of priorRows) {
-    if (pr.questionBankId) {
-      seenSet.add(pr.questionBankId);
-      if (pr.isCorrect) masteredSet.add(pr.questionBankId);
-    }
-  }
-
-  const shuffleArr = <T,>(arr: T[]) => {
-    const copy = [...arr];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  };
-
-  const pickBalancedFromPool = (pool: typeof eligible, need: number): typeof eligible => {
-    if (need <= 0 || pool.length === 0) return [];
-    const byType: Record<DuelQuestionType, typeof eligible> = {
-      mcq: [],
-      true_false: [],
-      matching: [],
-    };
-    for (const r of pool) {
-      const t = resolveQuestionType(r.question)!;
-      byType[t].push(r);
-    }
-    const mcqPool = shuffleArr(byType.mcq);
-    const tfPool = shuffleArr(byType.true_false);
-    const matchPool = shuffleArr(byType.matching);
-
-    const out: typeof eligible = [];
-    while (out.length < need && matchPool.length > 0 && out.length < 2) {
-      out.push(matchPool.pop()!);
-    }
-    while (out.length < need && tfPool.length > 0 && out.length < Math.min(4, Math.ceil(need * 0.35))) {
-      out.push(tfPool.pop()!);
-    }
-    const remainder = shuffleArr([...mcqPool, ...tfPool, ...matchPool]);
-    while (out.length < need && remainder.length > 0) {
-      out.push(remainder.pop()!);
-    }
-    return out;
-  };
-
-  const unseenPool = eligible.filter((r) => !seenSet.has(r.id));
-  const missedPool = eligible.filter((r) => seenSet.has(r.id) && !masteredSet.has(r.id));
-  const masteredPool = eligible.filter((r) => masteredSet.has(r.id));
-
-  const picked: typeof eligible = [];
-  picked.push(...pickBalancedFromPool(unseenPool, limit - picked.length));
-  if (!unseenOnly && picked.length < limit) {
-    picked.push(...pickBalancedFromPool(missedPool, limit - picked.length));
-  }
-  if (!unseenOnly && picked.length < limit) {
-    picked.push(...pickBalancedFromPool(masteredPool, limit - picked.length));
-  }
+  const { historyByBankId, recentPrompts } = await loadStudentQuestionHistory(student.id);
+  const picked = selectSmartDuelItems(
+    eligible.map((row) => ({
+      item: row,
+      id: row.id,
+      type: resolveQuestionType(row.question)!,
+      prompt: row.question.prompt || "",
+    })),
+    historyByBankId,
+    recentPrompts,
+    limit,
+    { unseenOnly, balanceTypes: true },
+  );
 
   return picked.map((row, idx) => {
     const q = row.question;
@@ -815,42 +816,20 @@ async function selectDuelQuestionsMultiScope(
 
   if (eligible.length === 0) return [];
 
-  const priorRows = await db
-    .select({
-      questionBankId: duelAnswersTable.questionBankId,
-      isCorrect: duelAnswersTable.isCorrect,
-    })
-    .from(duelAnswersTable)
-    .where(
-      and(
-        eq(duelAnswersTable.studentId, student.id),
-        sql`${duelAnswersTable.questionBankId} IS NOT NULL`,
-      ),
-    );
+  const { historyByBankId, recentPrompts } = await loadStudentQuestionHistory(student.id);
+  const picked = selectSmartDuelItems(
+    eligible.map((row) => ({
+      item: row,
+      id: row.id,
+      type: resolveQuestionType(row.question)!,
+      prompt: row.question.prompt || "",
+    })),
+    historyByBankId,
+    recentPrompts,
+    limit,
+    { balanceTypes: false },
+  );
 
-  const seenSet = new Set<number>();
-  const masteredSet = new Set<number>();
-  for (const pr of priorRows) {
-    if (pr.questionBankId) {
-      seenSet.add(pr.questionBankId);
-      if (pr.isCorrect) masteredSet.add(pr.questionBankId);
-    }
-  }
-
-  const shuffleArr = <T,>(arr: T[]) => {
-    const copy = [...arr];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  };
-
-  const unseen = shuffleArr(eligible.filter((r) => !seenSet.has(r.id)));
-  const missed = shuffleArr(eligible.filter((r) => seenSet.has(r.id) && !masteredSet.has(r.id)));
-  const mastered = shuffleArr(eligible.filter((r) => masteredSet.has(r.id)));
-
-  const picked = [...unseen, ...missed, ...mastered].slice(0, limit);
   return picked.map((row, idx) => {
     const q = row.question;
     const qType = resolveQuestionType(q)!;
@@ -4266,7 +4245,10 @@ async function selectUnitBlitzQuestions(
     return 2;
   };
 
-  // Group by lesson to guarantee coverage across all lessons of the unit, then sort progressively!
+  const { historyByBankId, recentPrompts } = await loadStudentQuestionHistory(student.id);
+
+  // Group by lesson to guarantee coverage across all lessons of the unit,
+  // prioritizing unseen/missed/cooled questions within each lesson!
   const byLesson = new Map<string, typeof eligible>();
   for (const r of eligible) {
     const l = String(r.lesson || r.question?.lesson || "الدرس الأول").trim();
@@ -4279,25 +4261,43 @@ async function selectUnitBlitzQuestions(
     (a, b) => parseLessonSortOrder(a) - parseLessonSortOrder(b),
   );
 
-  // Shuffle within each lesson, then round-robin pick so every lesson in the unit is represented
+  const perLessonQuota = Math.max(2, Math.ceil(limit / Math.max(1, sortedLessons.length)));
+  const orderedPerLesson = new Map<string, typeof eligible>();
   for (const l of sortedLessons) {
     const arr = byLesson.get(l)!;
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
+    orderedPerLesson.set(
+      l,
+      selectSmartDuelItems(
+        arr.map((row) => ({
+          item: row,
+          id: row.id,
+          type: resolveQuestionType(row.question)!,
+          prompt: row.question.prompt || "",
+        })),
+        historyByBankId,
+        recentPrompts,
+        Math.max(arr.length, perLessonQuota),
+        { balanceTypes: false },
+      ),
+    );
   }
 
   const picked: typeof eligible = [];
+  const pickedKeys = new Set<string>();
   let added = true;
   while (picked.length < limit && added) {
     added = false;
     for (const l of sortedLessons) {
       if (picked.length >= limit) break;
-      const arr = byLesson.get(l)!;
-      if (arr.length > 0) {
-        picked.push(arr.pop()!);
+      const arr = orderedPerLesson.get(l)!;
+      while (arr.length > 0) {
+        const candidate = arr.shift()!;
+        const k = normalizeDuelPrompt(candidate.question.prompt || "");
+        if (!k || pickedKeys.has(k)) continue;
+        pickedKeys.add(k);
+        picked.push(candidate);
         added = true;
+        break;
       }
     }
   }
@@ -5100,9 +5100,18 @@ router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, a
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const primaryPool = dedup([...lessonDefs, ...unitDefs]);
     const sourcePool = primaryPool.length >= 4 ? primaryPool : uniqueAll;
-    const shuffledTargets = shuffleIndices(sourcePool.length)
-      .map((i) => sourcePool[i])
-      .slice(0, questionCount);
+    const { recentPrompts } = await loadStudentQuestionHistory(student.id);
+    const makeDefPrompt = (t: DefItem) =>
+      track === "en"
+        ? `Which term matches this definition?\n"${t.meaning}"`
+        : `إيه المصطلح اللي يناسب التعريف ده؟\n«${t.meaning}»`;
+    const freshTargets = sourcePool.filter((t) => !recentPrompts.has(normalizeDuelPrompt(makeDefPrompt(t))));
+    const recentTargets = sourcePool.filter((t) => recentPrompts.has(normalizeDuelPrompt(makeDefPrompt(t))));
+    const orderedSource = [
+      ...shuffleIndices(freshTargets.length).map((i) => freshTargets[i]),
+      ...shuffleIndices(recentTargets.length).map((i) => recentTargets[i]),
+    ];
+    const shuffledTargets = orderedSource.slice(0, questionCount);
 
     const questions: DuelQuestionSnapshotItem[] = shuffledTargets.map((target, idx) => {
       const distractorPool = uniqueAll.filter((d) => d.term.toLowerCase() !== target.term.toLowerCase());
@@ -6222,19 +6231,15 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         selectedOption: submittedAnswer.selectedCanonicalIndex ?? -1,
         isCorrect: false,
       };
-      try {
-        await recordSubmissionMistakes({
-          studentId: student.id,
-          stage: student.grade,
-          unit: q.unit ?? duel.unit,
-          lesson: q.lesson ?? duel.lesson,
-          sourceType: "duel",
-          sourceId: duel.id,
-          items: [mistakeItem],
-        });
-      } catch {
-        // Non-fatal
-      }
+      void recordSubmissionMistakes({
+        studentId: student.id,
+        stage: student.grade,
+        unit: q.unit ?? duel.unit,
+        lesson: q.lesson ?? duel.lesson,
+        sourceType: "duel",
+        sourceId: duel.id,
+        items: [mistakeItem],
+      }).catch(() => {});
     }
 
     // Recompute survival hearts accurately from answer history (every 5 consecutive correct recovers +1 heart up to 3)

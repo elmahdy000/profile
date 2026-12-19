@@ -2020,7 +2020,7 @@ export function DuelsTab({
   const currentQuestion = useMemo(() => {
     if (!duel || duel.me.finished) return null;
     return duel.questions[duel.me.currentIndex] ?? null;
-  }, [duel]);
+  }, [duel?.id, duel?.me.finished, duel?.me.currentIndex, duel?.questions]);
 
   const submitAnswer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
     if (!duel || !currentQuestion || submittingAnswer || countdownSec > 0) return;
@@ -2072,10 +2072,10 @@ export function DuelsTab({
         setHeartsLeft(fb.heartsLeft);
       }
 
-      // Brief, calm visual highlight right on the tapped option before smoothly moving to the next question
-      if (typeof payload.selectedOptionIndex === "number") {
+      // Brief visual feedback highlight right on the tapped option (instant in sprint60)
+      if (typeof payload.selectedOptionIndex === "number" && duel.mode !== "sprint60") {
         setTappedFeedback({ index: payload.selectedOptionIndex, isCorrect: fb.isCorrect });
-        await new Promise((r) => window.setTimeout(r, 380));
+        await new Promise((r) => window.setTimeout(r, 150));
         setTappedFeedback(null);
       }
 
@@ -3080,9 +3080,9 @@ export function DuelsTab({
           return (
             <motion.div
               key={`${duel.id}-q-${currentQuestion.displayIndex}`}
-              initial={{ opacity: 0, y: 12, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.24, ease: "easeOut" }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.12, ease: "easeOut" }}
               className="space-y-4"
             >
               <div
