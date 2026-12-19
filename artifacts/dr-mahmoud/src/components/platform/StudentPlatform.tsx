@@ -2260,6 +2260,7 @@ export function StudentPlatform() {
                         const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "mastaba", "question-search", "mistakes", "files", "summaries", "diagnostic"].includes(item.id);
                         const isPreviewTab = isUnpaid && item.id === "lessons";
                         const isDiagnosticRed = item.id === "diagnostic";
+                        const isNextSessionHighlight = item.id === "next-session";
                         const isActive = tab === item.id;
                         const Icon = item.icon;
                         return (
@@ -2272,30 +2273,49 @@ export function StudentPlatform() {
                             }}
                             aria-current={isActive ? "page" : undefined}
                             className={`group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-xl px-2.5 text-right text-[12.5px] font-bold transition-colors duration-150 cursor-pointer ${
-                              isDiagnosticRed
+                              isNextSessionHighlight
                                 ? isActive
-                                  ? "bg-gradient-to-l from-rose-600 to-red-600 text-white font-black shadow-md shadow-rose-600/25 border border-rose-500"
-                                  : "bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-extrabold border border-rose-500/30"
-                                : isActive
-                                  ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 font-extrabold border border-blue-500/25"
-                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
+                                  ? "bg-gradient-to-l from-amber-500 to-orange-500 text-white font-black shadow-md shadow-amber-500/30 border border-amber-400"
+                                  : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 font-extrabold border border-amber-500/40"
+                                : isDiagnosticRed
+                                  ? isActive
+                                    ? "bg-gradient-to-l from-rose-600 to-red-600 text-white font-black shadow-md shadow-rose-600/25 border border-rose-500"
+                                    : "bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-extrabold border border-rose-500/30"
+                                  : isActive
+                                    ? "bg-blue-500/10 text-blue-700 dark:text-blue-400 font-extrabold border border-blue-500/25"
+                                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
                             }`}
                           >
-                            {isActive && !isDiagnosticRed && (
+                            {isActive && !isDiagnosticRed && !isNextSessionHighlight && (
                               <span className="absolute right-0 top-1.5 bottom-1.5 w-1 rounded-l-full bg-blue-600 dark:bg-blue-500" />
                             )}
                             <Icon
                               className={`h-[16px] w-[16px] shrink-0 transition-colors ${
-                                isDiagnosticRed
+                                isNextSessionHighlight
                                   ? isActive
                                     ? "text-white"
-                                    : "text-rose-600 dark:text-rose-400"
-                                  : isActive
-                                    ? "text-blue-600 dark:text-blue-400"
-                                    : "text-muted-foreground group-hover:text-foreground"
+                                    : "text-amber-600 dark:text-amber-400"
+                                  : isDiagnosticRed
+                                    ? isActive
+                                      ? "text-white"
+                                      : "text-rose-600 dark:text-rose-400"
+                                    : isActive
+                                      ? "text-blue-600 dark:text-blue-400"
+                                      : "text-muted-foreground group-hover:text-foreground"
                               }`}
                             />
                             <span className="truncate flex-1">{item.label}</span>
+                            {isNextSessionHighlight && (
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[9px] font-black shrink-0 ${
+                                  isActive
+                                    ? "bg-white/25 text-white"
+                                    : "bg-amber-500 text-white"
+                                }`}
+                              >
+                                مطلوب
+                              </span>
+                            )}
                             {isDiagnosticRed && !isLockedTab && (
                               <span
                                 className={`rounded-full px-1.5 py-0.5 text-[9px] font-black shrink-0 ${
@@ -2402,7 +2422,7 @@ export function StudentPlatform() {
                 <span className="hidden sm:inline text-slate-300 dark:text-slate-700 font-mono">/</span>
                 <span className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 bg-slate-100/90 dark:bg-[#0D1726] px-2.5 py-1 rounded-lg border border-slate-200/70 dark:border-[#1E2E48] shadow-2xs">
                   {tab === "dashboard" && <Home className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
-                  {tab === "next-session" && <CalendarDays className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />}
+                  {tab === "next-session" && <CalendarDays className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />}
                   {tab === "lessons" && <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
                   {tab === "offline-vault" && <FolderDown className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "kholasa" && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}

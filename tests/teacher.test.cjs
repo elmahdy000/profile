@@ -8,6 +8,7 @@ const policy = require(base + "teacher-policy.ts");
 const grade = {
   score: 3,
   matchedPoints: ["A"],
+  evidence: ["student answer"],
   missingPoints: ["B"],
   feedback: "راجع B",
 };
@@ -105,6 +106,23 @@ test("official suggestion includes rubric without writing grades", async () => {
     JSON.parse(s.calls[0].contents[0].parts[0].text).rubric,
     "rubric",
   );
+});
+test("withdraws credit when the quoted evidence is absent from the answer", async () => {
+  const s = service({
+    output: { ...grade, evidence: ["a phrase copied from the model"] },
+  });
+  const g = await s.suggest(0, "Q", "model", "", "student answer", 4);
+  assert.equal(g.score, 0);
+  assert.deepEqual(g.matchedPoints, []);
+  assert.ok(g.missingPoints.includes("A"));
+});
+test("matches evidence after normalizing case and punctuation", async () => {
+  const s = service({
+    output: { ...grade, evidence: ["STUDENT, answer!"] },
+  });
+  const g = await s.suggest(0, "Q", "model", "", "student answer", 4);
+  assert.equal(g.score, 3);
+  assert.deepEqual(g.matchedPoints, ["A"]);
 });
 test("no provider calls when disabled, over quota, or missing configuration", async () => {
   for (const options of [{ key: "" }, { enabled: false }, { limit: true }]) {
