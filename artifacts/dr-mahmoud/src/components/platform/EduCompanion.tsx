@@ -400,13 +400,22 @@ export function EduCompanion({
     if (!gender || isHidden || busyInActivity) return;
     const interval = window.setInterval(() => {
       if (open || compact || dragging) return;
+      const hasRecentWork = (status?.solvedLast48h ?? 0) > 0 || (status?.solvedToday ?? 0) > 0;
+      if (!hasRecentWork) {
+        triggerCelebration(
+          `جاهز نبدأ يا ${firstName}؟ 💡`,
+          "حلّ بس 5 أسئلة سريعة دلوقتي عشان إيدو يتابع مستواك.",
+          "encourage",
+        );
+        return;
+      }
       const next = pickEduMotivation(gender, getFirstName(studentName), dailyMotivation.idx);
       setDailyMotivation(next);
       setShakeTick((t) => t + 1);
       triggerCelebration(next.title, next.message, "happy");
     }, 270_000);
     return () => window.clearInterval(interval);
-  }, [gender, isHidden, busyInActivity, open, compact, dragging, studentName, dailyMotivation.idx, triggerCelebration]);
+  }, [gender, isHidden, busyInActivity, open, compact, dragging, studentName, firstName, status?.solvedLast48h, status?.solvedToday, dailyMotivation.idx, triggerCelebration]);
 
   const handleSelectGender = (chosen: EduGender) => {
     setGender(chosen);
@@ -582,7 +591,7 @@ export function EduCompanion({
           : "حلّ بس كام سؤال سريع أو ادخل تراجع الناقصك عشان نرجع بقوة 💪",
         "sad",
       );
-    } else if (status.moodState === "proud") {
+    } else if (status.moodState === "proud" && (status.solvedLast48h ?? 0) > 0) {
       const pendingUrgent = (status.missingChecklist || []).find((m) => m.severity !== "tip");
       triggerCelebration(
         `جامد يا ${firstName}! 🔥`,
@@ -807,8 +816,11 @@ export function EduCompanion({
     EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
 
   const isSadMood = status?.moodState === "sad" && celebration?.tone !== "happy";
-  const isProudMood = status?.moodState === "proud" || celebration?.tone === "happy";
-  const totalSolvedEver = status?.totalSolvedEver ?? status?.solvedLast48h ?? 0;
+  const solvedLast48hCount = status?.solvedLast48h ?? 0;
+  const solvedTodayCount = status?.solvedToday ?? 0;
+  const isProudMood =
+    solvedLast48hCount > 0 && (status?.moodState === "proud" || celebration?.tone === "happy");
+  const totalSolvedEver = status?.totalSolvedEver ?? solvedLast48hCount;
   const streakDays = status?.streakDays ?? 0;
   const streakAtRisk = Boolean(status?.streakAtRisk);
 
@@ -1196,6 +1208,24 @@ export function EduCompanion({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      {/* Compact Live Progress Summary Strip */}
+                      {status && (
+                        <div className="grid grid-cols-3 gap-1.5 text-center">
+                          <div className="rounded-xl border border-border/70 bg-muted/35 px-2 py-1.5">
+                            <p className="text-[10px] font-bold text-muted-foreground">النهارده</p>
+                            <p className="text-sm font-black text-foreground tabular-nums">{solvedTodayCount}</p>
+                          </div>
+                          <div className="rounded-xl border border-border/70 bg-muted/35 px-2 py-1.5">
+                            <p className="text-[10px] font-bold text-muted-foreground">آخر 48 ساعة</p>
+                            <p className="text-sm font-black text-foreground tabular-nums">{solvedLast48hCount}</p>
+                          </div>
+                          <div className="rounded-xl border border-border/70 bg-muted/35 px-2 py-1.5">
+                            <p className="text-[10px] font-bold text-muted-foreground">الإجمالي</p>
+                            <p className="text-sm font-black text-foreground tabular-nums">{totalSolvedEver}</p>
+                          </div>
+                        </div>
+                      )}
+
                       {/* First-time Gender Prompt: Ask Boy or Girl */}
                       {!gender ? (
                         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/35 bg-gradient-to-l from-blue-50 via-indigo-50/60 to-pink-50/40 dark:from-blue-500/15 dark:to-pink-500/10 p-3 space-y-2.5">
@@ -1285,14 +1315,32 @@ export function EduCompanion({
                         <div className="rounded-2xl border border-emerald-300/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-3 py-2.5 space-y-1">
                           <p className="text-xs font-black text-emerald-800 dark:text-emerald-300">
                             {gender === "girl"
-                              ? `شاطرة جداً يا ${firstName}! ✨ حلّيتي ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيكي!`
-                              : `جامد يا ${firstName}! 🔥 حلّيت ${status?.solvedLast48h ?? 0} سؤال اليومين دول — فخور بيك!`}
+                              ? `شاطرة جداً يا ${firstName}! ✨ حلّيتي ${solvedLast48hCount} سؤال اليومين دول — فخور بيكي!`
+                              : `جامد يا ${firstName}! 🔥 حلّيت ${solvedLast48hCount} سؤال اليومين دول — فخور بيك!`}
                           </p>
                           {status?.missingChecklist && status.missingChecklist.length > 0 && (
                             <p className="text-[10.5px] font-bold text-emerald-900/80 dark:text-emerald-200/80">
                               عشان تقفّل الـ 100%: شوف الحاجات البسيطة اللي ناقصاك تحت ↓
                             </p>
                           )}
+                        </div>
+                      ) : status && solvedLast48hCount === 0 ? (
+                        <div className="rounded-2xl border border-blue-200/90 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 px-3 py-2.5 space-y-1.5">
+                          <p className="text-xs font-black text-[#1D4ED8] dark:text-blue-300">
+                            {totalSolvedEver === 0
+                              ? `أهلاً بيك يا ${firstName}! لسه ما بدأتش الحل النهارده 👋`
+                              : `يلا نرجع للحل يا ${firstName}! 💪`}
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground leading-relaxed">
+                            حلّ أول 5 أسئلة سريعة دلوقتي عشان إيدو يقيس مستواك ويظهر لك التشجيع الحقيقي.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setMode("quiz")}
+                            className="w-full h-8 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-black cursor-pointer"
+                          >
+                            ابدأ بأول سؤال سريع ⚡
+                          </button>
                         </div>
                       ) : null}
 

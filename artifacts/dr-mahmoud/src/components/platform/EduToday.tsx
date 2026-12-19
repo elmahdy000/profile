@@ -106,8 +106,16 @@ export function EduToday({ name, track, today, streak, next, launch }: Props) {
         </button>
         {track && (
           <span className="ms-auto text-xs font-bold text-cyan-50">
-            حلّيت {today} النهارده{" "}
-            {streak > 0 && " • " + (streak===1?"أول يوم في السلسلة":streak===2?"يومين ورا بعض":streak+" "+(streak<=10?"أيام":"يوم")+" ورا بعض")}
+            {today > 0
+              ? `حلّيت ${today} النهارده`
+              : "لسه ما حلتش النهارده — ابدأ بسؤال سريع"}
+            {streak > 0 &&
+              " • " +
+                (streak === 1
+                  ? "أول يوم في السلسلة"
+                  : streak === 2
+                    ? "يومين ورا بعض"
+                    : streak + " " + (streak <= 10 ? "أيام" : "يوم") + " ورا بعض")}
           </span>
         )}
       </div>
