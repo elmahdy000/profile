@@ -21,6 +21,7 @@ import diagnosticRouter from "./learning/diagnostic";
 import onboardingAssessmentRouter from "./learning/onboarding-assessment";
 import essayCoachRouter from "./learning/essay-coach";
 import nextSessionRouter from "./learning/next-session";
+import drMessageRouter from "./learning/dr-message";
 
 const router: IRouter = Router();
 
@@ -45,6 +46,7 @@ router.use(onboardingAssessmentRouter);
 router.use(masteryRouter);
 router.use(essayCoachRouter);
 router.use(nextSessionRouter);
+router.use(drMessageRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";

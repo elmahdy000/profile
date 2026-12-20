@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { Student } from "@/types/platform";
 import type { PaymentReceipt } from "./PaymentsTab";
+import { DrMahdyMessageStatsCard } from "./DrMahdyMessageStatsCard";
 
 interface OverviewSectionProps {
   students: Student[];
@@ -564,6 +565,9 @@ export function OverviewSection({
           </table>
         </div>
       </div>
+
+      {/* Live Student Engagement with Dr. Mahdy's Message */}
+      <DrMahdyMessageStatsCard />
     </div>
   );
 }

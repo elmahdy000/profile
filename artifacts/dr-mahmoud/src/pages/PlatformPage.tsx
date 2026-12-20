@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollProgress } from "@/components/ScrollProgress";
 import { Navbar } from "@/components/Navbar";
 import { StudentPlatform } from "@/components/platform/StudentPlatform";
+import { DrMahdyMessageModal } from "@/components/platform/DrMahdyMessageModal";
 
 export default function PlatformPage() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -49,6 +50,7 @@ export default function PlatformPage() {
       <div>
         <StudentPlatform />
       </div>
+      {authenticated && <DrMahdyMessageModal />}
     </>
   );
 }
