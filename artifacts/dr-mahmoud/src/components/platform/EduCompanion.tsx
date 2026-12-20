@@ -340,20 +340,20 @@ export function EduCompanion({
   const [focusRunning, setFocusRunning] = useState<boolean>(false);
 
   // Live celebration / empathetic reaction toast next to إيدو
-  const [celebration, setCelebration] = useState<{ title: string; message: string; tone?: "happy" | "sad" | "encourage" } | null>(null);
+  const [celebration, setCelebration] = useState<{ title: string; message: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" } | null>(null);
   const [shakeTick, setShakeTick] = useState(0);
   const celebrationTimerRef = useRef<number | null>(null);
   const initialMoodAnnouncedRef = useRef(false);
 
   const firstName = useMemo(() => getFirstName(studentName), [studentName]);
 
-  const triggerCelebration = useCallback((title: string, message: string, tone: "happy" | "sad" | "encourage" = "happy") => {
+  const triggerCelebration = useCallback((title: string, message: string, tone: "happy" | "sad" | "encourage" | "zagharouta" = "happy") => {
     setCelebration({ title, message, tone });
-    if (tone === "happy") setShakeTick((t) => t + 1);
+    if (tone === "happy" || tone === "zagharouta") setShakeTick((t) => t + 1);
     if (celebrationTimerRef.current) window.clearTimeout(celebrationTimerRef.current);
     celebrationTimerRef.current = window.setTimeout(() => {
       setCelebration(null);
-    }, 5000);
+    }, tone === "zagharouta" ? 5500 : 5000);
   }, []);
 
   // Reload student-scoped gender whenever studentName changes (e.g., switching accounts on same browser)
@@ -503,7 +503,7 @@ export function EduCompanion({
       if (detail?.busy) setOpen(false);
     };
     const onCelebrate = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ title?: string; message?: string; tone?: "happy" | "sad" | "encourage" }>).detail;
+      const detail = (ev as CustomEvent<{ title?: string; message?: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" }>).detail;
       if (detail?.title) {
         triggerCelebration(detail.title, detail.message || "جامد يا بطل! استمر كده!", detail.tone || "happy");
       }
@@ -799,11 +799,12 @@ export function EduCompanion({
   const activeComparison =
     EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
 
-  const isSadMood = status?.moodState === "sad" && celebration?.tone !== "happy";
+  const isZagharouta = celebration?.tone === "zagharouta";
+  const isSadMood = status?.moodState === "sad" && !isZagharouta && celebration?.tone !== "happy";
   const solvedLast48hCount = status?.solvedLast48h ?? 0;
   const solvedTodayCount = status?.solvedToday ?? 0;
   const isProudMood =
-    solvedLast48hCount > 0 && (status?.moodState === "proud" || celebration?.tone === "happy");
+    isZagharouta || (solvedLast48hCount > 0 && (status?.moodState === "proud" || celebration?.tone === "happy"));
   const totalSolvedEver = status?.totalSolvedEver ?? solvedLast48hCount;
   const streakDays = status?.streakDays ?? 0;
   const streakAtRisk = Boolean(status?.streakAtRisk);
@@ -942,7 +943,7 @@ export function EduCompanion({
                     }`}
                   />
                 )}
-                <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md pointer-events-none">
+                <svg viewBox="0 0 100 110" className="w-full h-full drop-shadow-md pointer-events-none overflow-visible">
                   <defs>
                     <linearGradient id="eduBodyGrad" x1="0" y1="0" x2="1" y2="1">
                       <stop offset="0%" stopColor={bodyColorStart} />
@@ -953,7 +954,40 @@ export function EduCompanion({
                       <stop offset="100%" stopColor="#1E293B" />
                     </linearGradient>
                   </defs>
+                  {isZagharouta && (
+                    <style>{`
+                      @keyframes eduZaghHand {
+                        0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+                        25% { transform: translate(-2.2px, -1.6px) rotate(-9deg); }
+                        50% { transform: translate(1.8px, 1px) rotate(8deg); }
+                        75% { transform: translate(-2px, -1px) rotate(-8deg); }
+                      }
+                      @keyframes eduZaghWave {
+                        0% { opacity: 0.95; transform: translateX(0px) scale(0.75); }
+                        100% { opacity: 0; transform: translateX(14px) scale(1.3); }
+                      }
+                      @keyframes eduZaghMouth {
+                        0%, 100% { transform: scaleY(1) scaleX(1); }
+                        50% { transform: scaleY(1.28) scaleX(0.9); }
+                      }
+                      @keyframes eduZaghArm {
+                        0%, 100% { transform: rotate(0deg); }
+                        50% { transform: rotate(-16deg) translateY(-2px); }
+                      }
+                      .edu-zagh-hand { animation: eduZaghHand 0.25s ease-in-out infinite; transform-origin: 70px 72px; }
+                      .edu-zagh-arm { animation: eduZaghArm 0.42s ease-in-out infinite; transform-origin: 30px 72px; }
+                      .edu-zagh-mouth { animation: eduZaghMouth 0.22s ease-in-out infinite; transform-origin: 50px 49px; }
+                      .edu-zagh-w1 { animation: eduZaghWave 0.72s ease-out infinite; transform-origin: 78px 46px; }
+                      .edu-zagh-w2 { animation: eduZaghWave 0.72s ease-out 0.24s infinite; transform-origin: 78px 46px; }
+                    `}</style>
+                  )}
                   <ellipse cx="50" cy="103" rx="22" ry="4.5" fill={bodyColorStart} opacity="0.25" />
+                  {isZagharouta && (
+                    <>
+                      <path className="edu-zagh-w1" d="M 80 39 Q 86 46 80 53" fill="none" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
+                      <path className="edu-zagh-w2" d="M 87 34 Q 96 46 87 58" fill="none" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round" />
+                    </>
+                  )}
                   <line x1="50" y1="18" x2="50" y2="10" stroke={accentGlow} strokeWidth="3" strokeLinecap="round" />
                   <circle cx="50" cy="8" r="5" fill={accentGlow} />
                   <rect x="20" y="18" width="60" height="46" rx="18" fill="url(#eduBodyGrad)" />
@@ -966,10 +1000,21 @@ export function EduCompanion({
                       <line x1="66" y1="33" x2="56" y2="35.5" stroke="#FCA5A5" strokeWidth="2.2" strokeLinecap="round" />
                     </>
                   )}
-                  <circle cx="40" cy="40" r="4.6" fill={eyeColor} />
-                  <circle cx="60" cy="40" r="4.6" fill={eyeColor} />
-                  <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
-                  <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+                  {isZagharouta ? (
+                    <>
+                      <ellipse cx="34" cy="45" rx="4" ry="2.4" fill="#FB7185" opacity="0.65" />
+                      <ellipse cx="66" cy="45" rx="4" ry="2.4" fill="#FB7185" opacity="0.65" />
+                      <path d="M 34 40 Q 39.5 32 45 40" fill="none" stroke="#38BDF8" strokeWidth="3.1" strokeLinecap="round" />
+                      <path d="M 55 40 Q 60.5 32 66 40" fill="none" stroke="#38BDF8" strokeWidth="3.1" strokeLinecap="round" />
+                    </>
+                  ) : (
+                    <>
+                      <circle cx="40" cy="40" r="4.6" fill={eyeColor} />
+                      <circle cx="60" cy="40" r="4.6" fill={eyeColor} />
+                      <circle cx="41.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+                      <circle cx="61.5" cy="38.5" r="1.5" fill="#FFFFFF" />
+                    </>
+                  )}
 
                   {/* Unlocked SVG Accessories rendered directly on إيدو */}
                   {activeAccId === "glasses" && (
@@ -1009,32 +1054,67 @@ export function EduCompanion({
                       <circle cx="62" cy="15" r="1.6" fill="#38BDF8" />
                     </g>
                   )}
-                  <path
-                    d={mouthPath}
-                    fill="none"
-                    stroke={mouthColor}
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                  />
+                  {isZagharouta ? (
+                    <g className="edu-zagh-mouth">
+                      <ellipse cx="50" cy="48.5" rx="6.8" ry="5.2" fill="#0F172A" stroke="#34D399" strokeWidth="2" />
+                      <ellipse cx="50" cy="50.5" rx="4" ry="2.2" fill="#FB7185" />
+                    </g>
+                  ) : (
+                    <path
+                      d={mouthPath}
+                      fill="none"
+                      stroke={mouthColor}
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                    />
+                  )}
                   <rect x="30" y="67" width="40" height="27" rx="12" fill="url(#eduBodyGrad)" />
                   <rect x="40" y="75" width="20" height="10" rx="5" fill="#0F172A" opacity="0.55" />
                   <circle cx="50" cy="80" r="3" fill={mouthColor} />
-                  <path
-                    d={isSadMood ? "M 70 74 Q 80 80 79 88" : "M 70 72 Q 86 64 89 52"}
-                    fill="none"
-                    stroke={accentGlow}
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                  />
-                  <path d="M 30 72 Q 19 78 21 86" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
+                  {isZagharouta ? (
+                    <>
+                      <g className="edu-zagh-arm">
+                        <path d="M 30 72 Q 12 60 8 38" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
+                        <circle cx="8" cy="36" r="4.5" fill={accentGlow} />
+                      </g>
+                      <g className="edu-zagh-hand">
+                        <path d="M 70 72 Q 82 62 66 50" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
+                        <circle cx="63" cy="48" r="4.6" fill={accentGlow} />
+                        <line x1="59.5" y1="45" x2="56.5" y2="42" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.9" />
+                      </g>
+                    </>
+                  ) : (
+                    <>
+                      <path
+                        d={isSadMood ? "M 70 74 Q 80 80 79 88" : "M 70 72 Q 86 64 89 52"}
+                        fill="none"
+                        stroke={accentGlow}
+                        strokeWidth="6"
+                        strokeLinecap="round"
+                      />
+                      <path d="M 30 72 Q 19 78 21 86" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
+                    </>
+                  )}
                 </svg>
                 <span
                   className={`mt-[-6px] rounded-full text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none ${
-                    isSadMood ? "bg-rose-700" : isProudMood ? "bg-emerald-600" : "bg-[#1D4ED8]"
+                    isZagharouta
+                      ? "bg-amber-500 animate-bounce"
+                      : isSadMood
+                        ? "bg-rose-700"
+                        : isProudMood
+                          ? "bg-emerald-600"
+                          : "bg-[#1D4ED8]"
                   }`}
                 >
                   <Move className="h-2.5 w-2.5 opacity-80" />
-                  {isSadMood ? "قلقان" : streakDays > 0 ? `إيدو 🔥${streakDays}` : "إيدو"}
+                  {isZagharouta
+                    ? "لولولولولوي!"
+                    : isSadMood
+                      ? "قلقان"
+                      : streakDays > 0
+                        ? `إيدو 🔥${streakDays}`
+                        : "إيدو"}
                 </span>
               </motion.button>
             </div>

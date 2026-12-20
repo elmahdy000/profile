@@ -222,6 +222,15 @@ export function GroupBattleView({
             celebratedRef.current = true;
             fireVictoryConfetti();
             playVictorySound();
+            window.dispatchEvent(
+              new CustomEvent("edu:celebrate", {
+                detail: {
+                  title: "لولولولولوي! مبروك يا بطل 🎉",
+                  message: `مركز ${myRow.rank} في البطولة الجماعية — إيدو بيزغرّطلك!`,
+                  tone: "zagharouta",
+                },
+              }),
+            );
           }
         }
       } catch (err) {
