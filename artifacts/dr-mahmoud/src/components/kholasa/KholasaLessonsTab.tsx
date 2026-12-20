@@ -20,7 +20,6 @@ import {
   FileText,
   FolderOpen,
   ClipboardCheck,
-  Crown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -309,7 +308,6 @@ export function KholasaLessonsTab({
       (activeMaterial.questionCounts?.mcq || 0) +
       (activeMaterial.questionCounts?.trueFalse || 0) +
       (activeMaterial.questionCounts?.essay || 0);
-    const vipCount = activeMaterial.questionCounts?.vip || 0;
 
     const showZatonaTab = isLanguagesTrack && hasZatonaContent(activeMaterial);
     const showSectionsTab = isLanguagesTrack && hasSections;
@@ -385,17 +383,7 @@ export function KholasaLessonsTab({
         icon: ClipboardCheck,
         iconTint: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
       },
-      ...(vipCount > 0
-        ? [
-            {
-              id: "vip" as const,
-              label: "VIP",
-              meta: `${vipCount} سؤال تفكير عليا`,
-              icon: Crown,
-              iconTint: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-            },
-          ]
-        : []),
+      // VIP tab intentionally hidden from student UI (700 questions remain safely stored in DB with category='vip')
       ...(showSectionsTab
         ? [
             {
