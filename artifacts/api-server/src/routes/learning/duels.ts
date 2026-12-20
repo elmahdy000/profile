@@ -36,6 +36,13 @@ import {
   type QuestionHistoryEntry,
 } from "./duel-selection";
 import {
+  XP_PER_LEVEL,
+  computeSpeedBonus,
+  computeXpProgress,
+  evaluateSprintFreezeEarned,
+  evaluateSurvivalState,
+} from "./duel-rules";
+import {
   getStudentTrack,
   matchStudentToStage,
   parseLessonSortOrder,
@@ -110,7 +117,6 @@ const LIVE_1V1_PER_QUESTION_MS = 25_000; // 25s per question anti-AFK timer in l
 const LIVE_1V1_GRACE_MS = 40_000; // 40s decisive countdown once the first player finishes live 1v1
 const UNIT_BLITZ_MAX_QUESTIONS = 15;
 const DEFERRED_CHALLENGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const XP_PER_LEVEL = 250;
 const DEFAULT_SUBJECT_AR = "البرمجة والذكاء الاصطناعي";
 const DEFAULT_SUBJECT_EN = "Programming & AI";
 
@@ -391,29 +397,6 @@ function isRowForStudentTrack(
   const isLang = cat.includes("لغات") || cat.includes("languages") || cat.includes("english");
   if (track === "en") return isLang;
   return !isLang;
-}
-
-function computeSpeedBonus(timeMs: number): number {
-  if (timeMs <= 6_000) return 5;
-  if (timeMs <= 12_000) return 4;
-  if (timeMs <= 18_000) return 3;
-  if (timeMs <= 25_000) return 2;
-  if (timeMs <= 35_000) return 1;
-  return 0;
-}
-
-function computeXpProgress(totalPoints: number) {
-  const safePts = Math.max(0, totalPoints || 0);
-  const xpLevel = Math.floor(safePts / XP_PER_LEVEL) + 1;
-  const xpInCurrentLevel = safePts % XP_PER_LEVEL;
-  const xpForNextLevel = XP_PER_LEVEL;
-  const xpProgressPercent = Math.round((xpInCurrentLevel / XP_PER_LEVEL) * 100);
-  return {
-    xpLevel,
-    xpInCurrentLevel,
-    xpForNextLevel,
-    xpProgressPercent,
-  };
 }
 
 function buildOrderMap(snapshot: DuelQuestionSnapshotItem[]): DuelParticipantOrderMap {
@@ -6268,30 +6251,13 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
         )
         .orderBy(asc(duelAnswersTable.displayIndex));
 
-      let hearts = 3;
-      let streak = 0;
-      let lastRecovered = false;
-      for (const h of history) {
-        lastRecovered = false;
-        if (h.isCorrect) {
-          streak += 1;
-          if (duel.mode === "survival" && streak % 5 === 0 && hearts > 0 && hearts < 3) {
-            hearts += 1;
-            lastRecovered = true;
-          }
-        } else {
-          streak = 0;
-          if (duel.mode === "survival") {
-            hearts = Math.max(0, hearts - 1);
-          }
-        }
-      }
       if (duel.mode === "survival") {
-        heartsLeft = hearts;
-        heartRecovered = lastRecovered;
+        const survival = evaluateSurvivalState(history);
+        heartsLeft = survival.heartsLeft;
+        heartRecovered = survival.heartRecovered;
       }
-      if (duel.mode === "sprint60" && isCorrect && streak > 0 && streak % 5 === 0) {
-        freezeEarned = true;
+      if (duel.mode === "sprint60") {
+        freezeEarned = evaluateSprintFreezeEarned(history, isCorrect);
       }
     }
 

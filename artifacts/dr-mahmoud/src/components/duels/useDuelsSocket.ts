@@ -102,7 +102,7 @@ export function useDuelsSocket(
       };
     };
 
-    const onOnline = () => {
+    const tryReconnectNow = () => {
       if (!disposed && (!ws || ws.readyState === WebSocket.CLOSED)) {
         retries = 0;
         if (reconnectTimer) {
@@ -113,12 +113,20 @@ export function useDuelsSocket(
       }
     };
 
-    window.addEventListener("online", onOnline);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        tryReconnectNow();
+      }
+    };
+
+    window.addEventListener("online", tryReconnectNow);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     connect();
 
     return () => {
       disposed = true;
-      window.removeEventListener("online", onOnline);
+      window.removeEventListener("online", tryReconnectNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (pingTimer) clearInterval(pingTimer);
       try {

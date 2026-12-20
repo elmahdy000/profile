@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const ts = require("typescript");
 
-function loadDuelSelection() {
-  const file = require.resolve("../artifacts/api-server/src/routes/learning/duel-selection.ts");
+function loadModule(relPath) {
+  const file = require.resolve(relPath);
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -17,7 +17,16 @@ function loadDuelSelection() {
   return exports;
 }
 
-const { selectSmartDuelItems, normalizeDuelPrompt } = loadDuelSelection();
+const { selectSmartDuelItems, normalizeDuelPrompt } = loadModule(
+  "../artifacts/api-server/src/routes/learning/duel-selection.ts",
+);
+const {
+  computeSpeedBonus,
+  computeXpProgress,
+  evaluateSurvivalState,
+  evaluateSprintFreezeEarned,
+  normalizeDuelRoomCode,
+} = loadModule("../artifacts/api-server/src/routes/learning/duel-rules.ts");
 
 function makePool(count, prefix = "Q") {
   return Array.from({ length: count }, (_, i) => ({
@@ -147,4 +156,92 @@ test("balanceTypes prioritizes true_false even when matching questions fill the 
     assert.equal(picked.filter((q) => q.type === "true_false").length, 2);
     assert.equal(picked.filter((q) => q.type === "mcq").length, 1);
   }
+});
+
+test("computeSpeedBonus steps down cleanly and rejects invalid timings", () => {
+  assert.equal(computeSpeedBonus(500), 5);
+  assert.equal(computeSpeedBonus(6_000), 5);
+  assert.equal(computeSpeedBonus(6_001), 4);
+  assert.equal(computeSpeedBonus(12_000), 4);
+  assert.equal(computeSpeedBonus(18_000), 3);
+  assert.equal(computeSpeedBonus(25_000), 2);
+  assert.equal(computeSpeedBonus(35_000), 1);
+  assert.equal(computeSpeedBonus(35_001), 0);
+  assert.equal(computeSpeedBonus(-100), 0);
+  assert.equal(computeSpeedBonus(Number.NaN), 0);
+});
+
+test("computeXpProgress computes levels and clamps invalid totals", () => {
+  assert.deepEqual(computeXpProgress(0), {
+    xpLevel: 1,
+    xpInCurrentLevel: 0,
+    xpForNextLevel: 250,
+    xpProgressPercent: 0,
+  });
+  assert.deepEqual(computeXpProgress(375), {
+    xpLevel: 2,
+    xpInCurrentLevel: 125,
+    xpForNextLevel: 250,
+    xpProgressPercent: 50,
+  });
+  assert.deepEqual(computeXpProgress(-50), {
+    xpLevel: 1,
+    xpInCurrentLevel: 0,
+    xpForNextLevel: 250,
+    xpProgressPercent: 0,
+  });
+});
+
+test("evaluateSurvivalState tracks heart loss, recovery capped at 3, and game over", () => {
+  const lostOne = evaluateSurvivalState([{ isCorrect: false }]);
+  assert.deepEqual(lostOne, { heartsLeft: 2, streak: 0, heartRecovered: false });
+
+  const recovered = evaluateSurvivalState([
+    { isCorrect: false },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+  ]);
+  assert.deepEqual(recovered, { heartsLeft: 3, streak: 5, heartRecovered: true });
+
+  const noOverheal = evaluateSurvivalState([
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+  ]);
+  assert.deepEqual(noOverheal, { heartsLeft: 3, streak: 5, heartRecovered: false });
+
+  const dead = evaluateSurvivalState([
+    { isCorrect: false },
+    { isCorrect: false },
+    { isCorrect: false },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+    { isCorrect: true },
+  ]);
+  assert.deepEqual(dead, { heartsLeft: 0, streak: 5, heartRecovered: false });
+});
+
+test("evaluateSprintFreezeEarned rewards every 5 consecutive correct answers", () => {
+  assert.equal(evaluateSprintFreezeEarned([{ isCorrect: true }], true), false);
+  const five = Array.from({ length: 5 }, () => ({ isCorrect: true }));
+  assert.equal(evaluateSprintFreezeEarned(five, true), true);
+  assert.equal(evaluateSprintFreezeEarned(five, false), false);
+  const broken = [...five, { isCorrect: false }, { isCorrect: true }];
+  assert.equal(evaluateSprintFreezeEarned(broken, true), false);
+});
+
+test("normalizeDuelRoomCode accepts only 4 digits", () => {
+  assert.equal(normalizeDuelRoomCode("1234"), "1234");
+  assert.equal(normalizeDuelRoomCode(" 12-34 "), "1234");
+  assert.equal(normalizeDuelRoomCode("123"), null);
+  assert.equal(normalizeDuelRoomCode("12345"), null);
+  assert.equal(normalizeDuelRoomCode(""), null);
+  assert.equal(normalizeDuelRoomCode(null), null);
 });
