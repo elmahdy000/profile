@@ -303,6 +303,7 @@ router.get("/learning/kholasa/materials", requireStudent, async (_req, res, next
           unit: questionBankTable.unit,
           lesson: questionBankTable.lesson,
           lessonId: questionBankTable.lessonId,
+          category: questionBankTable.category,
           qType: sql<string>`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
           cnt: sql<number>`count(*)::int`,
         })
@@ -312,6 +313,7 @@ router.get("/learning/kholasa/materials", requireStudent, async (_req, res, next
           questionBankTable.unit,
           questionBankTable.lesson,
           questionBankTable.lessonId,
+          questionBankTable.category,
           sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
         ),
       db
@@ -356,11 +358,13 @@ router.get("/learning/kholasa/materials", requireStudent, async (_req, res, next
       materials: filtered.map((m) => {
         let mcq = 0;
         let trueFalse = 0;
+        let vip = 0;
         for (const row of qbCounts) {
           if (row.stage !== m.stage || row.unit !== m.unit) continue;
           const matchesLesson = row.lesson === m.lesson || (m.videoId !== null && row.lessonId === m.videoId);
           if (!matchesLesson) continue;
-          if (row.qType === "true_false") trueFalse += Number(row.cnt) || 0;
+          if (row.category === "vip") vip += Number(row.cnt) || 0;
+          else if (row.qType === "true_false") trueFalse += Number(row.cnt) || 0;
           else mcq += Number(row.cnt) || 0;
         }
         const essay = essayMap.get(`${m.stage}||${m.unit}||${m.lesson}`) || 0;
@@ -368,7 +372,7 @@ router.get("/learning/kholasa/materials", requireStudent, async (_req, res, next
           ...m,
           isBookmarked: bookmarkedKeys.has(`lesson:${m.id}`),
           video: m.videoId ? videoById.get(m.videoId) ?? null : null,
-          questionCounts: { mcq, trueFalse, essay },
+          questionCounts: { mcq, trueFalse, essay, vip },
         };
       }),
     });
@@ -438,12 +442,16 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
     const [qbCountRows, essayCountRow] = await Promise.all([
       db
         .select({
+          category: questionBankTable.category,
           qType: sql<string>`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
           cnt: sql<number>`count(*)::int`,
         })
         .from(questionBankTable)
         .where(qbBaseCond)
-        .groupBy(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`),
+        .groupBy(
+          questionBankTable.category,
+          sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
+        ),
       db
         .select({ cnt: sql<number>`count(*)::int` })
         .from(essayQuestionBankTable)
@@ -454,9 +462,11 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
       mcq: 0,
       trueFalse: 0,
       essay: Number(essayCountRow[0]?.cnt) || 0,
+      vip: 0,
     };
     for (const r of qbCountRows) {
-      if (r.qType === "true_false") counts.trueFalse += Number(r.cnt) || 0;
+      if (r.category === "vip") counts.vip += Number(r.cnt) || 0;
+      else if (r.qType === "true_false") counts.trueFalse += Number(r.cnt) || 0;
       else counts.mcq += Number(r.cnt) || 0;
     }
 
@@ -552,6 +562,9 @@ router.get("/learning/kholasa/materials/:id/questions", requireStudent, async (r
 
     const qbConds = [
       qbBaseCond,
+      qTypeParam === "vip"
+        ? eq(questionBankTable.category, "vip")
+        : ne(questionBankTable.category, "vip"),
       qTypeParam === "true_false"
         ? sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') = 'true_false'`
         : sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') <> 'true_false'`,
@@ -1556,6 +1569,7 @@ router.get("/learning/kholasa/materials/:id/assessments", requireStudent, async 
           and(
             eq(questionBankTable.stage, material.stage),
             eq(questionBankTable.unit, material.unit),
+            ne(questionBankTable.category, "vip"),
             lessonMatchQb,
           ),
         )
@@ -2647,6 +2661,7 @@ router.get("/admin/learning/kholasa/materials", requireAdmin, async (_req, res, 
           unit: questionBankTable.unit,
           lesson: questionBankTable.lesson,
           lessonId: questionBankTable.lessonId,
+          category: questionBankTable.category,
           qType: sql<string>`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
           cnt: sql<number>`count(*)::int`,
         })
@@ -2656,6 +2671,7 @@ router.get("/admin/learning/kholasa/materials", requireAdmin, async (_req, res, 
           questionBankTable.unit,
           questionBankTable.lesson,
           questionBankTable.lessonId,
+          questionBankTable.category,
           sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq')`,
         ),
       db
@@ -2692,11 +2708,13 @@ router.get("/admin/learning/kholasa/materials", requireAdmin, async (_req, res, 
     const enriched = materials.map((m) => {
       let mcq = 0;
       let trueFalse = 0;
+      let vip = 0;
       for (const row of qbCounts) {
         if (row.stage !== m.stage || row.unit !== m.unit) continue;
         const matchesLesson = row.lesson === m.lesson || (m.videoId !== null && row.lessonId === m.videoId);
         if (!matchesLesson) continue;
-        if (row.qType === "true_false") trueFalse += Number(row.cnt) || 0;
+        if (row.category === "vip") vip += Number(row.cnt) || 0;
+        else if (row.qType === "true_false") trueFalse += Number(row.cnt) || 0;
         else mcq += Number(row.cnt) || 0;
       }
       const essay = essayMap.get(`${m.stage}||${m.unit}||${m.lesson}`) || 0;
@@ -2710,7 +2728,7 @@ router.get("/admin/learning/kholasa/materials", requireAdmin, async (_req, res, 
       return {
         ...m,
         video: m.videoId ? videoById.get(m.videoId) ?? null : null,
-        questionCounts: { mcq, trueFalse, essay },
+        questionCounts: { mcq, trueFalse, essay, vip },
         quizzesCount,
       };
     });
@@ -2752,6 +2770,7 @@ router.get("/admin/learning/kholasa/materials/:id/bundle", requireAdmin, async (
           and(
             eq(questionBankTable.stage, material.stage),
             eq(questionBankTable.unit, material.unit),
+            ne(questionBankTable.category, "vip"),
             lessonMatchQb,
           ),
         )

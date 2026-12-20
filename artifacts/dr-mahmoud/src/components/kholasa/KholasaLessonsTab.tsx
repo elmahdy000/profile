@@ -20,6 +20,7 @@ import {
   FileText,
   FolderOpen,
   ClipboardCheck,
+  Crown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -33,6 +34,7 @@ import { KholasaDefinitionsView } from "./KholasaDefinitionsView";
 import { KholasaExplanationView } from "./KholasaExplanationView";
 import { KholasaLessonQuestionsView } from "./KholasaLessonQuestionsView";
 import { KholasaLessonAssessmentsView } from "./KholasaLessonAssessmentsView";
+import { KholasaLessonVipView } from "./KholasaLessonVipView";
 import type { KholasaMaterial } from "./types";
 import type { Student } from "@/types/platform";
 
@@ -56,6 +58,7 @@ type LessonStudyTab =
   | "flashcards"
   | "questions"
   | "assessments"
+  | "vip"
   | "sections";
 
 export function KholasaLessonsTab({
@@ -306,6 +309,7 @@ export function KholasaLessonsTab({
       (activeMaterial.questionCounts?.mcq || 0) +
       (activeMaterial.questionCounts?.trueFalse || 0) +
       (activeMaterial.questionCounts?.essay || 0);
+    const vipCount = activeMaterial.questionCounts?.vip || 0;
 
     const showZatonaTab = isLanguagesTrack && hasZatonaContent(activeMaterial);
     const showSectionsTab = isLanguagesTrack && hasSections;
@@ -381,6 +385,17 @@ export function KholasaLessonsTab({
         icon: ClipboardCheck,
         iconTint: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
       },
+      ...(vipCount > 0
+        ? [
+            {
+              id: "vip" as const,
+              label: "VIP",
+              meta: `${vipCount} سؤال تفكير عليا`,
+              icon: Crown,
+              iconTint: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+            },
+          ]
+        : []),
       ...(showSectionsTab
         ? [
             {
@@ -433,7 +448,8 @@ export function KholasaLessonsTab({
                   const targetTab =
                     (!isLanguagesTrack && (studyTab === "sections" || studyTab === "summary")) ||
                     (studyTab === "sections" && !prevMaterial.structuredSections?.length) ||
-                    (studyTab === "summary" && !hasZatonaContent(prevMaterial))
+                    (studyTab === "summary" && !hasZatonaContent(prevMaterial)) ||
+                    (studyTab === "vip" && !(prevMaterial.questionCounts?.vip || 0))
                       ? pickDefaultStudyTab(prevMaterial)
                       : studyTab;
                   openLesson(prevMaterial, targetTab);
@@ -453,7 +469,8 @@ export function KholasaLessonsTab({
                   const targetTab =
                     (!isLanguagesTrack && (studyTab === "sections" || studyTab === "summary")) ||
                     (studyTab === "sections" && !nextMaterial.structuredSections?.length) ||
-                    (studyTab === "summary" && !hasZatonaContent(nextMaterial))
+                    (studyTab === "summary" && !hasZatonaContent(nextMaterial)) ||
+                    (studyTab === "vip" && !(nextMaterial.questionCounts?.vip || 0))
                       ? pickDefaultStudyTab(nextMaterial)
                       : studyTab;
                   openLesson(nextMaterial, targetTab);
@@ -632,6 +649,14 @@ export function KholasaLessonsTab({
             key={activeMaterial.id}
             materialId={activeMaterial.id}
             onStartQuizById={onStartQuizById}
+          />
+        )}
+
+        {studyTab === "vip" && (
+          <KholasaLessonVipView
+            key={activeMaterial.id}
+            materialId={activeMaterial.id}
+            initialCount={activeMaterial.questionCounts?.vip || 0}
           />
         )}
 

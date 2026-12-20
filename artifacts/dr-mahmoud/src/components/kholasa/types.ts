@@ -166,6 +166,7 @@ export interface KholasaMaterial {
     mcq: number;
     trueFalse: number;
     essay: number;
+    vip?: number;
   };
   quizzesCount?: number;
 }
