@@ -782,7 +782,20 @@ export function CenterBookingForm({ onSuccess, className = "" }: CenterBookingFo
               )}
 
               {/* Actions */}
-              <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+              <div className="flex flex-col gap-2.5 pt-2">
+                {bookingSuccessData.isNewStudent && bookingSuccessData.accessCode && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      const code = encodeURIComponent(bookingSuccessData.accessCode || "");
+                      setBookingSuccessData(null);
+                      window.location.href = `/onboarding-assessment?code=${code}`;
+                    }}
+                    className="w-full h-12 rounded-2xl bg-[#1677FF] hover:bg-[#1267DB] text-white font-black text-xs sm:text-sm shadow-lg shadow-[#1677FF]/30 flex items-center justify-center gap-2"
+                  >
+                    ابدأ تقييمك الشامل المجاني قبل التفعيل 🎯
+                  </Button>
+                )}
                 <Button
                   type="button"
                   onClick={() => {

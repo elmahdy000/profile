@@ -18,6 +18,7 @@ import progressCountersRouter from "./learning/progress-counters";
 import duelsRouter from "./learning/duels";
 import masteryRouter from "./learning/mastery";
 import diagnosticRouter from "./learning/diagnostic";
+import onboardingAssessmentRouter from "./learning/onboarding-assessment";
 import essayCoachRouter from "./learning/essay-coach";
 import nextSessionRouter from "./learning/next-session";
 
@@ -40,6 +41,7 @@ router.use(offlineVaultRouter);
 router.use(progressCountersRouter);
 router.use(duelsRouter);
 router.use(diagnosticRouter);
+router.use(onboardingAssessmentRouter);
 router.use(masteryRouter);
 router.use(essayCoachRouter);
 router.use(nextSessionRouter);
