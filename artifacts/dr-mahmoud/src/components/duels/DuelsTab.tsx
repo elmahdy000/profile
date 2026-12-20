@@ -369,6 +369,7 @@ export function DuelsTab({
     duelId: number;
     opponentId: number;
     opponentName: string;
+    unit?: string;
     lesson: string;
     expiresAt: string | null;
   } | null>(null);
@@ -1557,6 +1558,7 @@ export function DuelsTab({
           duelId: res.duelId,
           opponentId,
           opponentName: oppName,
+          unit: targetLesson.unit,
           lesson: res.lesson || targetLesson.lesson,
           expiresAt: res.expiresAt ?? null,
         });
@@ -2570,6 +2572,7 @@ export function DuelsTab({
                 تحدي مباشر من {incomingChallenge.challengerName}
               </p>
               <p className="text-xs text-muted-foreground truncate mt-0.5">
+                {incomingChallenge.unit ? `${incomingChallenge.unit} · ` : ""}
                 {incomingChallenge.lesson}
               </p>
             </div>
@@ -2604,6 +2607,7 @@ export function DuelsTab({
                 دعوتك وصلت لـ {outgoingChallenge.opponentName} — بانتظار قبوله...
               </p>
               <p className="text-xs text-muted-foreground truncate mt-0.5">
+                {outgoingChallenge.unit ? `${outgoingChallenge.unit} · ` : ""}
                 {outgoingChallenge.lesson} · أول ما يضغط قبول هتبدأ الجولة تلقائيًا!
               </p>
             </div>
@@ -3037,6 +3041,37 @@ export function DuelsTab({
             )}
           </div>
         )}
+
+        {/* Replay Notice when all unique questions in this lesson are already mastered */}
+        {(() => {
+          const playingCard = overview?.units
+            .flatMap((u) => u.lessons)
+            .find((l) => l.unit === duel.unit && l.lesson === duel.lesson);
+          const isFullyMasteredReplay = Boolean(
+            playingCard &&
+              playingCard.questionCount > 0 &&
+              (playingCard.remainingQuestionsCount ?? 1) === 0,
+          );
+          if (!isFullyMasteredReplay) return null;
+          return (
+            <div className="rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>أنت بتعيد أسئلة جاوبتها صح قبل كده — تقدر تكمّل للمراجعة أو تنتقل لدرس وتحدي جديد.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setView("map");
+                  void loadOverview(activeSubject || undefined);
+                }}
+                className="shrink-0 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 font-extrabold text-amber-900 dark:text-amber-100 cursor-pointer"
+              >
+                اختر درس تاني
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Brief Auto-Dismissing Feedback Pill */}
         {lastFeedback && (
@@ -3682,12 +3717,45 @@ export function DuelsTab({
               </Button>
             </div>
           ) : (
-            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-[#ECFDF5] dark:bg-emerald-500/15 p-3.5 flex items-center gap-2.5">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <p className="text-xs sm:text-sm font-extrabold text-emerald-800 dark:text-emerald-200">
-                عاش يا بطل! غطّيت 100% من أسئلة الدرس ده ({result.lessonCoverage.totalQuestions} سؤال) بالكامل!
-              </p>
-            </div>
+            (() => {
+              const allLessons = overview?.units.flatMap((u) => u.lessons) || [];
+              const nextRecLesson = allLessons.find(
+                (l) =>
+                  l.unlocked &&
+                  !(l.unit === result.unit && l.lesson === result.lesson) &&
+                  (l.remainingQuestionsCount ?? 1) > 0,
+              );
+              return (
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-[#ECFDF5] dark:bg-emerald-500/15 p-4 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs sm:text-sm font-extrabold text-emerald-800 dark:text-emerald-200">
+                        عاش يا بطل! جاوبت 100% من أسئلة الدرس ده ({result.lessonCoverage.totalQuestions} سؤال) صح!
+                      </p>
+                      <p className="text-[11px] sm:text-xs font-semibold text-emerald-700/90 dark:text-emerald-300/90 leading-relaxed">
+                        {nextRecLesson
+                          ? `نوصي بالانتقال لتحدي جديد في: ${nextRecLesson.unit} · ${nextRecLesson.lesson}. ولو حابب تعيد الدرس ده للمراجعة، تقدر عادي وهنعرفك إنك بتعيد أسئلة جاوبتها قبل كده.`
+                          : "ولو حابب تعيد الدرس ده للمراجعة، تقدر عادي وهنعرفك إنك بتعيد أسئلة جاوبتها قبل كده."}
+                      </p>
+                    </div>
+                  </div>
+                  {nextRecLesson && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setSelectedLesson(nextRecLesson);
+                        setView("lobby");
+                      }}
+                      className="w-full sm:w-auto rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs gap-1.5"
+                    >
+                      <Swords className="h-3.5 w-3.5" />
+                      <span>انتقل لتحدي: {nextRecLesson.lesson}</span>
+                    </Button>
+                  )}
+                </div>
+              );
+            })()
           )
         )}
 
@@ -4419,6 +4487,11 @@ export function DuelsTab({
                           )}
                           <span className="text-muted-foreground">· {fr.wins} فوز</span>
                         </p>
+                        {selectedLesson && (
+                          <p className="text-[10px] font-semibold text-muted-foreground truncate mt-0.5">
+                            التحدي على: {selectedLesson.unit} · {selectedLesson.lesson}
+                          </p>
+                        )}
                       </div>
                     </div>
                     {fr.isOnline && fr.inActiveChallenge ? (
@@ -4509,6 +4582,11 @@ export function DuelsTab({
                           ? `في ${opp.activeChallengeLabel || "تحدي"} دلوقتي`
                           : `${opp.wins} فوز · جاهز الآن`}
                       </p>
+                      {!opp.inActiveChallenge && selectedLesson && (
+                        <p className="text-[10.5px] font-semibold text-muted-foreground truncate mt-0.5">
+                          التحدي على: {selectedLesson.unit} · {selectedLesson.lesson}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <Button
@@ -5327,7 +5405,7 @@ export function DuelsTab({
                   >
                     {unlockedLessons.map((l) => (
                       <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
-                        التحدي على: {l.lesson}
+                        {l.unit} — {l.lesson}
                       </option>
                     ))}
                   </select>
@@ -5390,10 +5468,17 @@ export function DuelsTab({
                               )}
                               <span className="text-muted-foreground">· {peer.wins} فوز</span>
                             </div>
-                            {peer.waitingLesson && (
+                            {peer.waitingLesson ? (
                               <p className="text-[10px] font-bold text-[#2563EB] truncate mt-0.5">
-                                مستني في: {peer.waitingLesson}
+                                مستني في: {peer.waitingUnit ? `${peer.waitingUnit} · ` : ""}
+                                {peer.waitingLesson}
                               </p>
+                            ) : (
+                              waitingSpecific && (
+                                <p className="text-[10px] font-semibold text-muted-foreground truncate mt-0.5">
+                                  التحدي على: {waitingSpecific.unit} · {waitingSpecific.lesson}
+                                </p>
+                              )
                             )}
                           </div>
                         </div>
