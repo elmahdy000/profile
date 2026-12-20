@@ -259,7 +259,7 @@ async function cropAvatar(file: File): Promise<Blob> {
 
 
 export function getNotificationTarget(notification: { title: string; message: string; type?: string | null }): {
-  tab: "dashboard" | "next-session" | "lessons" | "essay-exams" | "summaries" | "files" | "quizzes" | "homework" | "self-assessment" | "profile" | "external";
+  tab: "dashboard" | "next-session" | "lessons" | "essay-exams" | "summaries" | "files" | "quizzes" | "homework" | "self-assessment" | "duels" | "profile" | "external";
   label: string;
   url?: string;
 } {
@@ -281,6 +281,20 @@ export function getNotificationTarget(notification: { title: string; message: st
     titleMsg.includes("تكريم")
   ) {
     return { tab: "external", label: "لوحة الشرف 🏆", url: "/honor-board" };
+  }
+
+  // 2.2. Duels & Challenges (must run BEFORE "درس" / "أسئلة" checks so challenge text routes to Duels)
+  if (
+    type.startsWith("duel") ||
+    type === "challenge" ||
+    titleMsg.includes("تحدي") ||
+    titleMsg.includes("تحدى") ||
+    titleMsg.includes("يتحداك") ||
+    titleMsg.includes("مبارزة") ||
+    titleMsg.includes("ساحة التحدي") ||
+    titleMsg.includes("ساحة الألعاب")
+  ) {
+    return { tab: "duels", label: "ساحة التحدي ⚔️" };
   }
 
   // 2.5. Next Session (الحصة الجاية)
@@ -2566,27 +2580,48 @@ export function StudentPlatform() {
                           </div>
                         ) : notifications.map((notification) => {
                           const target = getNotificationTarget(notification);
+                          const isDuel = target.tab === "duels";
                           return (
                             <div
                               key={notification.id}
-                              className="group mb-0.5 flex items-start gap-1.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800/60 p-2.5 transition-all hover:border-blue-500/30"
+                              className={`group mb-1 flex items-start gap-1.5 rounded-xl border p-3 transition-all ${
+                                isDuel
+                                  ? "bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-800/50 hover:border-emerald-500/50"
+                                  : "bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800/60 hover:border-blue-500/30"
+                              }`}
                             >
                               <button
                                 type="button"
                                 onClick={() => handleNotificationClick(notification)}
                                 className="flex-1 text-right flex items-start gap-2.5 cursor-pointer min-w-0"
                               >
-                                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-blue-600 animate-pulse" />
-                                <span className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between gap-1.5 mb-1">
-                                    <strong className="block text-[12.5px] font-bold text-foreground truncate">{notification.title}</strong>
-                                    <span className="shrink-0 text-[9.5px] font-extrabold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full flex items-center gap-1 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                                <span
+                                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full animate-pulse ${
+                                    isDuel ? "bg-emerald-500" : "bg-blue-600"
+                                  }`}
+                                />
+                                <span className="flex-1 min-w-0 space-y-1">
+                                  <strong className="block text-[12.5px] font-extrabold text-foreground leading-snug break-words">
+                                    <bdi>{notification.title}</bdi>
+                                  </strong>
+                                  <span className="block text-[11.5px] leading-5 text-muted-foreground break-words">
+                                    <bdi>{notification.message}</bdi>
+                                  </span>
+                                  <span className="pt-1 flex items-center justify-between gap-2">
+                                    <span
+                                      className={`shrink-0 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors ${
+                                        isDuel
+                                          ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 group-hover:bg-emerald-600 group-hover:text-white"
+                                          : "text-blue-600 dark:text-blue-400 bg-blue-500/10 group-hover:bg-blue-600 group-hover:text-white"
+                                      }`}
+                                    >
                                       <span>{target.label}</span>
                                       <ArrowLeft className="h-2.5 w-2.5" />
                                     </span>
-                                  </div>
-                                  <span className="block text-[11.5px] leading-5 text-muted-foreground line-clamp-2">{notification.message}</span>
-                                  <span className="mt-1 block text-[9.5px] text-muted-foreground/70">{new Date(notification.createdAt).toLocaleDateString("ar-EG")}</span>
+                                    <span className="text-[10px] text-muted-foreground/75 shrink-0">
+                                      {new Date(notification.createdAt).toLocaleDateString("ar-EG")}
+                                    </span>
+                                  </span>
                                 </span>
                               </button>
                               <button
