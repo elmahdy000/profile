@@ -5467,10 +5467,96 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.query.subject || ""), track);
-    const period = req.query.period === "all_time" ? "all_time" : "weekly";
+    const period =
+      req.query.period === "all_time"
+        ? "all_time"
+        : req.query.period === "last_week"
+          ? "last_week"
+          : "weekly";
     const weekKey = getCairoWeekKey();
 
     await ensureDuelProfile(student.id, subject, track);
+
+    if (period === "last_week") {
+      const lastWeekRows = await db.execute<{
+        student_id: number;
+        name: string;
+        avatar_url: string | null;
+        last_week_pts: number;
+        answered_cnt: number;
+        correct_cnt: number;
+        total_points: number;
+        wins: number;
+        losses: number;
+        current_streak: number;
+      }>(sql`
+        SELECT
+          st.id AS student_id,
+          st.name,
+          st.avatar_url,
+          COALESCE(sum(da.points_awarded), 0)::int AS last_week_pts,
+          count(da.id)::int AS answered_cnt,
+          sum(CASE WHEN da.is_correct THEN 1 ELSE 0 END)::int AS correct_cnt,
+          COALESCE(dp.total_points, 0)::int AS total_points,
+          COALESCE(dp.wins, 0)::int AS wins,
+          COALESCE(dp.losses, 0)::int AS losses,
+          COALESCE(dp.current_streak, 0)::int AS current_streak
+        FROM duel_answers da
+        INNER JOIN duels d ON d.id = da.duel_id
+        INNER JOIN students st ON st.id = da.student_id
+        LEFT JOIN duel_profiles dp
+          ON dp.student_id = st.id AND dp.subject = ${subject} AND dp.track = ${track}
+        WHERE d.subject = ${subject}
+          AND d.track = ${track}
+          AND st.status = 'approved'
+          AND da.answered_at >= (date_trunc('week', NOW() AT TIME ZONE 'Africa/Cairo') - INTERVAL '7 days') AT TIME ZONE 'Africa/Cairo'
+          AND da.answered_at <  date_trunc('week', NOW() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo'
+        GROUP BY st.id, st.name, st.avatar_url, dp.total_points, dp.wins, dp.losses, dp.current_streak
+        HAVING COALESCE(sum(da.points_awarded), 0) > 0
+        ORDER BY last_week_pts DESC, correct_cnt DESC, st.id ASC
+      `);
+
+      const rankedLastWeek = (lastWeekRows.rows || []).map((r, idx) => {
+        const answeredCount = Number(r.answered_cnt || 0);
+        const correctCount = Number(r.correct_cnt || 0);
+        const pts = Number(r.last_week_pts || 0);
+        const tot = Number(r.total_points || 0);
+        return {
+          studentId: Number(r.student_id),
+          name: r.name,
+          avatarUrl: r.avatar_url,
+          points: pts,
+          totalPoints: tot,
+          weeklyPoints: pts,
+          answeredCount,
+          correctCount,
+          accuracyPercent: answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0,
+          wins: Number(r.wins || 0),
+          losses: Number(r.losses || 0),
+          currentStreak: Number(r.current_streak || 0),
+          xpLevel: computeXpProgress(tot).xpLevel,
+          rank: idx + 1,
+        };
+      });
+
+      const myRankLw = rankedLastWeek.find((r) => r.studentId === student.id) ?? null;
+      const aheadLw = myRankLw && myRankLw.rank > 1 ? rankedLastWeek[myRankLw.rank - 2] : null;
+      const ptsToNextLw = aheadLw && myRankLw ? Math.max(1, aheadLw.points - myRankLw.points + 1) : 0;
+
+      res.json({
+        subject,
+        track,
+        period,
+        weekKey,
+        totalParticipants: rankedLastWeek.length,
+        top10: rankedLastWeek.slice(0, 100),
+        myRank: myRankLw,
+        nextRankNumber: aheadLw?.rank ?? null,
+        pointsToNextRank: ptsToNextLw,
+        weeklyAwards: { fastest: null, mistakeCloser: null, starCollector: null },
+      });
+      return;
+    }
 
     const rows = await db
       .select({

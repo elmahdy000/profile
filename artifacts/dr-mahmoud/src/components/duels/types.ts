@@ -299,7 +299,7 @@ export interface LeaderboardEntry {
 export interface DuelLeaderboardResponse {
   subject: string;
   track: "ar" | "en";
-  period: "weekly" | "all_time";
+  period: "weekly" | "last_week" | "all_time";
   weekKey: string;
   totalParticipants: number;
   top10: LeaderboardEntry[];

@@ -407,7 +407,7 @@ export function DuelsTab({
   const [loadingResult, setLoadingResult] = useState(false);
 
   // Leaderboard state
-  const [leaderboardPeriod, setLeaderboardPeriod] = useState<"weekly" | "all_time">("weekly");
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<"weekly" | "last_week" | "all_time">("weekly");
   const [leaderboard, setLeaderboard] = useState<DuelLeaderboardResponse | null>(null);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
   const celebratedDuelIdRef = useRef<number | null>(null);
@@ -648,7 +648,7 @@ export function DuelsTab({
   );
 
   const loadLeaderboard = useCallback(
-    async (subject: string, period: "weekly" | "all_time") => {
+    async (subject: string, period: "weekly" | "last_week" | "all_time") => {
       setLoadingLeaderboard(true);
       try {
         const qs = new URLSearchParams({ subject, period }).toString();
@@ -4739,14 +4739,14 @@ export function DuelsTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-card border border-border/80 p-1 shadow-xs">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-card border border-border/80 p-1 shadow-xs">
           <button
             type="button"
             onClick={() => {
               setLeaderboardPeriod("weekly");
               if (activeSubject) void loadLeaderboard(activeSubject, "weekly");
             }}
-            className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
+            className={`rounded-xl py-2.5 px-1 text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer ${
               leaderboardPeriod === "weekly"
                 ? "bg-[#2563EB] text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -4757,10 +4757,24 @@ export function DuelsTab({
           <button
             type="button"
             onClick={() => {
+              setLeaderboardPeriod("last_week");
+              if (activeSubject) void loadLeaderboard(activeSubject, "last_week");
+            }}
+            className={`rounded-xl py-2.5 px-1 text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer ${
+              leaderboardPeriod === "last_week"
+                ? "bg-amber-500 text-white shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            أبطال الأسبوع اللي فات
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setLeaderboardPeriod("all_time");
               if (activeSubject) void loadLeaderboard(activeSubject, "all_time");
             }}
-            className={`rounded-xl py-2.5 text-xs font-extrabold transition-all ${
+            className={`rounded-xl py-2.5 px-1 text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer ${
               leaderboardPeriod === "all_time"
                 ? "bg-[#2563EB] text-white shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -4769,6 +4783,64 @@ export function DuelsTab({
             كل الأوقات
           </button>
         </div>
+
+        {/* New Week Reassurance Banner */}
+        {leaderboardPeriod === "weekly" && (
+          <div className="rounded-2xl border border-amber-300/70 dark:border-amber-500/35 bg-gradient-to-l from-amber-50 to-orange-50/60 dark:from-amber-500/15 dark:to-orange-500/10 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs sm:text-sm font-black text-foreground flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+                بدأنا أسبوع جديد وتحدّي جديد!
+              </p>
+              <p className="text-[11px] text-muted-foreground font-semibold leading-relaxed">
+                نقاطكم الكلية محفوظة 100% في تبويب «كل الأوقات» — يلا نبدأ المنافسة من جديد!
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLeaderboardPeriod("last_week");
+                if (activeSubject) void loadLeaderboard(activeSubject, "last_week");
+              }}
+              className="shrink-0 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-[11px] font-black cursor-pointer"
+            >
+              شوف أبطال الأسبوع اللي فات
+            </button>
+          </div>
+        )}
+
+        {/* Standout Last Week Champions Hero */}
+        {leaderboardPeriod === "last_week" && (
+          <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/40 bg-gradient-to-bl from-amber-500 via-amber-500 to-orange-500 text-white p-5 space-y-3 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-black">
+                  <Crown className="h-3.5 w-3.5" />
+                  تكريم رسمي · كل أبطال الأسبوع اللي فات
+                </span>
+                <h2 className="text-lg sm:text-xl font-black">
+                  عاش يا وحوش الأسبوع اللي فات!
+                </h2>
+                <p className="text-xs sm:text-[13px] text-white/95 leading-relaxed font-semibold">
+                  مجهودكم محفوظ بالكامل في رصيدكم الكلي 100%! بدأنا أسبوع جديد وتحدّي جديد للكل — الكل يبدأ من أول السطر في ترتيب الأسبوع عشان المنافسة تفضل مولّعة والكل عنده فرصة يتصدّر!
+                </p>
+              </div>
+              <Trophy className="h-10 w-10 text-amber-100 shrink-0 hidden sm:block" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] font-extrabold bg-black/15 rounded-xl px-3 py-1.5">
+                {leaderboard?.totalParticipants ?? 0} بطل شارك الأسبوع اللي فات
+              </span>
+              <button
+                type="button"
+                onClick={() => setView("map")}
+                className="rounded-xl bg-white text-amber-700 hover:bg-amber-50 px-3.5 py-1.5 text-xs font-black cursor-pointer shadow-xs"
+              >
+                ابدأ تحدّي الأسبوع الجديد
+              </button>
+            </div>
+          </div>
+        )}
 
         {loadingLeaderboard ? (
           <div className="py-16 grid place-items-center">
