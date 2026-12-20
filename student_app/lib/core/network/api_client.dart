@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import '../storage/storage_service.dart';
 import 'result.dart';
 
@@ -56,6 +57,20 @@ class ApiClient {
       return _handleResponse(response);
     } catch (e) {
       return Failure('تعذر الاتصال بالخادم: $e');
+    }
+  }
+
+  Future<Result<dynamic>> uploadEssayPhoto(String url, List<int> bytes, String type) async {
+    try {
+      final headers = _buildHeaders()..remove('Content-Type');
+      final request = http.MultipartRequest('POST', Uri.parse(url))
+        ..headers.addAll(headers)
+        ..files.add(http.MultipartFile.fromBytes('image', bytes,
+          filename: 'answer.$type', contentType: MediaType('image', type)));
+      final response = await _client.send(request).timeout(_timeout);
+      return _handleResponse(await http.Response.fromStream(response).timeout(_timeout));
+    } catch (_) {
+      return const Failure('تعذّر رفع الصورة. حاول مرة أخرى.');
     }
   }
 

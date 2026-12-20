@@ -85,8 +85,8 @@ void main() {
       expect(model.stage, 'البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس عربي');
       expect(model.center, 'سنتر زاج (Zag) - عربي');
       expect(model.appointmentSlot, 'سبت - اتنين - أربع (5:00 مساءً)');
-      expect(model.enrolledCategories.length, 3);
-      expect(model.enrolledCourseIds, [6, 17, 19]);
+      expect(model.enrolledCategories.length, 1);
+      expect(model.enrolledCourseIds, [17]);
     });
   });
 

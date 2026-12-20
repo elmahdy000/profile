@@ -50,6 +50,7 @@ import {
   CalendarDays,
   Swords,
   Headphones,
+  Bot,
 } from "lucide-react";
 import {
   formatExamDayAndTime,
@@ -130,6 +131,10 @@ const DiagnosticAssessmentTab = lazy(() =>
 );
 const MastabaTab = lazy(() =>
   import("./tabs/MastabaTab").then((m) => ({ default: m.MastabaTab })),
+);
+
+const EduTab = lazy(() =>
+  import("./tabs/EduTab").then((m) => ({ default: m.EduTab })),
 );
 
 function TabSuspenseFallback() {
@@ -432,6 +437,7 @@ export type PlatformTab =
   | "solved-questions"
   | "duels"
   | "diagnostic"
+  | "edu"
   | "mistakes"
   | "essay-exams"
   | "summaries"
@@ -477,6 +483,10 @@ export function resolveTabFromPath(pathname: string): PlatformTab {
       return "diagnostic";
     case "mistakes":
       return "mistakes";
+    case "edu":
+    case "mastery":
+    case "edu-map":
+      return "edu";
     case "essay-exams":
     case "essay":
     case "essays":
@@ -537,6 +547,7 @@ export function StudentPlatform() {
       "solved-questions": "سجل ما تم حله",
       duels: "ساحة التنافس الفردي (1 ضد 1)",
       diagnostic: "التقييم الشامل وخطة المذاكرة",
+      edu: "إيدو — خريطة الإتقان والتدريب العلاجي",
       mastaba: "قعدة المصطبة — الزتونة الصوتية",
       mistakes: "ركن غلطاتي والتشخيص الذكي",
       "essay-exams": "الامتحانات المقالية",
@@ -576,6 +587,8 @@ export function StudentPlatform() {
   const [autoOpenSummaryUpload, setAutoOpenSummaryUpload] = useState(false);
   const [initialVideoId, setInitialVideoId] = useState<number | null>(null);
   const [kholasaTarget, setKholasaTarget] = useState<{ unit: string | null; lesson: string | null } | null>(null);
+  const [eduDrillKey, setEduDrillKey] = useState<string | null>(null);
+  const clearEduDrillKey = useCallback(() => setEduDrillKey(null), []);
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<number, boolean>>({});
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
   const [unresolvedMistakesCount, setUnresolvedMistakesCount] = useState(0);
@@ -2046,6 +2059,7 @@ export function StudentPlatform() {
     ["solved-questions", "ما تم حله", ClipboardCheck],
     ...(canAccessDuelsBeta ? ([["duels", "التنافس (1 ضد 1)", Swords]] as const) : []),
     ["mistakes", "ركن غلطاتي", Target],
+    ["edu", "إيدو وتدريب علاجي", Bot],
     ["essay-exams", "الامتحانات المقالية", FileEdit],
     ["quizzes", "الاختبارات الدورية", ClipboardCheck],
     ["summaries", "مذكراتي وتلخيصاتي", FileText],
@@ -2097,6 +2111,7 @@ export function StudentPlatform() {
           ? [{ id: "duels" as const, label: "التنافس (1 ضد 1)", icon: Swords }]
           : []),
         { id: "mistakes" as const, label: "ركن غلطاتي", icon: Target },
+        { id: "edu" as const, label: "إيدو وتدريب علاجي", icon: Bot },
       ],
     },
     {
@@ -2121,6 +2136,7 @@ export function StudentPlatform() {
     "solved-questions": "سجل ما تم حله",
     duels: "التنافس (1 ضد 1)",
     diagnostic: "التقييم الشامل وخطة المذاكرة",
+    edu: "إيدو — خريطة الإتقان",
     mistakes: "ركن غلطاتي",
     "essay-exams": "الامتحانات المقالية",
     quizzes: "الاختبارات الدورية",
@@ -2428,6 +2444,7 @@ export function StudentPlatform() {
                   {tab === "kholasa" && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "question-search" && <Search className="h-3.5 w-3.5 text-primary" />}
                   {tab === "mistakes" && <Target className="h-3.5 w-3.5 text-rose-500" />}
+                  {tab === "edu" && <Bot className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />}
                   {tab === "homework" && <BookCheck className="h-3.5 w-3.5 text-amber-500" />}
                   {tab === "quizzes" && <ClipboardCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
                   {tab === "essay-exams" && <FileEdit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />}
@@ -2839,6 +2856,28 @@ export function StudentPlatform() {
                   onOpenMistakes={() => setTab("mistakes")}
                   onOpenDuels={() => setTab("duels")}
                   onOpenEssayCoach={openEduCoach}
+                />
+              </Suspense>
+            </PaidGate>
+          ) : tab === "edu" ? (
+            <PaidGate
+              isUnpaid={isUnpaid}
+              title="إيدو — خريطة الإتقان والتدريب العلاجي"
+              description="تم قفل خريطة إتقان الدروس والتدريب العلاجي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
+              onGoToPreview={() => setTab("lessons")}
+              onOpenPayment={() => setShowPaymentModal(true)}
+            >
+              <Suspense fallback={<TabSuspenseFallback />}>
+                <EduTab
+                  studentName={student.name}
+                  initialDrillKey={eduDrillKey}
+                  onInitialDrillHandled={clearEduDrillKey}
+                  onOpenKholasaLesson={(unit, lesson) => {
+                    setKholasaTarget({ unit, lesson });
+                    setTab("kholasa");
+                  }}
+                  onOpenEssayCoach={openEduCoach}
+                  onNavigateTab={(target) => setTab(target as PlatformTab)}
                 />
               </Suspense>
             </PaidGate>
@@ -4260,6 +4299,10 @@ export function StudentPlatform() {
           sidebarOpen,
         )}
         onNavigateTab={(target) => setTab(target as PlatformTab)}
+        onOpenEduDrill={(lessonKey) => {
+          setEduDrillKey(lessonKey);
+          setTab("edu");
+        }}
         onOpenKholasaLesson={(unit, lesson) => {
           setKholasaTarget({ unit, lesson });
           setTab("kholasa");

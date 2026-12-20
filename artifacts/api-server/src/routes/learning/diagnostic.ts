@@ -1806,6 +1806,11 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         ? "كل حاجة تمام ومفيش عليك واجبات ولا أخطاء متأخرة!"
         : topSummaryTitles.join(" + ");
 
+    const weeklyActivity = Array.from({ length: 7 }, (_, index) => {
+      const dayKey = shiftCairoDayKey(6 - index);
+      return { dayKey, count: dayCounts.get(dayKey) ?? 0 };
+    });
+
     res.json({
       track,
       unresolvedMistakes,
@@ -1836,6 +1841,7 @@ router.get("/learning/edu/status", requireStudent, async (req, res, next) => {
         : null,
       missingChecklist: topChecklist,
       missingSummaryText,
+      weeklyActivity,
     });
   } catch (err) {
     next(err);

@@ -307,7 +307,7 @@ class ProfileView extends StatelessWidget {
                         // Essay Exams Link
                         _buildAccountItem(
                           icon: Icons.assignment_outlined,
-                          title: 'الامتحانات المقالية',
+                          title: 'المدرّس الذكي والامتحانات المقالية',
                           isAction: true,
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) => const EssayExamsView()),

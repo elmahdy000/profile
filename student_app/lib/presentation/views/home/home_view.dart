@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/edu_today.dart';
 import 'package:provider/provider.dart';
 import 'package:student_app/core/constants/app_colors.dart';
 import 'package:student_app/core/constants/app_icons.dart';
@@ -273,6 +274,10 @@ class _HomeViewState extends State<HomeView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if(student!=null)...[
+                        EduToday(key:ValueKey(student.id),name:student.name.trim().split(RegExp(r'\s+')).first),
+                        const SizedBox(height:16),
+                      ],
                       // Continue Learning Hero Card
                       _buildContinueLearningCard(context, primaryCourse, primaryCourseTitle),
 

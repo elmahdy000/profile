@@ -36,6 +36,8 @@ import {EduToday} from "./EduToday";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { EDU_TEXTBOOK_COMPARISONS } from "./eduComparisons";
 import { pickEduMotivation, type EduGender } from "./eduMotivations";
+import { isEnglishText, speakTerm } from "./eduSpeech";
+import { lessonKeyOf } from "./eduMastery";
 
 interface EduCompanionProps {
   slot?:HTMLDivElement|null;
@@ -46,6 +48,7 @@ interface EduCompanionProps {
   isHidden?: boolean;
   onNavigateTab: (tab: string) => void;
   onOpenKholasaLesson: (unit: string, lesson: string) => void;
+  onOpenEduDrill: (lessonKey: string) => void;
 }
 
 interface EduMissingItem {
@@ -124,30 +127,10 @@ interface EduQuickQuestion {
   fromWeakLesson: boolean;
 }
 
-function isEnglishText(text?: string | null): boolean {
-  if (!text) return false;
-  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
-  const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
-  return latin > 0 && latin >= arabic;
-}
-
 function getFirstName(fullName: string): string {
   const clean = String(fullName || "").trim();
   if (!clean) return "يا بطل";
   return clean.split(/\s+/)[0] || "يا بطل";
-}
-
-function speakTerm(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = isEnglishText(text) ? "en-US" : "ar-EG";
-    utter.rate = isEnglishText(text) ? 0.92 : 0.98;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Non-fatal on browsers without speech voices
-  }
 }
 
 function formatTimerMMSS(sec: number): string {
@@ -244,6 +227,7 @@ export function EduCompanion({
   isHidden = false,
   onNavigateTab,
   onOpenKholasaLesson,
+  onOpenEduDrill,
 }: EduCompanionProps) {
   const [busyInActivity, setBusyInActivity] = useState(false);
   const [open, setOpen] = useState(false);
@@ -1736,23 +1720,65 @@ export function EduCompanion({
 
                           {/* Weakest Lesson Quick Jump */}
                           {status?.weakestLesson && status.weakestLesson.pct < 80 && (
-                            <div className="rounded-2xl border border-border bg-background p-3 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-[11px] text-muted-foreground font-bold">أضعف درس عندك ({status.weakestLesson.pct}%)</p>
-                                <p className="text-xs font-extrabold text-foreground truncate">{status.weakestLesson.lesson}</p>
+                            <div className="rounded-2xl border border-border bg-background p-3 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[11px] text-muted-foreground font-bold">أضعف درس عندك ({status.weakestLesson.pct}%)</p>
+                                  <p className="text-xs font-extrabold text-foreground truncate">{status.weakestLesson.lesson}</p>
+                                </div>
+                                <span className="shrink-0 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200/70 px-2 py-0.5 text-[10px] font-black">
+                                  محتاج تقوية
+                                </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpen(false);
-                                  onOpenKholasaLesson(status.weakestLesson!.unit, status.weakestLesson!.lesson);
-                                }}
-                                className="shrink-0 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 border border-blue-200/70 px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer"
-                              >
-                                افتح الزتونة
-                              </button>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpen(false);
+                                    onOpenKholasaLesson(status.weakestLesson!.unit, status.weakestLesson!.lesson);
+                                  }}
+                                  className="rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 border border-blue-200/70 px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer"
+                                >
+                                  اسمع الزتونة
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpen(false);
+                                    onOpenEduDrill(
+                                      lessonKeyOf(status.weakestLesson!.unit, status.weakestLesson!.lesson),
+                                    );
+                                  }}
+                                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white px-2.5 py-1.5 text-[11px] font-extrabold cursor-pointer"
+                                >
+                                  تدرّب عليه ⚡
+                                </button>
+                              </div>
                             </div>
                           )}
+
+                          {/* Mastery Map Shortcut */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpen(false);
+                              onNavigateTab("edu");
+                            }}
+                            className="w-full rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-gradient-to-l from-emerald-50 via-teal-50/60 to-blue-50/40 dark:from-emerald-500/15 dark:via-teal-500/10 dark:to-blue-500/10 p-3 text-right hover:brightness-98 transition cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                                <Compass className="h-4 w-4 text-emerald-600 shrink-0" />
+                                خريطة إتقانك وتدريب علاجي 🗺️
+                              </p>
+                              <p className="text-[10px] text-muted-foreground mt-0.5">
+                                شوف مستواك في كل درس وابدأ تدريب بأسئلة مخصصة لنقاط ضعفك
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-xl bg-emerald-600 text-white px-2.5 py-1 text-[10px] font-black">
+                              افتح
+                            </span>
+                          </button>
                         </>
                       )}
 
