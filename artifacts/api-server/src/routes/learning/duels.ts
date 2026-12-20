@@ -125,6 +125,7 @@ function getActiveChallengeModeLabel(mode: string | null | undefined): string {
       return "بطولة جماعية";
     case "survival":
       return "تحدي الـ 3 قلوب";
+    case "sprint60":
     case "sprint_60":
       return "سباق 60 ثانية";
     case "millionaire":
@@ -3264,6 +3265,14 @@ router.get("/learning/duels/group/:id/state", requireStudent, requireDuelsAccess
 router.post("/learning/duels/group/:id/answer", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
+    const rate = checkAnswerRateLimit(student.id);
+    if (!rate.allowed) {
+      res.status(429).json({
+        error: "سرعة إرسال الإجابات غير طبيعية، يرجى الانتظار لحظة.",
+        retryAfterMs: rate.retryAfterMs,
+      });
+      return;
+    }
     const duelId = Number(req.params.id);
     const displayIndex = Number(req.body?.displayIndex);
     const timedOut = Boolean(req.body?.timedOut);
@@ -8031,5 +8040,43 @@ router.get("/learning/duels/guest/me", requireStudent, async (req, res, next) =>
   }
 });
 
+
+// Periodic cleanup for in-memory rate limits, room indexes, and guest counters
+const duelCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  const todayKey = getCairoDayKey();
+  for (const [k, v] of privateLiveRooms.entries()) {
+    if (v.expiresAt <= now) {
+      privateLiveRooms.delete(k);
+      roomHostLastSeen.delete(v.duelId);
+    }
+  }
+  for (const [duelId, lastSeen] of roomHostLastSeen.entries()) {
+    if (now - lastSeen > PRIVATE_ROOM_TTL_MS * 2) roomHostLastSeen.delete(duelId);
+  }
+  for (const [studentId, state] of answerRateState.entries()) {
+    if (now - state.lastAt > 5 * 60_000) answerRateState.delete(studentId);
+  }
+  for (const [key, entry] of guestEndpointRate.entries()) {
+    if (entry.resetAt <= now) guestEndpointRate.delete(key);
+  }
+  for (const [ip, entry] of guestIpDailyAccounts.entries()) {
+    if (entry.dayKey !== todayKey) guestIpDailyAccounts.delete(ip);
+  }
+  for (const [ip, entry] of guestIpDailyJoins.entries()) {
+    if (entry.dayKey !== todayKey) guestIpDailyJoins.delete(ip);
+  }
+  if (roomScopeMeta.size > 2000) {
+    for (const key of Array.from(roomScopeMeta.keys()).slice(0, roomScopeMeta.size - 1000)) {
+      roomScopeMeta.delete(key);
+    }
+  }
+  if (groupBattleMeta.size > 2000) {
+    for (const key of Array.from(groupBattleMeta.keys()).slice(0, groupBattleMeta.size - 1000)) {
+      groupBattleMeta.delete(key);
+    }
+  }
+}, 10 * 60_000);
+duelCleanupTimer.unref?.();
 
 export default router;

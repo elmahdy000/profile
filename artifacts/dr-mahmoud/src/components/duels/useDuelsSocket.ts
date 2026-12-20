@@ -34,6 +34,16 @@ export function useDuelsSocket(
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
     let disposed = false;
+    let retries = 0;
+    const MAX_RETRIES = 10;
+
+    const scheduleReconnect = () => {
+      if (disposed || retries >= MAX_RETRIES) return;
+      const base = Math.min(30_000, 3000 * 2 ** retries);
+      const delay = Math.round(base * (0.85 + Math.random() * 0.3));
+      retries += 1;
+      reconnectTimer = window.setTimeout(connect, delay);
+    };
 
     const connect = () => {
       if (disposed) return;
@@ -43,21 +53,20 @@ export function useDuelsSocket(
         params.set("token", tokenOverride);
       } else {
         const token = localStorage.getItem("dr_mahmoud_student_token") || "";
-        const code = localStorage.getItem("dr_mahmoud_student_code") || "";
         if (token) params.set("token", token);
-        if (code) params.set("accessCode", code);
       }
 
       const url = `${protocol}//${window.location.host}/ws/duels${params.toString() ? `?${params.toString()}` : ""}`;
       try {
         ws = new WebSocket(url);
       } catch {
-        reconnectTimer = window.setTimeout(connect, 3000);
+        scheduleReconnect();
         return;
       }
 
       ws.onopen = () => {
         if (disposed) return;
+        retries = 0;
         setConnected(true);
         pingTimer = window.setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) {
@@ -81,9 +90,7 @@ export function useDuelsSocket(
           clearInterval(pingTimer);
           pingTimer = null;
         }
-        if (!disposed) {
-          reconnectTimer = window.setTimeout(connect, 3000);
-        }
+        scheduleReconnect();
       };
 
       ws.onerror = () => {
@@ -95,10 +102,23 @@ export function useDuelsSocket(
       };
     };
 
+    const onOnline = () => {
+      if (!disposed && (!ws || ws.readyState === WebSocket.CLOSED)) {
+        retries = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        connect();
+      }
+    };
+
+    window.addEventListener("online", onOnline);
     connect();
 
     return () => {
       disposed = true;
+      window.removeEventListener("online", onOnline);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (pingTimer) clearInterval(pingTimer);
       try {

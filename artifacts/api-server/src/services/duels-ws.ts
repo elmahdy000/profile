@@ -1,19 +1,26 @@
 import { createHash } from "crypto";
 import type { Server as HttpServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
 import { db, siteSettingsTable, studentSessionsTable, studentsTable } from "@workspace/db";
 import { logger } from "../lib/logger";
 
+let cachedDuelsPublicWs: { value: boolean; fetchedAt: number } | null = null;
 async function isDuelsPublicInDb(): Promise<boolean> {
   if (process.env.DUELS_PUBLIC_ENABLED === "true") return true;
+  const now = Date.now();
+  if (cachedDuelsPublicWs && now - cachedDuelsPublicWs.fetchedAt < 5_000) {
+    return cachedDuelsPublicWs.value;
+  }
   try {
     const [row] = await db
       .select({ value: siteSettingsTable.value })
       .from(siteSettingsTable)
       .where(eq(siteSettingsTable.key, "duels_public_enabled"))
       .limit(1);
-    return row?.value === "true";
+    const enabled = row?.value === "true";
+    cachedDuelsPublicWs = { value: enabled, fetchedAt: now };
+    return enabled;
   } catch {
     return false;
   }
@@ -97,10 +104,9 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
     const parsedUrl = new URL(urlStr, "http://localhost");
     const cookies = parseCookies(cookieHeader);
     const token =
-      parsedUrl.searchParams.get("token")?.trim() ||
       cookies["student_session"] ||
+      parsedUrl.searchParams.get("token")?.trim() ||
       "";
-    const accessCode = parsedUrl.searchParams.get("accessCode")?.trim() || "";
 
     if (token) {
       const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -130,25 +136,6 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
       }
     }
 
-    if (accessCode) {
-      const [student] = await db
-        .select({ id: studentsTable.id, accessCode: studentsTable.accessCode })
-        .from(studentsTable)
-        .where(
-          and(
-            sql`LOWER(TRIM(${studentsTable.accessCode})) = LOWER(${accessCode})`,
-            eq(studentsTable.status, "approved"),
-          ),
-        )
-        .limit(1);
-      if (student?.id) {
-        const code = String(student.accessCode || "").trim().toUpperCase();
-        if ((await isDuelsPublicInDb()) || code.startsWith("DUEL-TEST-") || code.startsWith("DUEL-DEMO-")) {
-          return student.id;
-        }
-      }
-    }
-
     return null;
   } catch (err) {
     logger.warn({ err }, "Duels WS auth failed");
@@ -161,6 +148,33 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
 
   const wss = new WebSocketServer({ noServer: true });
   wssInstance = wss;
+
+  // Heartbeat to evict dead/ghost mobile connections
+  const aliveSockets = new WeakMap<WebSocket, boolean>();
+  const heartbeat = setInterval(() => {
+    for (const [studentId, sockets] of studentSockets.entries()) {
+      for (const ws of sockets) {
+        if (aliveSockets.get(ws) === false) {
+          sockets.delete(ws);
+          try {
+            ws.terminate();
+          } catch {
+            // ignore
+          }
+          continue;
+        }
+        aliveSockets.set(ws, false);
+        try {
+          ws.ping();
+        } catch {
+          sockets.delete(ws);
+        }
+      }
+      if (sockets.size === 0) studentSockets.delete(studentId);
+    }
+  }, 30_000);
+  heartbeat.unref?.();
+  wss.on("close", () => clearInterval(heartbeat));
 
   server.on("upgrade", (request, socket, head) => {
     const reqUrl = request.url || "";
@@ -188,6 +202,10 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
       studentSockets.set(studentId, set);
     }
     set.add(ws);
+    aliveSockets.set(ws, true);
+    ws.on("pong", () => {
+      aliveSockets.set(ws, true);
+    });
 
     safeSend(ws, { type: "duel:connected", payload: { studentId, connectedAt: Date.now() } });
     schedulePresenceBroadcast();

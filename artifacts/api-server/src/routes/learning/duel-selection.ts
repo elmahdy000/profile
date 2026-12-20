@@ -106,11 +106,16 @@ export function selectSmartDuelItems<T>(
     const tfPool = shuffleSlice(byType.true_false);
     const mcqPool = shuffleSlice(byType.mcq);
 
-    while (out.length < need && matchPool.length > 0 && out.length < 2) {
+    let matchAdded = 0;
+    while (out.length < need && matchPool.length > 0 && matchAdded < 2) {
       out.push(matchPool.pop()!);
+      matchAdded += 1;
     }
-    while (out.length < need && tfPool.length > 0 && out.length < Math.min(4, Math.ceil(need * 0.35))) {
+    let tfAdded = 0;
+    const tfTarget = Math.min(4, Math.ceil(need * 0.35));
+    while (out.length < need && tfPool.length > 0 && tfAdded < tfTarget) {
       out.push(tfPool.pop()!);
+      tfAdded += 1;
     }
     const remainder = shuffleSlice([...mcqPool, ...tfPool, ...matchPool]);
     while (out.length < need && remainder.length > 0) {

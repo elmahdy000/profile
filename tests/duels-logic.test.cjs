@@ -124,3 +124,27 @@ test("falls back gracefully to full pool when lesson has fewer questions than li
     [1, 2, 3, 4, 5],
   );
 });
+
+test("balanceTypes prioritizes true_false even when matching questions fill the first 2 slots", () => {
+  const pool = [
+    { item: { id: 1, type: "matching" }, id: 1, type: "matching", prompt: "Match 1" },
+    { item: { id: 2, type: "matching" }, id: 2, type: "matching", prompt: "Match 2" },
+    { item: { id: 3, type: "true_false" }, id: 3, type: "true_false", prompt: "TF 1" },
+    { item: { id: 4, type: "true_false" }, id: 4, type: "true_false", prompt: "TF 2" },
+    ...Array.from({ length: 10 }, (_, i) => ({
+      item: { id: 10 + i, type: "mcq" },
+      id: 10 + i,
+      type: "mcq",
+      prompt: `MCQ ${i + 1}`,
+    })),
+  ];
+  for (let trial = 0; trial < 20; trial++) {
+    const picked = selectSmartDuelItems(pool, new Map(), new Set(), 5, {
+      balanceTypes: true,
+    });
+    assert.equal(picked.length, 5);
+    assert.equal(picked.filter((q) => q.type === "matching").length, 2);
+    assert.equal(picked.filter((q) => q.type === "true_false").length, 2);
+    assert.equal(picked.filter((q) => q.type === "mcq").length, 1);
+  }
+});
