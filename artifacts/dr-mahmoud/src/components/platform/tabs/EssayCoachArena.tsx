@@ -802,40 +802,49 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                           : "border-rose-300 dark:border-rose-500/40 bg-rose-50/60 dark:bg-rose-500/10"
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-right">
                     <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-xl px-3 py-1.5 text-sm font-black text-white ${
-                          gradeResult.engine === "self_compare"
-                            ? "bg-blue-600"
-                            : gradeResult.scorePct >= 75
-                              ? "bg-emerald-600"
-                              : gradeResult.scorePct >= 50
-                                ? "bg-amber-500"
-                                : "bg-rose-600"
-                        }`}
-                      >
+                      <span className="text-sm font-black text-foreground">
                         {gradeResult.engine === "self_compare"
-                          ? "مقارنة ذاتية"
-                          : `${gradeResult.score} / ${gradeResult.maxPoints} (${gradeResult.scorePct}%)`}
-                      </span>
-                      <span className="text-xs font-black text-foreground">
-                        {gradeResult.engine === "self_compare"
-                          ? "قارن إجابتك بالإجابة النموذجية:"
+                          ? "قارن إجابتك بالإجابة النموذجية"
                           : gradeResult.scorePct >= 75
                             ? "إجابة ممتازة يا بطل!"
-                            : "رأي إيدو في إجابتك:"}
+                            : "رأي إيدو في إجابتك"}
                       </span>
+                      {gradeResult.planStepSynced && (
+                        <span className="rounded-full bg-emerald-600 text-white px-2.5 py-0.5 text-[10px] font-black">
+                          ✓ اتقفل في خطة المذاكرة
+                        </span>
+                      )}
                     </div>
 
-                    {gradeResult.planStepSynced && (
-                      <span className="rounded-full bg-emerald-600 text-white px-2.5 py-0.5 text-[10px] font-black">
-                        ✓ اتقفل في خطة المذاكرة
-                      </span>
-                    )}
+                    <span
+                      className={`rounded-xl px-3.5 py-1.5 text-sm font-black text-white shadow-xs inline-flex items-center gap-1.5 ${
+                        gradeResult.engine === "self_compare"
+                          ? "bg-blue-600"
+                          : gradeResult.scorePct >= 75
+                            ? "bg-emerald-600"
+                            : gradeResult.scorePct >= 50
+                              ? "bg-amber-500"
+                              : "bg-rose-600"
+                      }`}
+                    >
+                      {gradeResult.engine === "self_compare" ? (
+                        "مقارنة ذاتية"
+                      ) : (
+                        <>
+                          <span dir="ltr" className="tabular-nums">
+                            {gradeResult.score} / {gradeResult.maxPoints}
+                          </span>
+                          <span dir="ltr" className="opacity-90 text-xs tabular-nums">
+                            ({gradeResult.scorePct}%)
+                          </span>
+                        </>
+                      )}
+                    </span>
                   </div>
 
-                  <p className="text-xs sm:text-sm font-bold text-foreground/95 leading-relaxed">
+                  <p className="text-right text-xs sm:text-sm font-bold text-foreground/95 leading-relaxed">
                     {gradeResult.engine === "gemini"
                       ? "مراجعة إيدو • "
                       : gradeResult.engine === "self_compare"
@@ -845,48 +854,63 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   </p>
 
                   {gradeResult.needsReview && (
-                    <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3 py-2 text-[11px] font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                      <Flame className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                      أضاف إيدو السؤال ده لقائمة «مراجعة مقالي» عشان تراجعه وترفع درجتك فوق 75%.
+                    <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-3.5 py-2.5 text-[11px] font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-2 text-right">
+                      <Flame className="h-4 w-4 text-amber-600 shrink-0" />
+                      <span>أضاف إيدو السؤال ده لقائمة «مراجعة مقالي» عشان تراجعه وترفع درجتك فوق 75%.</span>
                     </div>
                   )}
 
                   {gradeResult.engine !== "self_compare" && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-card/90 border border-emerald-200/80 p-3 space-y-1.5">
-                      <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-right">
+                    <div className="rounded-xl bg-card/90 border border-emerald-200/80 dark:border-emerald-500/30 p-3.5 space-y-2">
+                      <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         عناصر ذكرتها صح ({gradeResult.matchedPoints.length})
                       </p>
                       {gradeResult.matchedPoints.length === 0 ? (
                         <p className="text-[11px] text-muted-foreground">مفيش عناصر واضحة اتطابقت لسه.</p>
                       ) : (
-                        <ul className="space-y-1 text-[11px] font-semibold text-foreground/90">
+                        <ul className="space-y-1.5 text-xs font-semibold text-foreground/90 leading-relaxed">
                           {gradeResult.matchedPoints.map((mp, i) => (
                             <li key={i} dir={isPrimarilyEnglish(mp) ? "ltr" : "rtl"} className="flex items-start gap-1.5">
-                              <span className="text-emerald-600 font-black">✓</span>
-                              <span>{mp}</span>
+                              <span className="text-emerald-600 font-black shrink-0">✓</span>
+                              <span><bdi>{mp}</bdi></span>
                             </li>
                           ))}
                         </ul>
                       )}
                     </div>
 
-                    <div className="rounded-xl bg-card/90 border border-rose-200/80 p-3 space-y-1.5">
-                      <p className="text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1">
-                        <XCircle className="h-3.5 w-3.5" />
+                    <div className="rounded-xl bg-card/90 border border-rose-200/80 dark:border-rose-500/30 p-3.5 space-y-2">
+                      <p className="text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                        <XCircle className="h-3.5 w-3.5 shrink-0" />
                         عناصر ناقصة لرفع درجتك ({gradeResult.missingPoints.length})
                       </p>
                       {gradeResult.missingPoints.length === 0 ? (
                         <p className="text-[11px] font-bold text-emerald-700">غطّيت كل العناصر المطلوبة 🎉</p>
                       ) : (
-                        <ul className="space-y-1 text-[11px] font-semibold text-foreground/90">
-                          {gradeResult.missingPoints.map((mp, i) => (
-                            <li key={i} dir={isPrimarilyEnglish(mp) ? "ltr" : "rtl"} className="flex items-start gap-1.5">
-                              <AlertTriangle className="h-3 w-3 text-rose-600 mt-0.5 shrink-0" />
-                              <span>{mp}</span>
-                            </li>
-                          ))}
+                        <ul className="space-y-1.5 text-xs font-semibold text-foreground/90 leading-relaxed">
+                          {gradeResult.missingPoints.map((mp, i) => {
+                            const match = mp.match(/^([A-Za-z0-9_.\-/]{1,12})\s*:\s*(.+)$/);
+                            return (
+                              <li key={i} dir={isPrimarilyEnglish(mp) ? "ltr" : "rtl"} className="flex items-start gap-1.5">
+                                <AlertTriangle className="h-3.5 w-3.5 text-rose-600 mt-0.5 shrink-0" />
+                                <span>
+                                  {match ? (
+                                    <>
+                                      <bdi dir="ltr" className="font-mono font-black text-rose-700 dark:text-rose-300">
+                                        {match[1]}
+                                      </bdi>
+                                      {": "}
+                                      {match[2]}
+                                    </>
+                                  ) : (
+                                    <bdi>{mp}</bdi>
+                                  )}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>
@@ -894,13 +918,13 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   )}
 
                   {gradeResult.engine !== "self_compare" && gradeResult.scorePct < 100 && (
-                    <div className="rounded-xl border border-blue-300/70 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-500/10 p-3 space-y-1.5">
+                    <div className="rounded-xl border border-blue-300/70 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-500/10 p-3.5 space-y-1 text-right">
                       <p className="text-xs font-black text-blue-800 dark:text-blue-200">
                         {gradeResult.scorePct >= 50
                           ? "أنت قريب! ضيف العناصر الناقصة (بالأحمر) على إجابتك وأعد التصحيح."
                           : "قارن إجابتك بالإجابة النموذجية تحت."}
                       </p>
-                      <p className="text-[11px] font-bold text-foreground/90 leading-relaxed">
+                      <p className="text-[11px] font-bold text-foreground/85 leading-relaxed">
                         لو كتبت زي الإجابة النموذجية ✓ كمّل للسؤال اللي بعده. لو مختلفة، اكتب الصح بأسلوبك في المربع فوق
                         واضغط «أعد التصحيح».
                       </p>
@@ -908,7 +932,7 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                   )}
 
                   {/* Official Model Answer (auto-open when not full marks) */}
-                  <div className="pt-1">
+                  <div className="pt-1 text-right">
                     <button
                       type="button"
                       onClick={() => setShowModelAnswer((v) => !v)}
@@ -919,32 +943,64 @@ export function EssayCoachArena({ initialUnit, initialLesson, onPlanSynced }: Es
                     </button>
 
                     {showModelAnswer && (
-                      <div className="mt-2 rounded-xl border border-border bg-card p-3.5 space-y-1.5">
+                      <div className="mt-2.5 rounded-2xl border border-border bg-card p-4 space-y-3 text-right">
                         {submittedAnswer.trim() && (
-                          <div className="rounded-lg bg-muted/50 p-2.5 space-y-1">
+                          <div className="rounded-xl bg-muted/50 border border-border/60 p-3 space-y-1">
                             <p className="text-[11px] font-black text-muted-foreground">إجابتك:</p>
                             <p
                               dir={isPrimarilyEnglish(submittedAnswer) ? "ltr" : "rtl"}
-                              className="text-xs font-semibold whitespace-pre-line leading-relaxed"
+                              className={`text-xs font-semibold whitespace-pre-line leading-relaxed ${
+                                isPrimarilyEnglish(submittedAnswer) ? "text-left" : "text-right"
+                              }`}
                             >
                               {submittedAnswer}
                             </p>
                           </div>
                         )}
-                        <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300">الإجابة النموذجية:</p>
-                        <div
-                          dir={isPrimarilyEnglish(gradeResult.modelAnswer) ? "ltr" : "rtl"}
-                          className={`text-xs font-semibold text-foreground leading-relaxed whitespace-pre-line ${
-                            isPrimarilyEnglish(gradeResult.modelAnswer) ? "text-left" : "text-right"
-                          }`}
-                        >
-                          <BidiStatement text={gradeResult.modelAnswer} />
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-300">الإجابة النموذجية:</p>
+                          <div
+                            dir={isPrimarilyEnglish(gradeResult.modelAnswer) ? "ltr" : "rtl"}
+                            className={`space-y-1.5 text-xs font-semibold text-foreground leading-relaxed ${
+                              isPrimarilyEnglish(gradeResult.modelAnswer) ? "text-left" : "text-right"
+                            }`}
+                          >
+                            {gradeResult.modelAnswer
+                              .split(/\r?\n/)
+                              .map((line) => line.trim())
+                              .filter(Boolean)
+                              .map((line, li) => {
+                                const codeMatch = line.match(/^([A-Za-z0-9_.\-/]{1,12})\s*:\s*(.+)$/);
+                                return (
+                                  <p key={li} className="flex items-start gap-1.5">
+                                    <span className="text-emerald-600 font-black mt-0.5 shrink-0">•</span>
+                                    <span>
+                                      {codeMatch ? (
+                                        <>
+                                          <bdi dir="ltr" className="font-mono font-black text-foreground">
+                                            {codeMatch[1]}
+                                          </bdi>
+                                          {": "}
+                                          {codeMatch[2]}
+                                        </>
+                                      ) : (
+                                        <BidiStatement text={line} />
+                                      )}
+                                    </span>
+                                  </p>
+                                );
+                              })}
+                          </div>
                         </div>
-                        {gradeResult.explanation && (
-                          <p className="text-[11px] text-muted-foreground border-t border-border/60 pt-1.5">
-                            {gradeResult.explanation}
-                          </p>
-                        )}
+                        {gradeResult.explanation &&
+                          !/^(لضمان الدرجة الكاملة|للحصول على الدرجة الكاملة)/.test(gradeResult.explanation.trim()) && (
+                            <p className="text-[11px] text-muted-foreground border-t border-border/60 pt-2 leading-relaxed">
+                              {gradeResult.explanation
+                                .replace(/\.\s*؛/g, "؛")
+                                .replace(/\.{2,}/g, ".")
+                                .trim()}
+                            </p>
+                          )}
                       </div>
                     )}
                   </div>
