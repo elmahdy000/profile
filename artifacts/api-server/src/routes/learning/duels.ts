@@ -4131,7 +4131,22 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
         .set({ questionStartedAt: startsAt, updatedAt: now })
         .where(eq(duelParticipantsTable.duelId, duel.id));
 
-      return { ok: true as const, matchStartsAt: startsAt };
+      // Multi-invite support: cancel all OTHER pending live_1v1 invites from this challenger
+      // so whichever classmate accepts first plays immediately and other invites close cleanly.
+      const cancelledOtherInvites = await tx
+        .update(duelsTable)
+        .set({ status: "cancelled", finishedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(duelsTable.challengerId, duel.challengerId),
+            eq(duelsTable.mode, "live_1v1"),
+            eq(duelsTable.status, "pending"),
+            ne(duelsTable.id, duel.id),
+          ),
+        )
+        .returning({ id: duelsTable.id, opponentId: duelsTable.opponentId });
+
+      return { ok: true as const, matchStartsAt: startsAt, cancelledOtherInvites };
     });
 
     if ("alreadyHandled" in acceptOutcome) {
@@ -4169,12 +4184,21 @@ router.post("/learning/duels/:id/accept", requireStudent, requireDuelsAccess, as
       return;
     }
 
-    const { matchStartsAt } = acceptOutcome;
+    const { matchStartsAt, cancelledOtherInvites } = acceptOutcome;
 
     emitDuelEventToStudents([duel.challengerId, duel.opponentId], {
       type: "duel:started",
       payload: { duelId: duel.id, startsAt: matchStartsAt.toISOString() },
     });
+
+    for (const inv of cancelledOtherInvites) {
+      if (inv.opponentId) {
+        emitDuelEventToStudents([inv.opponentId], {
+          type: "duel:declined",
+          payload: { duelId: inv.id, reason: "challenger_matched" },
+        });
+      }
+    }
 
     res.json({ duelId: duel.id, status: "active", startsAt: matchStartsAt.toISOString() });
   } catch (err) {
