@@ -1,28 +1,34 @@
 import { Component, type ReactNode, type ErrorInfo } from "react";
-import { AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
+import { AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface Props { children: ReactNode }
-interface State { hasError: boolean; message: string; showDetails: boolean }
+interface State { hasError: boolean; isUpdating: boolean; message: string; showDetails: boolean }
+
+function isDeployChunkError(message: string): boolean {
+  return /Failed to fetch dynamically imported module|Loading chunk|Importing a module script failed|Cannot read properties of undefined/i.test(
+    message || "",
+  );
+}
 
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, message: "", showDetails: false };
+    this.state = { hasError: false, isUpdating: false, message: "", showDetails: false };
   }
 
   static getDerivedStateFromError(error: Error): Partial<State> {
-    const isChunkError = /Failed to fetch dynamically imported module|Loading chunk|Importing a module script failed/i.test(
-      error?.message || ""
-    );
-    if (isChunkError) {
-      const hasReloaded = sessionStorage.getItem("chunk_reload_retry");
-      if (!hasReloaded) {
-        sessionStorage.setItem("chunk_reload_retry", "true");
-        window.location.reload();
+    const msg = error?.message || "";
+    const isUpdating = isDeployChunkError(msg);
+    if (isUpdating) {
+      const key = "chunk_reload_retry_ts";
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last > 15_000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        setTimeout(() => window.location.reload(), 900);
       }
     }
-    return { hasError: true, message: error.message || "حدث خطأ غير متوقع" };
+    return { hasError: true, isUpdating, message: msg || "حدث خطأ غير متوقع" };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -30,21 +36,46 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, message: "", showDetails: false });
+    this.setState({ hasError: false, isUpdating: false, message: "", showDetails: false });
     window.location.reload();
   };
 
   render() {
     if (this.state.hasError) {
+      if (this.state.isUpdating) {
+        return (
+          <div className="min-h-screen bg-background flex items-center justify-center px-4 py-8" dir="rtl">
+            <div className="text-center max-w-md w-full rounded-3xl border border-primary/20 bg-card p-8 shadow-sm">
+              <div className="w-16 h-16 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center mx-auto mb-5">
+                <Sparkles className="w-8 h-8 text-primary animate-pulse" />
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black text-foreground mb-2.5">
+                بنحدّث المنصة دلوقتي عشانك
+              </h1>
+              <p className="text-muted-foreground mb-6 text-sm leading-relaxed">
+                نزلنا تحسينات جديدة على المنصة! لحظات وهتفتح معاك لوحدها، أو اضغط الزر تحت لو مستعجل.
+              </p>
+              <Button
+                onClick={this.handleRetry}
+                className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-primary-foreground font-extrabold rounded-xl px-6 h-11 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4 me-2" />
+                حدّث الصفحة دلوقتي
+              </Button>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="min-h-screen bg-background flex items-center justify-center px-4 py-8" dir="rtl">
           <div className="text-center max-w-md w-full">
             <div className="w-16 h-16 bg-destructive/10 border border-destructive/20 rounded-full flex items-center justify-center mx-auto mb-6">
               <AlertTriangle className="w-8 h-8 text-destructive" />
             </div>
-            <h1 className="text-2xl font-bold text-foreground mb-3">حصل خطأ غير متوقع</h1>
+            <h1 className="text-2xl font-bold text-foreground mb-3">حصلت مشكلة بسيطة</h1>
             <p className="text-foreground/55 mb-6 text-sm leading-relaxed">
-              حصلت مشكلة في تحميل الصفحة. حاول تعيد التحميل أو تواصل معنا إذا استمرت المشكلة.
+              حصلت مشكلة في تحميل الصفحة. جرّب تعيد التحميل أو تواصل معنا لو استمرت معاك.
             </p>
 
             {this.state.message && (

@@ -42,7 +42,6 @@ import {
   computeXpProgress,
   evaluateSprintFreezeEarned,
   evaluateSurvivalState,
-  isAntiFarmMode,
 } from "./duel-rules";
 import {
   getStudentTrack,
@@ -6219,39 +6218,24 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       }
     }
 
-    // Anti-farming: in solo grind modes (survival, sprint60, definitions), count how many
-    // times this student already answered this exact question correctly today (Cairo day).
+    // Only needed for `definitions` mode (which has no question_bank_id) to mark
+    // repeated definitions in UI; question-bank modes already have `isFirstTimeCorrect`.
     let priorCorrectToday = 0;
-    if (isCorrect && isAntiFarmMode(duel.mode)) {
+    if (isCorrect && !safeQbId && duel.mode === "definitions") {
       const dayStart = getCairoDayStartDate(now);
-      if (safeQbId) {
-        const [cntRow] = await db
-          .select({ cnt: sql<number>`count(*)::int` })
-          .from(duelAnswersTable)
-          .where(
-            and(
-              eq(duelAnswersTable.studentId, student.id),
-              eq(duelAnswersTable.questionBankId, safeQbId),
-              eq(duelAnswersTable.isCorrect, true),
-              gte(duelAnswersTable.answeredAt, dayStart),
-            ),
-          );
-        priorCorrectToday = Number(cntRow?.cnt ?? 0);
-      } else {
-        const normPrompt = normalizeDuelPrompt(q.prompt);
-        if (normPrompt) {
-          const defCnt = await db.execute<{ cnt: number }>(sql`
-            SELECT count(*)::int AS cnt
-            FROM duel_answers da
-            JOIN duels d ON d.id = da.duel_id
-            WHERE da.student_id = ${student.id}
-              AND da.is_correct = true
-              AND da.answered_at >= ${dayStart}
-              AND d.mode = 'definitions'
-              AND lower(trim(regexp_replace(coalesce(d.question_snapshot->da.question_index->>'prompt', ''), '\\s+', ' ', 'g'))) = ${normPrompt}
-          `);
-          priorCorrectToday = Number(defCnt.rows?.[0]?.cnt ?? 0);
-        }
+      const normPrompt = normalizeDuelPrompt(q.prompt);
+      if (normPrompt) {
+        const defCnt = await db.execute<{ cnt: number }>(sql`
+          SELECT count(*)::int AS cnt
+          FROM duel_answers da
+          JOIN duels d ON d.id = da.duel_id
+          WHERE da.student_id = ${student.id}
+            AND da.is_correct = true
+            AND da.answered_at >= ${dayStart}
+            AND d.mode = 'definitions'
+            AND lower(trim(regexp_replace(coalesce(d.question_snapshot->da.question_index->>'prompt', ''), '\\s+', ' ', 'g'))) = ${normPrompt}
+        `);
+        priorCorrectToday = Number(defCnt.rows?.[0]?.cnt ?? 0);
       }
     }
 
@@ -8128,6 +8112,15 @@ const duelCleanupTimer = setInterval(() => {
       groupBattleMeta.delete(key);
     }
   }
+  // Automatically expire abandoned pending rooms (>30m) and stale active duels (>2h)
+  void db
+    .execute(sql`
+      UPDATE duels
+      SET status = 'expired', finished_at = COALESCE(finished_at, NOW()), updated_at = NOW()
+      WHERE (status = 'pending' AND created_at < NOW() - INTERVAL '30 minutes')
+         OR (status = 'active' AND created_at < NOW() - INTERVAL '2 hours')
+    `)
+    .catch(() => {});
 }, 10 * 60_000);
 duelCleanupTimer.unref?.();
 

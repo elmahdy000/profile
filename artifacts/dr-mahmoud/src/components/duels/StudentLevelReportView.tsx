@@ -278,7 +278,7 @@ export function StudentLevelReportView({
                 <p className="text-xs sm:text-sm text-muted-foreground">
                   {activeLesson
                     ? `تحليل أدائك التفصيلي في: ${activeLesson.lesson}`
-                    : "تحليل شامل لأدائك ومستوى إتقانك عبر كل الدروس اللي لعبتها"}
+                    : "تحليل شامل لأدائك ومستواك في كل الدروس اللي لعبتها"}
                 </p>
               </div>
 
@@ -327,7 +327,7 @@ export function StudentLevelReportView({
                       {displayStats.masteryPct}%
                     </span>
                     <span className="text-[11px] font-bold text-muted-foreground mt-1">
-                      الإتقان
+                      نسبة الصح
                     </span>
                   </div>
                 </div>
