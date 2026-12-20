@@ -6262,6 +6262,9 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       priorCorrectToday,
       timeMs,
     });
+    const answeredBefore = Boolean(
+      safeQbId ? !isFirstTimeCorrect : priorCorrectToday > 0,
+    );
 
     // Atomic insert (DB unique constraint guarantees 1 answer per question per duel)
     const insertedAnswer = await db
@@ -6437,6 +6440,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       speedBonus,
       pointsAwarded,
       repeatXpCapped,
+      answeredBefore,
       timeMs,
       currentIndex: nextIndex,
       totalQuestions: duel.totalQuestions,

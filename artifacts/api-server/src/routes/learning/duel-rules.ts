@@ -22,9 +22,9 @@ export interface AnswerPointsResult {
 }
 
 /**
- * Computes points for a single duel answer, enforcing the daily repeat XP cap
- * on high-volume solo grind modes (survival, sprint60, definitions) so repeating
- * the same memorized question still allows practice without farming leaderboard XP.
+ * Computes points for a single duel answer (full scoring restored).
+ * Repeated questions still award points; the UI notifies students when they
+ * have already answered the same question before.
  */
 export function computeAnswerPoints(input: {
   mode: string;
@@ -35,12 +35,6 @@ export function computeAnswerPoints(input: {
 }): AnswerPointsResult {
   if (!input.isCorrect) {
     return { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: false };
-  }
-  const safePrior = Number.isFinite(input.priorCorrectToday)
-    ? Math.max(0, Math.floor(input.priorCorrectToday))
-    : 0;
-  if (isAntiFarmMode(input.mode) && safePrior >= DAILY_REPEAT_XP_CAP) {
-    return { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true };
   }
   const basePoints = input.isFirstTimeCorrect || input.mode === "definitions" ? 15 : 10;
   const speedBonus = computeSpeedBonus(input.timeMs);

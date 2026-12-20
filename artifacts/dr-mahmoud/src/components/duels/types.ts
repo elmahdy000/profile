@@ -197,6 +197,7 @@ export interface ActiveDuelResponse {
 export interface DuelAnswerFeedback {
   isCorrect: boolean;
   isFirstTimeCorrect: boolean;
+  answeredBefore?: boolean;
   basePoints: number;
   speedBonus: number;
   pointsAwarded: number;

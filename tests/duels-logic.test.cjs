@@ -258,7 +258,7 @@ test("isAntiFarmMode targets only high-volume solo grind modes", () => {
   assert.equal(isAntiFarmMode("daily_challenge"), false);
 });
 
-test("computeAnswerPoints caps repeated XP in survival/sprint60/definitions after 2 correct/day", () => {
+test("computeAnswerPoints restores full XP on repeated questions in survival/sprint60/definitions", () => {
   // Wrong answer always 0
   assert.deepEqual(
     computeAnswerPoints({ mode: "survival", isCorrect: false, isFirstTimeCorrect: false, priorCorrectToday: 0, timeMs: 1000 }),
@@ -274,14 +274,14 @@ test("computeAnswerPoints caps repeated XP in survival/sprint60/definitions afte
     computeAnswerPoints({ mode: "survival", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 1, timeMs: 2000 }),
     { basePoints: 10, speedBonus: 5, pointsAwarded: 15, repeatXpCapped: false },
   );
-  // Third+ correct today in survival/sprint60/definitions -> capped at 0 XP
+  // Third+ correct today in survival/sprint60/definitions -> STILL awards XP (cap removed)
   assert.deepEqual(
     computeAnswerPoints({ mode: "survival", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 2, timeMs: 1000 }),
-    { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true },
+    { basePoints: 10, speedBonus: 5, pointsAwarded: 15, repeatXpCapped: false },
   );
   assert.deepEqual(
     computeAnswerPoints({ mode: "definitions", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 5, timeMs: 1000 }),
-    { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true },
+    { basePoints: 15, speedBonus: 5, pointsAwarded: 20, repeatXpCapped: false },
   );
   // Live 1v1 is never capped
   assert.deepEqual(

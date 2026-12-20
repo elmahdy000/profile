@@ -3063,6 +3063,11 @@ export function DuelsTab({
                   ? `مش صح — متبقي لك ${lastFeedback.heartsLeft ?? heartsLeft} قلوب`
                   : "مش صح — هتظهر لك بالشرح في النهاية"}
             </span>
+            {lastFeedback.isCorrect && (lastFeedback.answeredBefore ?? !lastFeedback.isFirstTimeCorrect) && (
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                جاوبت السؤال قبل كده
+              </span>
+            )}
           </div>
         )}
 
