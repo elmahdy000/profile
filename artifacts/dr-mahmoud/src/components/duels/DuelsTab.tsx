@@ -81,6 +81,7 @@ import {
   playCorrectSound,
   playTickSound,
   playVictorySound,
+  unlockVictoryAudio,
   playWrongSound,
   setGameSoundMuted,
 } from "./duelEffects";
@@ -603,24 +604,32 @@ export function DuelsTab({
             data.mode === "definitions" ||
             data.mode === "daily_challenge" ||
             data.mode === "unit_blitz";
-          if (data.outcome === "win" || data.accuracyPercent >= 80 || (isSoloMode && data.me.correctCount > 0)) {
+          const shouldZagharouta =
+            data.outcome === "win" || data.accuracyPercent >= 80 || (isSoloMode && data.me.correctCount > 0);
+          if (shouldZagharouta) {
             playVictorySound();
             fireVictoryConfetti();
           }
           const isStrong = data.outcome === "win" || data.accuracyPercent >= 70;
           window.dispatchEvent(
             new CustomEvent("edu:celebrate", {
-              detail: isStrong
+              detail: shouldZagharouta
                 ? {
-                    title: "جامد جداً! 🔥",
-                    message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو فخور بيك!`,
-                    tone: "happy",
+                    title: "لولولولولوي! مبروك يا بطل 🎉",
+                    message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو بيزغرّطلك!`,
+                    tone: "zagharouta",
                   }
-                : {
-                    title: "بداية حلوة! 💪",
-                    message: `جبت ${data.accuracyPercent}% — راجع غلطاتك وهتكسّر الدنيا في الجولة الجاية!`,
-                    tone: "motivate",
-                  },
+                : isStrong
+                  ? {
+                      title: "جامد جداً! 🔥",
+                      message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو فخور بيك!`,
+                      tone: "happy",
+                    }
+                  : {
+                      title: "بداية حلوة! 💪",
+                      message: `جبت ${data.accuracyPercent}% — راجع غلطاتك وهتكسّر الدنيا في الجولة الجاية!`,
+                      tone: "motivate",
+                    },
             }),
           );
         }
@@ -2034,6 +2043,7 @@ export function DuelsTab({
 
   const submitAnswer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
     if (!duel || !currentQuestion || submittingAnswer || countdownSec > 0) return;
+    unlockVictoryAudio();
     setSubmittingAnswer(true);
     try {
       const fb = await studentApi<DuelAnswerFeedback>(`/api/learning/duels/${duel.id}/answer`, {
@@ -3568,6 +3578,19 @@ export function DuelsTab({
               <Unlock className="h-4 w-4 text-emerald-200" />
               ممتاز! سجّلت إنجاز جديد في هذا الدرس
             </div>
+          )}
+
+          {(isWin || result.accuracyPercent >= 80 || (result.me.correctCount > 0 && result.mode !== "live_1v1" && result.mode !== "deferred")) && (
+            <button
+              type="button"
+              onClick={() => {
+                playVictorySound(true);
+                fireVictoryConfetti();
+              }}
+              className="w-full rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 px-3.5 py-2 text-xs font-extrabold text-white transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>اسمع الزغروطة والاحتفال</span>
+            </button>
           )}
         </motion.div>
 

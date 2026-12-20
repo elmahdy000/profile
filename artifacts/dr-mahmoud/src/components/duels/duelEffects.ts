@@ -87,8 +87,48 @@ export function playWrongSound(): void {
   playTone(175, 0.18, "sine", 0.1, 0.09);
 }
 
-const ZAGHAROUTA_URL = "/sounds/zagharouta.mp3";
+const ZAGHAROUTA_URL = "/sounds/zagharouta.mp3?v=2";
 let zagharoutaAudio: HTMLAudioElement | null = null;
+let zagharoutaUnlocked = false;
+
+function getZagharoutaAudio(): HTMLAudioElement | null {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  if (!zagharoutaAudio) {
+    zagharoutaAudio = new Audio(ZAGHAROUTA_URL);
+    zagharoutaAudio.preload = "auto";
+    zagharoutaAudio.volume = 0.9;
+  }
+  return zagharoutaAudio;
+}
+
+/**
+ * Call synchronously inside a user click (e.g. picking an answer) so Chrome/Safari
+ * allows the zagharouta to autoplay later after the async result fetch resolves.
+ */
+export function unlockVictoryAudio(): void {
+  if (isGameSoundMuted() || zagharoutaUnlocked) return;
+  const audio = getZagharoutaAudio();
+  if (!audio) return;
+  try {
+    const prevVol = audio.volume;
+    audio.volume = 0;
+    const p = audio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = prevVol;
+        zagharoutaUnlocked = true;
+      }).catch(() => {
+        audio.volume = prevVol;
+      });
+    } else {
+      audio.volume = prevVol;
+    }
+  } catch {
+    // ignore unlock failures
+  }
+}
 
 function playFanfareFallback(): void {
   playTone(523.25, 0.14, "triangle", 0.13, 0);
@@ -98,20 +138,17 @@ function playFanfareFallback(): void {
 }
 
 /** Real Egyptian zagharouta celebration on winning a solo or peer challenge (respects mute) */
-export function playVictorySound(): void {
-  if (isGameSoundMuted()) return;
-  if (typeof window === "undefined" || typeof Audio === "undefined") {
+export function playVictorySound(force = false): void {
+  if (!force && isGameSoundMuted()) return;
+  const audio = getZagharoutaAudio();
+  if (!audio) {
     playFanfareFallback();
     return;
   }
   try {
-    if (!zagharoutaAudio) {
-      zagharoutaAudio = new Audio(ZAGHAROUTA_URL);
-      zagharoutaAudio.preload = "auto";
-      zagharoutaAudio.volume = 0.85;
-    }
-    zagharoutaAudio.currentTime = 0;
-    const promise = zagharoutaAudio.play();
+    audio.volume = 0.9;
+    audio.currentTime = 0;
+    const promise = audio.play();
     if (promise && typeof promise.catch === "function") {
       promise.catch(() => {
         playFanfareFallback();
