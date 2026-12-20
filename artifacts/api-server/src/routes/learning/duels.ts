@@ -4827,14 +4827,6 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
       return;
     }
 
-    const nextOrderMap = {
-      ...participant.orderMap,
-      usedLifelines: {
-        ...usedLifelines,
-        [lifelineKey]: true,
-      },
-    };
-
     if (type === "fifty_fifty") {
       const optOrder =
         participant.orderMap.optionOrders[displayIndex] ??
@@ -4845,10 +4837,30 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
         .map((item) => item.dispIdx);
       const eliminateCount = Math.min(2, Math.max(1, wrongDisplayIndices.length - 1));
       const shuffledWrong = shuffleIndices(wrongDisplayIndices.length).map((i) => wrongDisplayIndices[i]);
-      await db
-        .update(duelParticipantsTable)
-        .set({ orderMap: nextOrderMap, updatedAt: new Date() })
-        .where(eq(duelParticipantsTable.id, participant.id));
+      const claimed = await db.execute(sql`
+        UPDATE duel_participants
+        SET order_map = jsonb_set(
+              jsonb_set(
+                coalesce(order_map, '{}'::jsonb),
+                '{usedLifelines}',
+                coalesce(order_map->'usedLifelines', '{}'::jsonb),
+                true
+              ),
+              ARRAY['usedLifelines', ${lifelineKey}],
+              'true'::jsonb,
+              true
+            ),
+            updated_at = now()
+        WHERE id = ${participant.id}
+          AND finished_at IS NULL
+          AND current_index = ${displayIndex}
+          AND coalesce((order_map->'usedLifelines'->>${lifelineKey})::boolean, false) = false
+        RETURNING id
+      `);
+      if ((claimed.rows?.length ?? 0) === 0) {
+        res.status(409).json({ error: "استخدمت وسيلة المساعدة دي بالفعل في الجولة دي." });
+        return;
+      }
       res.json({ type: "fifty_fifty", eliminatedIndices: shuffledWrong.slice(0, eliminateCount) });
       return;
     }
@@ -4870,37 +4882,64 @@ router.post("/learning/duels/:id/lifeline", requireStudent, requireDuelsAccess, 
             ? `Focus on the key concept from "${q.lesson || duel.lesson}".`
             : `ركّز في الفكرة الأساسية في درس "${q.lesson || duel.lesson}".`;
       }
-      await db
-        .update(duelParticipantsTable)
-        .set({ orderMap: nextOrderMap, updatedAt: new Date() })
-        .where(eq(duelParticipantsTable.id, participant.id));
+      const claimed = await db.execute(sql`
+        UPDATE duel_participants
+        SET order_map = jsonb_set(
+              jsonb_set(
+                coalesce(order_map, '{}'::jsonb),
+                '{usedLifelines}',
+                coalesce(order_map->'usedLifelines', '{}'::jsonb),
+                true
+              ),
+              ARRAY['usedLifelines', ${lifelineKey}],
+              'true'::jsonb,
+              true
+            ),
+            updated_at = now()
+        WHERE id = ${participant.id}
+          AND finished_at IS NULL
+          AND current_index = ${displayIndex}
+          AND coalesce((order_map->'usedLifelines'->>${lifelineKey})::boolean, false) = false
+        RETURNING id
+      `);
+      if ((claimed.rows?.length ?? 0) === 0) {
+        res.status(409).json({ error: "استخدمت وسيلة المساعدة دي بالفعل في الجولة دي." });
+        return;
+      }
       res.json({ type: "hint", hintText });
       return;
     }
 
-    // type === "skip": advance to next question cleanly without penalty (optimistically locked)
+    // type === "skip": advance to next question cleanly without penalty (atomically locked)
     const now = new Date();
     const nextIndex = displayIndex + 1;
     const finished = nextIndex >= duel.totalQuestions;
-    const updatedRows = await db
-      .update(duelParticipantsTable)
-      .set({
-        currentIndex: nextIndex,
-        orderMap: nextOrderMap,
-        questionStartedAt: finished ? participant.questionStartedAt : now,
-        finishedAt: finished ? now : null,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(duelParticipantsTable.id, participant.id),
-          eq(duelParticipantsTable.currentIndex, displayIndex),
-        ),
-      )
-      .returning({ id: duelParticipantsTable.id });
+    const claimed = await db.execute(sql`
+      UPDATE duel_participants
+      SET current_index = ${nextIndex},
+          order_map = jsonb_set(
+            jsonb_set(
+              coalesce(order_map, '{}'::jsonb),
+              '{usedLifelines}',
+              coalesce(order_map->'usedLifelines', '{}'::jsonb),
+              true
+            ),
+            ARRAY['usedLifelines', ${lifelineKey}],
+            'true'::jsonb,
+            true
+          ),
+          question_started_at = ${finished ? participant.questionStartedAt : now},
+          finished_at = ${finished ? now : null},
+          updated_at = ${now}
+      WHERE id = ${participant.id}
+        AND finished_at IS NULL
+        AND current_index = ${displayIndex}
+        AND coalesce((order_map->'usedLifelines'->>${lifelineKey})::boolean, false) = false
+      RETURNING id
+    `);
 
-    if (updatedRows.length === 0) {
-      res.status(409).json({ error: "تم الانتقال بالفعل للسؤال التالي." });
+    if ((claimed.rows?.length ?? 0) === 0) {
+      res.status(409).json({ error: "تم استخدام التخطي أو الانتقال بالفعل للسؤال التالي." });
       return;
     }
 
