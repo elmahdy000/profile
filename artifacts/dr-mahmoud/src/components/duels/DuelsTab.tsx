@@ -2571,7 +2571,7 @@ export function DuelsTab({
               <p className="text-sm font-bold truncate">
                 تحدي مباشر من {incomingChallenge.challengerName}
               </p>
-              <p className="text-xs text-muted-foreground truncate mt-0.5">
+              <p className="text-xs text-muted-foreground leading-relaxed mt-0.5 break-words">
                 {incomingChallenge.unit ? `${incomingChallenge.unit} · ` : ""}
                 {incomingChallenge.lesson}
               </p>
@@ -2606,7 +2606,7 @@ export function DuelsTab({
               <p className="text-sm font-extrabold text-foreground truncate">
                 دعوتك وصلت لـ {outgoingChallenge.opponentName} — بانتظار قبوله...
               </p>
-              <p className="text-xs text-muted-foreground truncate mt-0.5">
+              <p className="text-xs text-muted-foreground leading-relaxed mt-0.5 break-words">
                 {outgoingChallenge.unit ? `${outgoingChallenge.unit} · ` : ""}
                 {outgoingChallenge.lesson} · أول ما يضغط قبول هتبدأ الجولة تلقائيًا!
               </p>
@@ -4488,8 +4488,8 @@ export function DuelsTab({
                           <span className="text-muted-foreground">· {fr.wins} فوز</span>
                         </p>
                         {selectedLesson && (
-                          <p className="text-[10px] font-semibold text-muted-foreground truncate mt-0.5">
-                            التحدي على: {selectedLesson.unit} · {selectedLesson.lesson}
+                          <p className="text-[10.5px] font-semibold text-muted-foreground leading-snug mt-1 break-words">
+                            التحدي على: <span className="text-foreground/85">{selectedLesson.unit}</span> · {selectedLesson.lesson}
                           </p>
                         )}
                       </div>
@@ -4583,8 +4583,8 @@ export function DuelsTab({
                           : `${opp.wins} فوز · جاهز الآن`}
                       </p>
                       {!opp.inActiveChallenge && selectedLesson && (
-                        <p className="text-[10.5px] font-semibold text-muted-foreground truncate mt-0.5">
-                          التحدي على: {selectedLesson.unit} · {selectedLesson.lesson}
+                        <p className="text-[10.5px] font-semibold text-muted-foreground leading-snug mt-1 break-words">
+                          التحدي على: <span className="text-foreground/85">{selectedLesson.unit}</span> · {selectedLesson.lesson}
                         </p>
                       )}
                     </div>
@@ -5401,16 +5401,33 @@ export function DuelsTab({
                     value={pickedHubLesson ? `${pickedHubLesson.unit}|||${pickedHubLesson.lesson}` : ""}
                     onChange={(e) => setHubChallengeLessonKey(e.target.value)}
                     aria-label="الدرس المختار للتحدي المباشر"
-                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs font-bold truncate"
+                    className="h-9 w-full rounded-xl border border-border bg-background px-2.5 text-xs font-bold"
                   >
-                    {unlockedLessons.map((l) => (
-                      <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
-                        {l.unit} — {l.lesson}
-                      </option>
-                    ))}
+                    {(overview?.units || []).map((u) => {
+                      const unitUnlocked = u.lessons.filter((l) => l.unlocked);
+                      if (unitUnlocked.length === 0) return null;
+                      return (
+                        <optgroup key={u.unit} label={u.unit}>
+                          {unitUnlocked.map((l) => (
+                            <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
+                              {l.lesson}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
                   </select>
                 )}
               </div>
+
+              {pickedHubLesson && (
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11.5px] leading-relaxed flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-black text-emerald-700 dark:text-emerald-300">التحدي الحالي على:</span>
+                  <span className="font-bold text-foreground/85">{pickedHubLesson.unit}</span>
+                  <span className="text-muted-foreground">•</span>
+                  <span className="font-extrabold text-foreground">{pickedHubLesson.lesson}</span>
+                </div>
+              )}
 
               {loadingHubPeers && hubPeers.length === 0 ? (
                 <div className="py-4 flex items-center justify-center gap-2 text-xs text-muted-foreground font-bold">
@@ -5429,7 +5446,7 @@ export function DuelsTab({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {hubPeers.map((peer) => {
                     const isOutgoingThis = outgoingChallenge?.opponentId === peer.studentId;
                     const busyNow = peer.isOnline && peer.inActiveChallenge;
@@ -5443,78 +5460,85 @@ export function DuelsTab({
                     return (
                       <div
                         key={peer.studentId}
-                        className="rounded-xl border border-border/80 bg-background p-2.5 flex items-center justify-between gap-2.5"
+                        className="rounded-xl border border-border/80 bg-background p-3 flex flex-col gap-2"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <PlayerBadgeAvatar
-                            name={peer.name}
-                            avatarUrl={peer.avatarUrl}
-                            id={peer.studentId}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-black text-foreground truncate">{peer.name}</p>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold mt-0.5">
-                              {busyNow ? (
-                                <span className="text-amber-600 dark:text-amber-400">
-                                  🟡 {peer.activeChallengeLabel || "في تحدي الآن"}
-                                </span>
-                              ) : peer.isOnline ? (
-                                <span className="text-emerald-600 dark:text-emerald-400">
-                                  🟢 متاح للتحدي
-                                </span>
-                              ) : (
-                                <span className="text-muted-foreground">غير متواجد الآن</span>
-                              )}
-                              <span className="text-muted-foreground">· {peer.wins} فوز</span>
-                            </div>
-                            {peer.waitingLesson ? (
-                              <p className="text-[10px] font-bold text-[#2563EB] truncate mt-0.5">
-                                مستني في: {peer.waitingUnit ? `${peer.waitingUnit} · ` : ""}
-                                {peer.waitingLesson}
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <PlayerBadgeAvatar
+                              name={peer.name}
+                              avatarUrl={peer.avatarUrl}
+                              id={peer.studentId}
+                              size="sm"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-black text-foreground leading-snug break-words">
+                                <bdi>{peer.name}</bdi>
                               </p>
-                            ) : (
-                              waitingSpecific && (
-                                <p className="text-[10px] font-semibold text-muted-foreground truncate mt-0.5">
-                                  التحدي على: {waitingSpecific.unit} · {waitingSpecific.lesson}
-                                </p>
-                              )
-                            )}
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold mt-0.5">
+                                {busyNow ? (
+                                  <span className="text-amber-600 dark:text-amber-400">
+                                    🟡 {peer.activeChallengeLabel || "في تحدي الآن"}
+                                  </span>
+                                ) : peer.isOnline ? (
+                                  <span className="text-emerald-600 dark:text-emerald-400">
+                                    🟢 متاح للتحدي
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">غير متواجد الآن</span>
+                                )}
+                                <span className="text-muted-foreground">· {peer.wins} فوز</span>
+                              </div>
+                            </div>
                           </div>
+
+                          {busyNow ? (
+                            <span className="shrink-0 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 px-2.5 py-1 text-[10.5px] font-black">
+                              مشغول
+                            </span>
+                          ) : peer.isOnline ? (
+                            <Button
+                              size="sm"
+                              disabled={!waitingSpecific || challengingId === peer.studentId || isOutgoingThis}
+                              onClick={() => void handleChallengeOpponent(peer.studentId, waitingSpecific)}
+                              className={`shrink-0 h-8 rounded-xl text-white font-black text-[11px] px-3 cursor-pointer ${
+                                isOutgoingThis
+                                  ? "bg-amber-500 hover:bg-amber-500"
+                                  : "bg-emerald-600 hover:bg-emerald-700"
+                              }`}
+                            >
+                              {challengingId === peer.studentId ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : isOutgoingThis ? (
+                                "تم الإرسال"
+                              ) : (
+                                "تحدّاه ⚔️"
+                              )}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenRoomBuilder("1v1")}
+                              className="shrink-0 h-8 rounded-xl text-[10.5px] font-extrabold px-2.5 cursor-pointer"
+                            >
+                              دعوة بغرفة
+                            </Button>
+                          )}
                         </div>
 
-                        {busyNow ? (
-                          <span className="shrink-0 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 px-2 py-1 text-[10px] font-black">
-                            مشغول
-                          </span>
-                        ) : peer.isOnline ? (
-                          <Button
-                            size="sm"
-                            disabled={!waitingSpecific || challengingId === peer.studentId || isOutgoingThis}
-                            onClick={() => void handleChallengeOpponent(peer.studentId, waitingSpecific)}
-                            className={`shrink-0 h-8 rounded-xl text-white font-black text-[11px] px-3 cursor-pointer ${
-                              isOutgoingThis
-                                ? "bg-amber-500 hover:bg-amber-500"
-                                : "bg-emerald-600 hover:bg-emerald-700"
-                            }`}
-                          >
-                            {challengingId === peer.studentId ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : isOutgoingThis ? (
-                              "تم الإرسال"
-                            ) : (
-                              "تحدّاه ⚔️"
-                            )}
-                          </Button>
+                        {peer.waitingLesson ? (
+                          <div className="rounded-lg bg-[#EFF6FF] dark:bg-[#2563EB]/15 border border-[#2563EB]/20 px-2.5 py-1.5 text-[10.5px] leading-relaxed font-bold text-[#1D4ED8] dark:text-blue-200">
+                            مستني في: {peer.waitingUnit ? `${peer.waitingUnit} · ` : ""}
+                            {peer.waitingLesson}
+                          </div>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenRoomBuilder("1v1")}
-                            className="shrink-0 h-8 rounded-xl text-[10px] font-extrabold px-2.5 cursor-pointer"
-                          >
-                            دعوة بغرفة
-                          </Button>
+                          waitingSpecific && (
+                            <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
+                              <span className="font-bold text-foreground/80">{waitingSpecific.unit}</span>
+                              {" · "}
+                              <span>{waitingSpecific.lesson}</span>
+                            </div>
+                          )
                         )}
                       </div>
                     );
