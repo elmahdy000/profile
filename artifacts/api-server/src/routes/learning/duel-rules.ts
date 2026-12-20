@@ -7,6 +7,50 @@ export const XP_PER_LEVEL = 250;
 export const SURVIVAL_STARTING_HEARTS = 3;
 export const SURVIVAL_RECOVERY_STREAK = 5;
 export const SPRINT_FREEZE_STREAK = 5;
+/** Max times the same question awards XP/speed bonus per student per day in solo grind modes. */
+export const DAILY_REPEAT_XP_CAP = 2;
+
+export function isAntiFarmMode(mode: string | null | undefined): boolean {
+  return mode === "survival" || mode === "sprint60" || mode === "definitions";
+}
+
+export interface AnswerPointsResult {
+  basePoints: number;
+  speedBonus: number;
+  pointsAwarded: number;
+  repeatXpCapped: boolean;
+}
+
+/**
+ * Computes points for a single duel answer, enforcing the daily repeat XP cap
+ * on high-volume solo grind modes (survival, sprint60, definitions) so repeating
+ * the same memorized question still allows practice without farming leaderboard XP.
+ */
+export function computeAnswerPoints(input: {
+  mode: string;
+  isCorrect: boolean;
+  isFirstTimeCorrect: boolean;
+  priorCorrectToday: number;
+  timeMs: number;
+}): AnswerPointsResult {
+  if (!input.isCorrect) {
+    return { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: false };
+  }
+  const safePrior = Number.isFinite(input.priorCorrectToday)
+    ? Math.max(0, Math.floor(input.priorCorrectToday))
+    : 0;
+  if (isAntiFarmMode(input.mode) && safePrior >= DAILY_REPEAT_XP_CAP) {
+    return { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true };
+  }
+  const basePoints = input.isFirstTimeCorrect || input.mode === "definitions" ? 15 : 10;
+  const speedBonus = computeSpeedBonus(input.timeMs);
+  return {
+    basePoints,
+    speedBonus,
+    pointsAwarded: basePoints + speedBonus,
+    repeatXpCapped: false,
+  };
+}
 
 export function computeSpeedBonus(timeMs: number): number {
   if (!Number.isFinite(timeMs) || timeMs < 0) return 0;

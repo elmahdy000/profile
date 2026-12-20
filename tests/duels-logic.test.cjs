@@ -21,10 +21,12 @@ const { selectSmartDuelItems, normalizeDuelPrompt } = loadModule(
   "../artifacts/api-server/src/routes/learning/duel-selection.ts",
 );
 const {
+  computeAnswerPoints,
   computeSpeedBonus,
   computeXpProgress,
   evaluateSurvivalState,
   evaluateSprintFreezeEarned,
+  isAntiFarmMode,
   normalizeDuelRoomCode,
 } = loadModule("../artifacts/api-server/src/routes/learning/duel-rules.ts");
 
@@ -244,4 +246,46 @@ test("normalizeDuelRoomCode accepts only 4 digits", () => {
   assert.equal(normalizeDuelRoomCode("12345"), null);
   assert.equal(normalizeDuelRoomCode(""), null);
   assert.equal(normalizeDuelRoomCode(null), null);
+});
+
+test("isAntiFarmMode targets only high-volume solo grind modes", () => {
+  assert.equal(isAntiFarmMode("survival"), true);
+  assert.equal(isAntiFarmMode("sprint60"), true);
+  assert.equal(isAntiFarmMode("definitions"), true);
+  assert.equal(isAntiFarmMode("live_1v1"), false);
+  assert.equal(isAntiFarmMode("group_battle"), false);
+  assert.equal(isAntiFarmMode("millionaire"), false);
+  assert.equal(isAntiFarmMode("daily_challenge"), false);
+});
+
+test("computeAnswerPoints caps repeated XP in survival/sprint60/definitions after 2 correct/day", () => {
+  // Wrong answer always 0
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "survival", isCorrect: false, isFirstTimeCorrect: false, priorCorrectToday: 0, timeMs: 1000 }),
+    { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: false },
+  );
+  // First time correct today -> full 15 + 5
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "survival", isCorrect: true, isFirstTimeCorrect: true, priorCorrectToday: 0, timeMs: 2000 }),
+    { basePoints: 15, speedBonus: 5, pointsAwarded: 20, repeatXpCapped: false },
+  );
+  // Second correct today -> normal repeat 10 + 5
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "survival", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 1, timeMs: 2000 }),
+    { basePoints: 10, speedBonus: 5, pointsAwarded: 15, repeatXpCapped: false },
+  );
+  // Third+ correct today in survival/sprint60/definitions -> capped at 0 XP
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "survival", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 2, timeMs: 1000 }),
+    { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true },
+  );
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "definitions", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 5, timeMs: 1000 }),
+    { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: true },
+  );
+  // Live 1v1 is never capped
+  assert.deepEqual(
+    computeAnswerPoints({ mode: "live_1v1", isCorrect: true, isFirstTimeCorrect: false, priorCorrectToday: 10, timeMs: 2000 }),
+    { basePoints: 10, speedBonus: 5, pointsAwarded: 15, repeatXpCapped: false },
+  );
 });

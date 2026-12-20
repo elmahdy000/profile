@@ -37,10 +37,12 @@ import {
 } from "./duel-selection";
 import {
   XP_PER_LEVEL,
+  computeAnswerPoints,
   computeSpeedBonus,
   computeXpProgress,
   evaluateSprintFreezeEarned,
   evaluateSurvivalState,
+  isAntiFarmMode,
 } from "./duel-rules";
 import {
   getStudentTrack,
@@ -6217,9 +6219,49 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       }
     }
 
-    const basePoints = isCorrect ? (isFirstTimeCorrect || duel.mode === "definitions" ? 15 : 10) : 0;
-    const speedBonus = isCorrect ? computeSpeedBonus(timeMs) : 0;
-    const pointsAwarded = basePoints + speedBonus;
+    // Anti-farming: in solo grind modes (survival, sprint60, definitions), count how many
+    // times this student already answered this exact question correctly today (Cairo day).
+    let priorCorrectToday = 0;
+    if (isCorrect && isAntiFarmMode(duel.mode)) {
+      const dayStart = getCairoDayStartDate(now);
+      if (safeQbId) {
+        const [cntRow] = await db
+          .select({ cnt: sql<number>`count(*)::int` })
+          .from(duelAnswersTable)
+          .where(
+            and(
+              eq(duelAnswersTable.studentId, student.id),
+              eq(duelAnswersTable.questionBankId, safeQbId),
+              eq(duelAnswersTable.isCorrect, true),
+              gte(duelAnswersTable.answeredAt, dayStart),
+            ),
+          );
+        priorCorrectToday = Number(cntRow?.cnt ?? 0);
+      } else {
+        const normPrompt = normalizeDuelPrompt(q.prompt);
+        if (normPrompt) {
+          const defCnt = await db.execute<{ cnt: number }>(sql`
+            SELECT count(*)::int AS cnt
+            FROM duel_answers da
+            JOIN duels d ON d.id = da.duel_id
+            WHERE da.student_id = ${student.id}
+              AND da.is_correct = true
+              AND da.answered_at >= ${dayStart}
+              AND d.mode = 'definitions'
+              AND lower(trim(regexp_replace(coalesce(d.question_snapshot->da.question_index->>'prompt', ''), '\\s+', ' ', 'g'))) = ${normPrompt}
+          `);
+          priorCorrectToday = Number(defCnt.rows?.[0]?.cnt ?? 0);
+        }
+      }
+    }
+
+    const { basePoints, speedBonus, pointsAwarded, repeatXpCapped } = computeAnswerPoints({
+      mode: duel.mode,
+      isCorrect,
+      isFirstTimeCorrect,
+      priorCorrectToday,
+      timeMs,
+    });
 
     // Atomic insert (DB unique constraint guarantees 1 answer per question per duel)
     const insertedAnswer = await db
@@ -6394,6 +6436,7 @@ router.post("/learning/duels/:id/answer", requireStudent, requireDuelsAccess, as
       basePoints,
       speedBonus,
       pointsAwarded,
+      repeatXpCapped,
       timeMs,
       currentIndex: nextIndex,
       totalQuestions: duel.totalQuestions,
