@@ -593,12 +593,20 @@ export function DuelsTab({
           setLiveGraceFinishedBy(null);
           graceLastSyncAtRef.current = 0;
         }
-        if (data.outcome === "win" || data.accuracyPercent >= 80) {
-          playVictorySound();
-          fireVictoryConfetti();
-        }
         if (data.outcome !== "waiting_opponent" && celebratedDuelIdRef.current !== data.id) {
           celebratedDuelIdRef.current = data.id;
+          const isSoloMode =
+            data.mode === "solo_trial" ||
+            data.mode === "survival" ||
+            data.mode === "sprint60" ||
+            data.mode === "millionaire" ||
+            data.mode === "definitions" ||
+            data.mode === "daily_challenge" ||
+            data.mode === "unit_blitz";
+          if (data.outcome === "win" || data.accuracyPercent >= 80 || (isSoloMode && data.me.correctCount > 0)) {
+            playVictorySound();
+            fireVictoryConfetti();
+          }
           const isStrong = data.outcome === "win" || data.accuracyPercent >= 70;
           window.dispatchEvent(
             new CustomEvent("edu:celebrate", {

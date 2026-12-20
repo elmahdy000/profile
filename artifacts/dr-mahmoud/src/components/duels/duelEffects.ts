@@ -87,12 +87,39 @@ export function playWrongSound(): void {
   playTone(175, 0.18, "sine", 0.1, 0.09);
 }
 
-/** Short celebratory fanfare on win or 3-star finish */
-export function playVictorySound(): void {
+const ZAGHAROUTA_URL = "/sounds/zagharouta.mp3";
+let zagharoutaAudio: HTMLAudioElement | null = null;
+
+function playFanfareFallback(): void {
   playTone(523.25, 0.14, "triangle", 0.13, 0);
   playTone(659.25, 0.14, "triangle", 0.13, 0.1);
   playTone(783.99, 0.16, "triangle", 0.14, 0.2);
   playTone(1046.5, 0.32, "triangle", 0.15, 0.31);
+}
+
+/** Real Egyptian zagharouta celebration on winning a solo or peer challenge (respects mute) */
+export function playVictorySound(): void {
+  if (isGameSoundMuted()) return;
+  if (typeof window === "undefined" || typeof Audio === "undefined") {
+    playFanfareFallback();
+    return;
+  }
+  try {
+    if (!zagharoutaAudio) {
+      zagharoutaAudio = new Audio(ZAGHAROUTA_URL);
+      zagharoutaAudio.preload = "auto";
+      zagharoutaAudio.volume = 0.85;
+    }
+    zagharoutaAudio.currentTime = 0;
+    const promise = zagharoutaAudio.play();
+    if (promise && typeof promise.catch === "function") {
+      promise.catch(() => {
+        playFanfareFallback();
+      });
+    }
+  } catch {
+    playFanfareFallback();
+  }
 }
 
 /** Quick tick sound for final 5 seconds of 60s Sprint */
