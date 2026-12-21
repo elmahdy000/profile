@@ -29,6 +29,7 @@ import {
   Scissors,
   Search,
   Share2,
+  Shield,
   ShieldCheck,
   SkipForward,
   Snowflake,
@@ -74,6 +75,7 @@ import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestio
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import { GroupBattleView } from "./GroupBattleView";
 import { StudentLevelReportView } from "./StudentLevelReportView";
+import { AchievementWallView } from "./AchievementWallView";
 import {
   fireVictoryConfetti,
   getComboBadge,
@@ -95,7 +97,7 @@ import type {
   DuelResultResponse,
 } from "./types";
 
-type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report";
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -2760,6 +2762,33 @@ export function DuelsTab({
           <span className="text-sm font-semibold">بنجهزلك ساحة اللعب...</span>
         </div>
       </div>
+    );
+  }
+
+  if (view === "achievements") {
+    const solvedTotal =
+      overview?.levelProgress.solvedCurriculumQuestions ??
+      (overview?.units || []).reduce(
+        (s, u) =>
+          s +
+          (u.solvedQuestionsCount ??
+            u.lessons.reduce((ls, l) => ls + (l.solvedQuestionsCount || 0), 0)),
+        0,
+      );
+    const gradeLabel =
+      overview?.track === "en"
+        ? "تانية بكالوريا · مدارس لغات"
+        : "تانية بكالوريا · مدارس عربي";
+    return (
+      <AchievementWallView
+        studentName={studentName}
+        studentGrade={gradeLabel}
+        avatarUrl={studentAvatar}
+        totalPoints={overview?.profile.totalPoints || 0}
+        solvedQuestions={solvedTotal}
+        units={overview?.units || []}
+        onBack={() => setView("map")}
+      />
     );
   }
 
@@ -5514,7 +5543,15 @@ export function DuelsTab({
         )}
 
         {/* Quick Nav Pills Row */}
-        <div className="grid grid-cols-3 gap-2 pt-0.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={() => setView("achievements")}
+            className="h-10 rounded-xl bg-amber-50 hover:bg-amber-100/90 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/80 dark:border-amber-400/40 text-amber-800 dark:text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Shield className="h-4 w-4 text-amber-500 shrink-0" />
+            <span className="truncate">جدار الدروع</span>
+          </button>
           <button
             type="button"
             onClick={handleOpenLeaderboard}
