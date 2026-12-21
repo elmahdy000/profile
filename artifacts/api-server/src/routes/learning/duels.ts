@@ -1113,6 +1113,21 @@ async function finalizeDuelIfReady(duelId: number) {
         );
         const nextLesson = currentIdx >= 0 ? catalog.orderedLessons[currentIdx + 1] : null;
         if (nextLesson) {
+          const [existingNext] = await db
+            .select({ id: duelLessonProgressTable.id, unlocked: duelLessonProgressTable.unlocked })
+            .from(duelLessonProgressTable)
+            .where(
+              and(
+                eq(duelLessonProgressTable.studentId, p.studentId),
+                eq(duelLessonProgressTable.subject, duel.subject),
+                eq(duelLessonProgressTable.track, duel.track),
+                eq(duelLessonProgressTable.unit, nextLesson.unit),
+                eq(duelLessonProgressTable.lesson, nextLesson.lesson),
+              ),
+            )
+            .limit(1);
+          const wasAlreadyUnlocked = Boolean(existingNext?.unlocked);
+
           await db
             .insert(duelLessonProgressTable)
             .values({
@@ -1136,12 +1151,14 @@ async function finalizeDuelIfReady(duelId: number) {
               ],
               set: { unlocked: true, unlockedAt: now, updatedAt: now },
             });
-          void sendDuelNotification(
-            p.studentId,
-            "تم فتح مستوى جديد! 🔓",
-            `مبروك! بعد فوزك في ${duel.lesson}، تم فتح المستوى التالي: ${nextLesson.lesson}.`,
-            "duel_unlock",
-          );
+          if (!wasAlreadyUnlocked) {
+            void sendDuelNotification(
+              p.studentId,
+              "تم فتح مستوى جديد! 🔓",
+              `مبروك! بعد فوزك في ${duel.lesson}، تم فتح المستوى التالي: ${nextLesson.lesson}.`,
+              "duel_unlock",
+            );
+          }
         }
       }
     }
