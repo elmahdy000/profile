@@ -36,7 +36,14 @@ export function computeAnswerPoints(input: {
   if (!input.isCorrect) {
     return { basePoints: 0, speedBonus: 0, pointsAwarded: 0, repeatXpCapped: false };
   }
-  const basePoints = input.isFirstTimeCorrect || input.mode === "definitions" ? 15 : 10;
+  // Equal scoring in head-to-head modes (live_1v1 / deferred) so both players
+  // earn the exact same base points per correct answer regardless of history.
+  const isHeadToHead = input.mode === "live_1v1" || input.mode === "deferred";
+  const basePoints = isHeadToHead
+    ? 10
+    : input.isFirstTimeCorrect || input.mode === "definitions"
+      ? 15
+      : 10;
   const speedBonus = computeSpeedBonus(input.timeMs);
   return {
     basePoints,
