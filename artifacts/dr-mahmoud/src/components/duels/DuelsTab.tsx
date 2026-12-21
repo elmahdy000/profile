@@ -375,6 +375,8 @@ export function DuelsTab({
       expiresAt: string | null;
     }>
   >([]);
+  const outgoingChallengesRef = useRef(outgoingChallenges);
+  outgoingChallengesRef.current = outgoingChallenges;
 
   // Active arena state
   const [activeDuelId, setActiveDuelId] = useState<number | null>(null);
@@ -695,10 +697,11 @@ export function DuelsTab({
         return;
       } else if (evt.type === "duel:started" && evt.payload?.duelId) {
         const dId = Number(evt.payload.duelId);
-        // CRITICAL: Never yank a student out of an active match (or loading match / waiting room) if a second pending invite is accepted!
+        const isOurPendingInvite = outgoingChallengesRef.current.some((c) => c.duelId === dId);
+        // CRITICAL: Never yank a student out of an active match (or loading match) if a second pending invite is accepted!
         if (
           (isActivelyInGameRef.current && activeDuelIdRef.current !== dId) ||
-          isWaitingOpponentRef.current ||
+          (isWaitingOpponentRef.current && !isOurPendingInvite) ||
           (loadingDuelIdRef.current !== null && loadingDuelIdRef.current !== dId)
         ) {
           toast({
@@ -1055,6 +1058,60 @@ export function DuelsTab({
     const t = window.setTimeout(() => setLastFeedback(null), 1600);
     return () => clearTimeout(t);
   }, [lastFeedback]);
+
+  // Fallback polling for outgoing 1v1 challenge invites:
+  // If WebSocket drops/sleeps right as the opponent clicks Accept, detect the active duel
+  // within ~2s and enter the match automatically WITHOUT requiring a manual page refresh.
+  useEffect(() => {
+    if (outgoingChallenges.length === 0 || isActivelyInGame) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const checkAccepted = async () => {
+      if (cancelled || inFlight || isActivelyInGameRef.current) return;
+      const pendingIds = outgoingChallengesRef.current.map((c) => c.duelId);
+      if (pendingIds.length === 0) return;
+      inFlight = true;
+      try {
+        const subj = activeSubjectRef.current;
+        const qs = subj ? `?subject=${encodeURIComponent(subj)}` : "";
+        const data = await studentApi<DuelOverviewResponse>(`/api/learning/duels/overview${qs}`);
+        if (cancelled || isActivelyInGameRef.current) return;
+        const rows = data?.activeDuels || [];
+        const matchedActive = rows.find(
+          (d) =>
+            pendingIds.includes(d.id) &&
+            (d.status === "active" || d.status === "in_progress" || d.status === "countdown"),
+        );
+        if (matchedActive) {
+          setIncomingChallenge(null);
+          setOutgoingChallenges([]);
+          setActiveRoom(null);
+          void loadDuel(matchedActive.id);
+          return;
+        }
+        // NOTE: overview.activeDuels only lists pending invites for the OPPONENT,
+        // not the challenger's outgoing pending invites, so we never prune pending invites here.
+        // They clear immediately on duel:started, duel:declined, or manual cancel.
+      } catch {
+        // Silent retry on next tick
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => void checkAccepted(), 2000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkAccepted();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [outgoingChallenges.length, isActivelyInGame, loadDuel]);
 
   useEffect(() => {
     if (view !== "arena" || !duel || duel.me.finished || countdownSec > 0) return;
