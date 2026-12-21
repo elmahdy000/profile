@@ -140,14 +140,24 @@ function playFanfareFallback(): void {
 /** Real Egyptian zagharouta celebration on winning a solo or peer challenge (respects mute) */
 export function playVictorySound(force = false): void {
   if (!force && isGameSoundMuted()) return;
-  const audio = getZagharoutaAudio();
-  if (!audio) {
+  if (typeof window === "undefined" || typeof Audio === "undefined") {
     playFanfareFallback();
     return;
   }
   try {
-    audio.volume = 0.9;
-    audio.currentTime = 0;
+    // On forced manual click, use a fresh Audio element so a previously failed/stale
+    // element can never silently block playback.
+    const audio = force ? new Audio(ZAGHAROUTA_URL) : getZagharoutaAudio();
+    if (!audio) {
+      playFanfareFallback();
+      return;
+    }
+    audio.volume = 0.95;
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // ignore if metadata not yet loaded
+    }
     const promise = audio.play();
     if (promise && typeof promise.catch === "function") {
       promise.catch(() => {

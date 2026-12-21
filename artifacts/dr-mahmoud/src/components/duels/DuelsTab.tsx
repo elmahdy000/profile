@@ -5565,7 +5565,7 @@ export function DuelsTab({
             className="h-10 rounded-xl bg-amber-50 hover:bg-amber-100/90 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300/80 dark:border-amber-400/40 text-amber-800 dark:text-amber-200 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Shield className="h-4 w-4 text-amber-500 shrink-0" />
-            <span className="truncate">جدار الدروع</span>
+            <span className="truncate">حائط الإنجازات</span>
           </button>
           <button
             type="button"
