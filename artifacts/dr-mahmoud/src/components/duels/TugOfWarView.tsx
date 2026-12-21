@@ -42,27 +42,27 @@ const DIFFICULTIES: Array<{
 }> = [
   {
     id: "easy",
-    label: "سهل",
-    rivalName: "منافس هادي",
+    label: "هادي",
+    rivalName: "ضغط الوقت",
     pullEverySec: 11,
-    desc: "المنافس يشد كل 11 ثانية",
-    accent: "border-emerald-400/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
+    desc: "سحبة كل 11 ثانية",
+    accent: "border-emerald-400/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
   {
     id: "medium",
-    label: "متوسط",
-    rivalName: "منافس شرس",
+    label: "سريع",
+    rivalName: "ضغط الوقت",
     pullEverySec: 8,
-    desc: "المنافس يشد كل 8 ثوانٍ",
-    accent: "border-amber-400/50 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+    desc: "سحبة كل 8 ثوانٍ",
+    accent: "border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300",
   },
   {
     id: "hard",
-    label: "وحش",
-    rivalName: "الوحش الأسود",
+    label: "أقصى سرعة",
+    rivalName: "ضغط الوقت",
     pullEverySec: 5.5,
-    desc: "المنافس يشد كل 5.5 ثوانٍ",
-    accent: "border-rose-400/50 bg-rose-500/10 text-rose-600 dark:text-rose-300",
+    desc: "سحبة كل 5.5 ثوانٍ",
+    accent: "border-rose-400/50 bg-rose-500/10 text-rose-700 dark:text-rose-300",
   },
 ];
 
@@ -246,7 +246,7 @@ export function TugOfWarView({
         rivalTimerMsRef.current = 0;
         setRivalProgress(0);
         setShakeKey((k) => k + 1);
-        triggerBurst("المنافس شدّ الحبل!", "rival");
+        triggerBurst("ضغط الوقت سحب خطوة!", "rival");
         const next = updateRopePos(-1);
         if (next <= -WIN_TARGET) {
           window.setTimeout(() => endMatch("rival"), 120);
@@ -331,8 +331,6 @@ export function TugOfWarView({
     }
   };
 
-  // Percentage position of knot along rope: 0% = rival wins (-WIN_TARGET), 50% = center, 100% = player wins (+WIN_TARGET)
-  const knotPct = 50 + (ropePos / WIN_TARGET) * 42;
   const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
 
   // ── SETUP PHASE ─────────────────────────────────────────────────────────────
@@ -553,82 +551,138 @@ export function TugOfWarView({
   return (
     <div className="max-w-2xl mx-auto space-y-4 pb-10" dir="rtl">
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setPhase("setup")}
-          className="h-9 px-3 rounded-xl border border-border bg-card text-xs font-bold flex items-center gap-1 cursor-pointer"
+          className="h-9 px-3 rounded-xl border border-border bg-card hover:bg-muted/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
         >
           <ArrowRight className="h-3.5 w-3.5" /> خروج
         </button>
-        <div className="flex items-center gap-2 text-xs font-extrabold">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
           {streak >= 2 && (
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${streak >= 3 ? "bg-amber-500 text-[#0b1224] animate-pulse" : "bg-amber-500/15 text-amber-600 dark:text-amber-300"}`}>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${
+                streak >= 3
+                  ? "bg-gradient-to-l from-amber-500 to-orange-500 text-white shadow-xs"
+                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+              }`}
+            >
               <Flame className="h-3.5 w-3.5" />
-              {streak >= 3 ? `شدّة خارقة ×2` : `سلسلة ×${streak}`}
+              <span>{streak >= 3 ? "شدّة خارقة ×2" : `سلسلة ×${streak}`}</span>
             </span>
           )}
-          <span className="rounded-full bg-muted px-2.5 py-1 font-mono">{elapsedSec}ث</span>
-          <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 font-mono">
-            +{totalXp} XP
+          <span className="rounded-full border border-border bg-card px-3 py-1 font-mono text-foreground">
+            <bdi dir="ltr">{elapsedSec}s</bdi>
+          </span>
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-1 font-mono">
+            <bdi dir="ltr">+{totalXp} XP</bdi>
           </span>
         </div>
       </div>
 
-      {/* Animated Tug of War Rope Arena */}
+      {/* Sleek Modern Rope Arena (Zero overlap, BiDi-safe, Dark luxury frame) */}
       <motion.div
         key={shakeKey}
-        animate={shakeKey > 0 ? { x: [0, -8, 8, -5, 5, 0] } : {}}
-        transition={{ duration: 0.35 }}
-        className={`relative rounded-3xl border p-4 sm:p-5 space-y-3 overflow-hidden transition-colors ${
+        animate={shakeKey > 0 ? { x: [0, -7, 7, -4, 4, 0] } : {}}
+        transition={{ duration: 0.32 }}
+        className={`relative rounded-3xl border p-5 sm:p-6 space-y-4 overflow-hidden shadow-lg transition-colors ${
           lastResultTone === "correct"
-            ? "border-emerald-400 bg-emerald-500/[0.08]"
+            ? "border-emerald-400/70 bg-gradient-to-l from-emerald-950 via-[#0d1c3d] to-[#0a1328]"
             : lastResultTone === "wrong"
-              ? "border-rose-400 bg-rose-500/[0.08]"
-              : "border-border bg-gradient-to-l from-[#EFF6FF] via-card to-rose-50/70 dark:from-blue-950/35 dark:via-card dark:to-rose-950/35"
-        }`}
+              ? "border-rose-400/70 bg-gradient-to-l from-[#0d1c3d] via-[#1c1330] to-rose-950"
+              : "border-white/15 bg-gradient-to-l from-[#0c1e42] via-[#0e1b38] to-[#1a1330]"
+        } text-white`}
       >
-        <div className="flex items-center justify-between text-xs font-black">
-          <span className="text-[#1D4ED8] dark:text-blue-300 truncate max-w-[42%]">
-            أنت ({studentName.split(" ")[0]})
-          </span>
-          <span className="text-[11px] font-bold text-muted-foreground">
-            {ropePos > 0 ? `متقدّم +${ropePos}` : ropePos < 0 ? `متأخّر ${ropePos}` : "تعادل 0"}
-          </span>
-          <span className="text-rose-600 dark:text-rose-300 truncate max-w-[42%]">
-            {activeDiff.rivalName}
-          </span>
+        {/* Top Labels Row — Completely separated from the track! */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+              <Trophy className="h-4 w-4" />
+            </span>
+            <div className="leading-tight">
+              <div className="text-xs font-black text-emerald-300">خط الفوز</div>
+              <div className="text-[10px] font-semibold text-white/60">+{WIN_TARGET} خطوات</div>
+            </div>
+          </div>
+
+          <div className="rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-black">
+            {ropePos > 0 ? (
+              <span className="text-emerald-300">
+                متقدّم <bdi dir="ltr">+{ropePos}</bdi>
+              </span>
+            ) : ropePos < 0 ? (
+              <span className="text-rose-300">
+                متأخّر <bdi dir="ltr">{ropePos}</bdi>
+              </span>
+            ) : (
+              <span className="text-amber-200">في النص (0)</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-left" dir="ltr">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300">
+              <Zap className="h-4 w-4" />
+            </span>
+            <div className="leading-tight text-right">
+              <div className="text-xs font-black text-rose-300">خط الخطر</div>
+              <div className="text-[10px] font-semibold text-white/60">-{WIN_TARGET} خطوات</div>
+            </div>
+          </div>
         </div>
 
-        {/* Rope Track */}
-        <div className="relative h-14 flex items-center" dir="ltr">
-          {/* End zones */}
-          <div className="absolute left-0 top-1 bottom-1 w-10 rounded-xl bg-rose-500/20 border border-rose-500/40 grid place-items-center text-[10px] font-black text-rose-600 dark:text-rose-300">
-            خسارة
+        {/* Dedicated Track Row — 9 glowing checkpoints + metallic gliding slider */}
+        <div className="relative py-4" dir="ltr">
+          {/* Base rail */}
+          <div className="relative h-3 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="absolute left-0 top-0 bottom-0 w-1/2"
+              style={{ background: "linear-gradient(90deg, rgba(244,63,94,0.65) 0%, rgba(244,63,94,0.12) 100%)" }}
+            />
+            <div
+              className="absolute right-0 top-0 bottom-0 w-1/2"
+              style={{ background: "linear-gradient(270deg, rgba(16,185,129,0.75) 0%, rgba(56,189,248,0.18) 100%)" }}
+            />
           </div>
-          <div className="absolute right-0 top-1 bottom-1 w-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 grid place-items-center text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-            فوز
+
+          {/* 9 checkpoint dots (-4..+4) */}
+          <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-between px-1 pointer-events-none">
+            {Array.from({ length: WIN_TARGET * 2 + 1 }, (_, i) => {
+              const val = i - WIN_TARGET;
+              const isCenter = val === 0;
+              const isEnd = Math.abs(val) === WIN_TARGET;
+              return (
+                <span
+                  key={val}
+                  className={`rounded-full transition ${
+                    isCenter
+                      ? "h-5 w-1 bg-white/50"
+                      : isEnd
+                        ? val > 0
+                          ? "h-3.5 w-3.5 bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]"
+                          : "h-3.5 w-3.5 bg-rose-400 shadow-[0_0_10px_rgba(251,113,133,0.8)]"
+                        : "h-2 w-2 bg-white/35"
+                  }`}
+                />
+              );
+            })}
           </div>
 
-          {/* Center line */}
-          <div className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-border border-dashed" />
-
-          {/* Braided Rope */}
-          <div
-            className="absolute left-6 right-6 h-3.5 rounded-full shadow-inner border border-amber-800/40"
-            style={{
-              backgroundImage:
-                "repeating-linear-gradient(45deg, #b45309 0px, #b45309 8px, #d97706 8px, #d97706 16px, #f59e0b 16px, #f59e0b 20px)",
-            }}
-          />
-
-          {/* Glowing Knot Marker (Smooth Spring Physics) */}
+          {/* Glowing Gold/Blue Gliding Marker */}
           <motion.div
-            animate={{ left: `${knotPct}%` }}
-            transition={{ type: "spring", stiffness: 260, damping: 18 }}
-            className="absolute -translate-x-1/2 z-10"
+            animate={{ left: `${50 + (ropePos / WIN_TARGET) * 46}%` }}
+            transition={{ type: "spring", stiffness: 280, damping: 20 }}
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-10"
           >
-            <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-orange-600 border-2 border-white shadow-lg grid place-items-center text-[#0b1224]">
+            <div
+              className={`h-11 w-11 rounded-full border-2 border-white shadow-[0_0_24px_rgba(251,191,36,0.65)] grid place-items-center ${
+                ropePos > 0
+                  ? "bg-gradient-to-br from-emerald-300 via-teal-400 to-sky-500 text-[#061224]"
+                  : ropePos < 0
+                    ? "bg-gradient-to-br from-rose-400 via-pink-500 to-red-600 text-white"
+                    : "bg-gradient-to-br from-amber-200 via-amber-400 to-yellow-600 text-[#0b1224]"
+              }`}
+            >
               <Sparkles className="h-5 w-5" />
             </div>
           </motion.div>
@@ -639,15 +693,15 @@ export function TugOfWarView({
           {burstText && (
             <motion.div
               key={burstText.id}
-              initial={{ opacity: 0, y: 8, scale: 0.9 }}
-              animate={{ opacity: 1, y: -2, scale: 1 }}
-              exit={{ opacity: 0, y: -16 }}
+              initial={{ opacity: 0, y: 6, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12 }}
               className={`text-center text-xs font-black ${
                 burstText.tone === "power"
-                  ? "text-amber-500"
+                  ? "text-amber-300"
                   : burstText.tone === "win"
-                    ? "text-emerald-600 dark:text-emerald-300"
-                    : "text-rose-600 dark:text-rose-300"
+                    ? "text-emerald-300"
+                    : "text-rose-300"
               }`}
             >
               {burstText.text}
@@ -655,15 +709,17 @@ export function TugOfWarView({
           )}
         </AnimatePresence>
 
-        {/* Rival Pull Tension Bar */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground">
-            <span>شدّة المنافس الجاية</span>
-            <span className="font-mono">{activeDiff.pullEverySec}ث</span>
+        {/* Tension Bar */}
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-[10.5px] font-bold text-white/70">
+            <span>ضغط الوقت (العداد)</span>
+            <span className="font-mono text-white/85">
+              <bdi dir="ltr">{activeDiff.pullEverySec}s</bdi>
+            </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-rose-500/15 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full rounded-full bg-rose-500 transition-all duration-100"
+              className="h-full rounded-full bg-gradient-to-l from-rose-400 to-amber-400 transition-all duration-100"
               style={{ width: `${rivalProgress}%` }}
             />
           </div>
