@@ -99,7 +99,7 @@ export function TugOfWarView({
 }: TugOfWarViewProps) {
   const { toast } = useToast();
   const unlockedLessons = useMemo(
-    () => units.flatMap((u) => u.lessons.filter((l) => l.unlocked && (l.mcqCount + l.trueFalseCount) >= 1)),
+    () => units.flatMap((u) => u.lessons.filter((l) => l.unlocked && Math.max(l.mcqCount, l.trueFalseCount) >= 3)),
     [units],
   );
 
@@ -134,8 +134,27 @@ export function TugOfWarView({
   const burstIdRef = useRef(0);
   const finishedOnceRef = useRef(false);
   const advanceTimerRef = useRef<number | null>(null);
+  const duelIdRef = useRef<number | null>(null);
+  const submittingRef = useRef(false);
   const rivalTimerMsRef = useRef(0);
   const ropePosRef = useRef(0);
+
+  useEffect(() => {
+    duelIdRef.current = duelId;
+  }, [duelId]);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) {
+        window.clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+    };
+  }, []);
   const updateRopePos = useCallback((delta: number): number => {
     const next = Math.max(-WIN_TARGET, Math.min(WIN_TARGET, ropePosRef.current + delta));
     ropePosRef.current = next;
@@ -156,6 +175,11 @@ export function TugOfWarView({
     (who: "player" | "rival") => {
       if (finishedOnceRef.current) return;
       finishedOnceRef.current = true;
+      if (advanceTimerRef.current) {
+        window.clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+      setSubmitting(false);
       setWinner(who);
       setPhase("finished");
       if (who === "player") {
@@ -169,7 +193,19 @@ export function TugOfWarView({
       } else {
         playWrongSound();
       }
-      onFinished?.();
+      const activeId = duelIdRef.current;
+      if (activeId) {
+        // Properly finalize solo_trial on the server so it never lingers as "active"
+        studentApi(`/api/learning/duels/${activeId}/finish-early`, {
+          method: "POST",
+        })
+          .catch(() => {})
+          .finally(() => {
+            onFinished?.();
+          });
+      } else {
+        onFinished?.();
+      }
     },
     [onFinished],
   );
@@ -257,6 +293,8 @@ export function TugOfWarView({
     const stepMs = 100;
     const pullMs = activeDiff.pullEverySec * 1000;
     const id = window.setInterval(() => {
+      // Pause rival pressure while an answer request or feedback transition is in flight
+      if (submittingRef.current || finishedOnceRef.current) return;
       rivalTimerMsRef.current += stepMs;
       setRivalProgress(Math.min(100, Math.round((rivalTimerMsRef.current / pullMs) * 100)));
       if (rivalTimerMsRef.current >= pullMs) {
@@ -424,7 +462,7 @@ export function TugOfWarView({
             className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
           >
             {units.map((u) => {
-              const list = u.lessons.filter((l) => l.unlocked && (l.mcqCount + l.trueFalseCount) >= 1);
+              const list = u.lessons.filter((l) => l.unlocked && Math.max(l.mcqCount, l.trueFalseCount) >= 3);
               if (!list.length) return null;
               return (
                 <optgroup key={u.unit} label={u.unit}>
@@ -580,7 +618,22 @@ export function TugOfWarView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => setPhase("setup")}
+          onClick={() => {
+            if (advanceTimerRef.current) {
+              window.clearTimeout(advanceTimerRef.current);
+              advanceTimerRef.current = null;
+            }
+            const activeId = duelIdRef.current;
+            finishedOnceRef.current = true;
+            setSubmitting(false);
+            setDuelId(null);
+            setPhase("setup");
+            if (activeId) {
+              studentApi(`/api/learning/duels/${activeId}/finish-early`, {
+                method: "POST",
+              }).catch(() => {});
+            }
+          }}
           className="h-9 px-3 rounded-xl border border-border bg-card hover:bg-muted/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
         >
           <ArrowRight className="h-3.5 w-3.5" /> خروج
