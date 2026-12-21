@@ -133,6 +133,7 @@ export function TugOfWarView({
   const currentQuestion = questions[qCursor] || null;
   const burstIdRef = useRef(0);
   const finishedOnceRef = useRef(false);
+  const advanceTimerRef = useRef<number | null>(null);
   const rivalTimerMsRef = useRef(0);
   const ropePosRef = useRef(0);
   const updateRopePos = useCallback((delta: number): number => {
@@ -187,6 +188,12 @@ export function TugOfWarView({
 
     setStarting(true);
     try {
+      if (advanceTimerRef.current) {
+        window.clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+      const questionFilter: "mcq" | "true_false" =
+        targetLesson.mcqCount >= 3 ? "mcq" : "true_false";
       const created = await studentApi<{ duelId: number }>("/api/learning/duels/solo-trial", {
         method: "POST",
         body: JSON.stringify({
@@ -194,12 +201,21 @@ export function TugOfWarView({
           unit: targetLesson.unit,
           lesson: targetLesson.lesson,
           questionCount: 15,
+          questionFilter,
         }),
       });
       const detail = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${created.duelId}`);
-      const playable = (detail.questions || []).filter(
-        (q) => (q.questionType === "mcq" || q.questionType === "true_false") && Array.isArray(q.options) && q.options.length >= 2,
-      );
+      // Keep strictly sequential displayIndex prefix so client never skips a server index (prevents 409)
+      const sorted = [...(detail.questions || [])].sort((a, b) => a.displayIndex - b.displayIndex);
+      const playable: typeof sorted = [];
+      for (const q of sorted) {
+        const isPlayable =
+          (q.questionType === "mcq" || q.questionType === "true_false") &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2;
+        if (!isPlayable) break;
+        playable.push(q);
+      }
       if (playable.length === 0) {
         toast({ title: "الدرس ده مفيهوش أسئلة اختياري أو صح/غلط كفاية حالياً", variant: "destructive" });
         return;
@@ -208,6 +224,7 @@ export function TugOfWarView({
       finishedOnceRef.current = false;
       rivalTimerMsRef.current = 0;
       ropePosRef.current = 0;
+      setSubmitting(false);
       setDuelId(created.duelId);
       setQuestions(playable);
       setQCursor(0);
@@ -261,9 +278,10 @@ export function TugOfWarView({
   }, [phase, activeDiff.pullEverySec, endMatch, triggerBurst, updateRopePos]);
 
   const handleAnswer = async (optIdx: number) => {
-    if (phase !== "playing" || !duelId || !currentQuestion || submitting) return;
+    if (phase !== "playing" || !duelId || !currentQuestion || submitting || finishedOnceRef.current) return;
     unlockVictoryAudio();
     setSubmitting(true);
+    let scheduledAdvance = false;
     try {
       const fb = await studentApi<DuelAnswerFeedback>(`/api/learning/duels/${duelId}/answer`, {
         method: "POST",
@@ -291,7 +309,8 @@ export function TugOfWarView({
 
         const nextPos = updateRopePos(pullSteps);
         if (nextPos >= WIN_TARGET) {
-          window.setTimeout(() => endMatch("player"), 220);
+          scheduledAdvance = true;
+          advanceTimerRef.current = window.setTimeout(() => endMatch("player"), 220);
           return;
         }
       } else {
@@ -307,17 +326,22 @@ export function TugOfWarView({
         triggerBurst("غلطة! الحبل اتشد عليك", "rival");
         const nextPos = updateRopePos(-1);
         if (nextPos <= -WIN_TARGET) {
-          window.setTimeout(() => endMatch("rival"), 220);
+          scheduledAdvance = true;
+          advanceTimerRef.current = window.setTimeout(() => endMatch("rival"), 220);
           return;
         }
       }
 
-      window.setTimeout(() => {
+      // Keep submitting locked until qCursor advances to prevent duplicate POST /answer (409)
+      scheduledAdvance = true;
+      advanceTimerRef.current = window.setTimeout(() => {
+        advanceTimerRef.current = null;
         setLastResultTone("idle");
         if (qCursor + 1 >= questions.length) {
           endMatch(ropePosRef.current >= 0 ? "player" : "rival");
         } else {
           setQCursor((c) => c + 1);
+          setSubmitting(false);
         }
       }, 280);
     } catch (err: any) {
@@ -327,7 +351,9 @@ export function TugOfWarView({
         variant: "destructive",
       });
     } finally {
-      setSubmitting(false);
+      if (!scheduledAdvance) {
+        setSubmitting(false);
+      }
     }
   };
 
