@@ -134,6 +134,13 @@ export function TugOfWarView({
   const burstIdRef = useRef(0);
   const finishedOnceRef = useRef(false);
   const rivalTimerMsRef = useRef(0);
+  const ropePosRef = useRef(0);
+  const updateRopePos = useCallback((delta: number): number => {
+    const next = Math.max(-WIN_TARGET, Math.min(WIN_TARGET, ropePosRef.current + delta));
+    ropePosRef.current = next;
+    setRopePos(next);
+    return next;
+  }, []);
 
   const triggerBurst = useCallback((text: string, tone: "win" | "power" | "rival") => {
     burstIdRef.current += 1;
@@ -200,6 +207,7 @@ export function TugOfWarView({
 
       finishedOnceRef.current = false;
       rivalTimerMsRef.current = 0;
+      ropePosRef.current = 0;
       setDuelId(created.duelId);
       setQuestions(playable);
       setQCursor(0);
@@ -239,14 +247,10 @@ export function TugOfWarView({
         setRivalProgress(0);
         setShakeKey((k) => k + 1);
         triggerBurst("المنافس شدّ الحبل!", "rival");
-        setRopePos((prev) => {
-          const next = prev - 1;
-          if (next <= -WIN_TARGET) {
-            window.setTimeout(() => endMatch("rival"), 120);
-            return -WIN_TARGET;
-          }
-          return next;
-        });
+        const next = updateRopePos(-1);
+        if (next <= -WIN_TARGET) {
+          window.setTimeout(() => endMatch("rival"), 120);
+        }
       }
     }, stepMs);
     const secId = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
@@ -254,7 +258,7 @@ export function TugOfWarView({
       window.clearInterval(id);
       window.clearInterval(secId);
     };
-  }, [phase, activeDiff.pullEverySec, endMatch, triggerBurst]);
+  }, [phase, activeDiff.pullEverySec, endMatch, triggerBurst, updateRopePos]);
 
   const handleAnswer = async (optIdx: number) => {
     if (phase !== "playing" || !duelId || !currentQuestion || submitting) return;
@@ -285,8 +289,7 @@ export function TugOfWarView({
         rivalTimerMsRef.current = Math.max(0, rivalTimerMsRef.current - 1800);
         triggerBurst(isPowerPull ? `شدّة خارقة ×2! 🔥` : `شدّيت الحبل! +1`, isPowerPull ? "power" : "win");
 
-        const nextPos = Math.min(WIN_TARGET, ropePos + pullSteps);
-        setRopePos(nextPos);
+        const nextPos = updateRopePos(pullSteps);
         if (nextPos >= WIN_TARGET) {
           window.setTimeout(() => endMatch("player"), 220);
           return;
@@ -302,8 +305,7 @@ export function TugOfWarView({
           // ignore
         }
         triggerBurst("غلطة! الحبل اتشد عليك", "rival");
-        const nextPos = Math.max(-WIN_TARGET, ropePos - 1);
-        setRopePos(nextPos);
+        const nextPos = updateRopePos(-1);
         if (nextPos <= -WIN_TARGET) {
           window.setTimeout(() => endMatch("rival"), 220);
           return;
@@ -313,11 +315,7 @@ export function TugOfWarView({
       window.setTimeout(() => {
         setLastResultTone("idle");
         if (qCursor + 1 >= questions.length) {
-          // Out of questions -> whoever leads wins!
-          const finalPos = fb.isCorrect
-            ? Math.min(WIN_TARGET, ropePos + (streak + 1 >= 3 ? 2 : 1))
-            : Math.max(-WIN_TARGET, ropePos - 1);
-          endMatch(finalPos >= 0 ? "player" : "rival");
+          endMatch(ropePosRef.current >= 0 ? "player" : "rival");
         } else {
           setQCursor((c) => c + 1);
         }
