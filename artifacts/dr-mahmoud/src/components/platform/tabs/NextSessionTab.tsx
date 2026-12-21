@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { studentApi } from "@/components/kholasa/kholasa-api";
 
 interface StudentNextSessionItem {
   id: number;
@@ -83,14 +84,7 @@ export function NextSessionTab() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/learning/next-sessions", {
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || "تعذر تحميل بيانات الحصة الجاية.");
-      }
-      const json = (await res.json()) as NextSessionsResponse;
+      const json = await studentApi<NextSessionsResponse>("/api/learning/next-sessions");
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : "حدث خطأ أثناء التحميل.");
