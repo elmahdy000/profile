@@ -1424,21 +1424,10 @@ export function ExpressExamModal({
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                 {isPublished && (
-                  <Button
-                    type="button"
-                    disabled={notifyingStudents || notifiedCount !== null}
-                    onClick={handleNotifyStageStudents}
-                    className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black cursor-pointer"
-                  >
-                    {notifyingStudents ? (
-                      <Loader2 className="h-4 w-4 ml-1.5 animate-spin" />
-                    ) : (
-                      <Bell className="h-4 w-4 ml-1.5" />
-                    )}
-                    {notifiedCount !== null
-                      ? `تم إرسال الإشعار لـ ${notifiedCount} طالب ✓`
-                      : "إبلاغ طلاب المرحلة داخل المنصة"}
-                  </Button>
+                  <div className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    <Bell className="h-4 w-4" />
+                    <span>تم إرسال الإشعار تلقائياً للطلاب داخل المنصة ✓</span>
+                  </div>
                 )}
                 <Button
                   type="button"
