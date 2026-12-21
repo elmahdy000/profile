@@ -15,53 +15,53 @@ interface AchievementWallViewProps {
   onBack: () => void;
 }
 
-const SHIELD_CLIP =
-  "polygon(50% 0%, 95% 13%, 95% 58%, 77% 84%, 50% 100%, 23% 84%, 5% 58%, 5% 13%)";
+const SHIELD_IMAGE: Record<ShieldItem["tier"], string> = {
+  bronze: "/images/shields/shield-bronze.jpg",
+  silver: "/images/shields/shield-silver.jpg",
+  gold: "/images/shields/shield-gold.jpg",
+  emerald: "/images/shields/shield-emerald.jpg",
+  ruby: "/images/shields/shield-ruby.jpg",
+  diamond: "/images/shields/shield-diamond.jpg",
+  legend: "/images/shields/shield-legend.jpg",
+};
 
-const TIER_METALLIC: Record<
+const TIER_FRAME: Record<
   ShieldItem["tier"],
-  { outer: string; inner: string; glow: string; text: string }
+  { border: string; glow: string; text: string }
 > = {
   bronze: {
-    outer: "linear-gradient(155deg, #f3c892 0%, #b46927 48%, #5e310c 100%)",
-    inner: "linear-gradient(170deg, #4b280e 0%, #241307 100%)",
-    glow: "0 14px 32px rgba(180, 105, 39, 0.38)",
+    border: "border-amber-700/60",
+    glow: "0 12px 28px rgba(180, 105, 39, 0.32)",
     text: "#fde6c4",
   },
   silver: {
-    outer: "linear-gradient(155deg, #ffffff 0%, #94a3b8 48%, #334155 100%)",
-    inner: "linear-gradient(170deg, #334155 0%, #0f172a 100%)",
-    glow: "0 14px 32px rgba(148, 163, 184, 0.38)",
+    border: "border-slate-400/60",
+    glow: "0 12px 28px rgba(148, 163, 184, 0.30)",
     text: "#f1f5f9",
   },
   gold: {
-    outer: "linear-gradient(155deg, #fef08a 0%, #f59e0b 48%, #92400e 100%)",
-    inner: "linear-gradient(170deg, #1d4ed8 0%, #0b1630 100%)",
-    glow: "0 16px 36px rgba(245, 158, 11, 0.45)",
+    border: "border-amber-400/75",
+    glow: "0 14px 32px rgba(245, 158, 11, 0.38)",
     text: "#fef08a",
   },
   emerald: {
-    outer: "linear-gradient(155deg, #a7f3d0 0%, #10b981 48%, #065f46 100%)",
-    inner: "linear-gradient(170deg, #065f46 0%, #042f2e 100%)",
-    glow: "0 16px 36px rgba(16, 185, 129, 0.42)",
+    border: "border-emerald-400/70",
+    glow: "0 14px 32px rgba(16, 185, 129, 0.34)",
     text: "#d1fae5",
   },
   ruby: {
-    outer: "linear-gradient(155deg, #fecdd3 0%, #e11d48 48%, #881337 100%)",
-    inner: "linear-gradient(170deg, #881337 0%, #3b071c 100%)",
-    glow: "0 16px 36px rgba(225, 29, 72, 0.42)",
+    border: "border-rose-400/70",
+    glow: "0 14px 32px rgba(225, 29, 72, 0.36)",
     text: "#ffe4e6",
   },
   diamond: {
-    outer: "linear-gradient(155deg, #e0f2fe 0%, #38bdf8 48%, #1d4ed8 100%)",
-    inner: "linear-gradient(170deg, #1e3a8a 0%, #091532 100%)",
-    glow: "0 16px 38px rgba(56, 189, 248, 0.48)",
+    border: "border-sky-300/75",
+    glow: "0 14px 34px rgba(56, 189, 248, 0.40)",
     text: "#e0f2fe",
   },
   legend: {
-    outer: "linear-gradient(145deg, #fef08a 0%, #f59e0b 38%, #a855f7 72%, #38bdf8 100%)",
-    inner: "linear-gradient(165deg, #312e81 0%, #090d1f 100%)",
-    glow: "0 18px 46px rgba(245, 158, 11, 0.58)",
+    border: "border-amber-300/90",
+    glow: "0 16px 40px rgba(245, 158, 11, 0.48)",
     text: "#fef08a",
   },
 };
@@ -74,69 +74,96 @@ function ShieldPedestal({
   onShare: (item: ShieldItem) => void;
 }) {
   const st = TIER_STYLES[item.tier];
-  const metal = TIER_METALLIC[item.tier];
+  const frame = TIER_FRAME[item.tier];
+  const isLegend = item.tier === "legend";
 
   return (
     <div className="flex flex-col items-center text-center group">
-      {/* Sculpted Metallic Shield Crest */}
+      {/* Photorealistic 3D Metallic Shield Display */}
       <button
         type="button"
         onClick={() => item.unlocked && onShare(item)}
         style={{
-          filter: item.unlocked ? `drop-shadow(${metal.glow})` : "none",
+          boxShadow: item.unlocked ? frame.glow : "0 8px 20px rgba(2, 6, 23, 0.28)",
         }}
-        className={`relative w-32 h-36 sm:w-36 sm:h-40 transition-transform duration-300 ${
-          item.unlocked ? "cursor-pointer hover:-translate-y-1.5 hover:scale-[1.03]" : "cursor-default opacity-55 grayscale"
+        className={`relative w-full max-w-[180px] aspect-square rounded-2xl overflow-hidden bg-[#091020] border transition-all duration-300 ${
+          item.unlocked
+            ? `${frame.border} cursor-pointer hover:-translate-y-1.5 hover:scale-[1.03]`
+            : "border-slate-700/50 cursor-default"
         }`}
       >
-        {/* Outer metallic frame */}
+        <img
+          src={SHIELD_IMAGE[item.tier]}
+          alt={item.title}
+          loading="lazy"
+          className={`h-full w-full object-cover object-center select-none pointer-events-none transition-transform duration-300 ${
+            item.unlocked
+              ? "group-hover:scale-105"
+              : "grayscale brightness-[0.42] contrast-95"
+          }`}
+        />
+
+        {/* Subtle inner vignette for crisp badge readability */}
         <div
-          className="absolute inset-0 flex items-center justify-center p-[6px]"
-          style={{
-            clipPath: SHIELD_CLIP,
-            background: item.unlocked
-              ? metal.outer
-              : "linear-gradient(160deg, #94a3b8 0%, #475569 100%)",
-          }}
-        >
-          {/* Inner sculpted crest */}
-          <div
-            className="w-full h-full flex flex-col items-center justify-center gap-1 px-2 pb-3"
-            style={{
-              clipPath: SHIELD_CLIP,
-              background: item.unlocked
-                ? metal.inner
-                : "linear-gradient(170deg, #1e293b 0%, #0f172a 100%)",
-            }}
+          className={`absolute inset-0 pointer-events-none ${
+            item.unlocked
+              ? "bg-[radial-gradient(circle_at_50%_52%,rgba(4,9,20,0.42)_0%,transparent_58%)]"
+              : "bg-slate-950/35"
+          }`}
+        />
+
+        {/* Top-corner unlocked checkmark pill */}
+        {item.unlocked && (
+          <span
+            className="absolute top-2.5 right-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/90 text-white shadow-md ring-2 ring-[#091020]"
+            aria-label="درع مفتوح"
           >
-            {item.unlocked ? (
-              <>
-                <span className="text-[10px] font-black tracking-wide opacity-90" style={{ color: metal.text }}>
-                  {st.label}
-                </span>
-                <span
-                  className="text-2xl sm:text-[26px] font-black leading-none font-mono"
-                  style={{ color: metal.text }}
-                  dir="ltr"
-                >
-                  {item.badgeText}
-                </span>
-                <CheckCircle2 className="h-4 w-4 text-emerald-300 mt-1" />
-              </>
-            ) : (
-              <>
-                <Lock className="h-6 w-6 text-slate-300/80 mb-1" />
-                <span className="text-sm font-black text-slate-200 font-mono" dir="ltr">
-                  {item.badgeText}
-                </span>
-              </>
-            )}
-          </div>
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          </span>
+        )}
+
+        {/* Centered engraved text inside the empty shield recess */}
+        <div
+          className={`absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 ${
+            isLegend ? "pt-10 sm:pt-11" : "pb-2"
+          }`}
+        >
+          {item.unlocked ? (
+            <>
+              <span
+                className={`font-black leading-none font-mono drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
+                  isLegend ? "text-lg sm:text-xl" : "text-xl sm:text-2xl"
+                }`}
+                style={{ color: frame.text }}
+                dir="ltr"
+              >
+                {item.badgeText}
+              </span>
+              <span
+                className="mt-1 text-[9.5px] font-black tracking-wide drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] opacity-95"
+                style={{ color: frame.text }}
+              >
+                {st.label}
+              </span>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-1">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/80 border border-slate-400/30 shadow-md">
+                <Lock className="h-4 w-4 text-slate-200/90" />
+              </span>
+              <span
+                className="text-xs font-black text-slate-200/90 font-mono drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]"
+                dir="ltr"
+              >
+                {item.badgeText}
+              </span>
+            </div>
+          )}
         </div>
       </button>
 
       {/* Plaque beneath shield */}
-      <div className="mt-2.5 w-full max-w-[190px] space-y-1.5">
+      <div className="mt-3 w-full max-w-[180px] space-y-1.5">
         <h4 className="text-xs sm:text-[13px] font-black text-foreground leading-snug">
           {item.title}
         </h4>
