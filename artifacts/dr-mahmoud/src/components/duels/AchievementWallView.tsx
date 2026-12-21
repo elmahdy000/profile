@@ -76,49 +76,54 @@ function ShieldPedestal({
   const st = TIER_STYLES[item.tier];
   const frame = TIER_FRAME[item.tier];
   const isLegend = item.tier === "legend";
+  const isUnit = item.category === "unit";
+  const subLabel = isUnit ? "وحدة" : st.label;
 
   return (
     <div className="flex flex-col items-center text-center group">
-      {/* Photorealistic 3D Metallic Shield Display */}
+      {/* Seamless 3D Shield floating on obsidian museum wall */}
       <button
         type="button"
         onClick={() => item.unlocked && onShare(item)}
-        style={{
-          boxShadow: item.unlocked ? frame.glow : "0 8px 20px rgba(2, 6, 23, 0.28)",
-        }}
-        className={`relative w-full max-w-[180px] aspect-square rounded-2xl overflow-hidden bg-[#091020] border transition-all duration-300 ${
+        className={`relative w-full max-w-[180px] aspect-square rounded-2xl overflow-hidden bg-[#091020] transition-all duration-300 ${
           item.unlocked
-            ? `${frame.border} cursor-pointer hover:-translate-y-1.5 hover:scale-[1.03]`
-            : "border-slate-700/50 cursor-default"
+            ? "cursor-pointer hover:-translate-y-1.5 hover:scale-[1.04]"
+            : "cursor-default"
         }`}
+        style={
+          item.unlocked
+            ? { filter: `drop-shadow(${frame.glow})` }
+            : undefined
+        }
       >
         <img
           src={SHIELD_IMAGE[item.tier]}
           alt={item.title}
           loading="lazy"
-          className={`h-full w-full object-cover object-center select-none pointer-events-none transition-transform duration-300 ${
+          className={`h-full w-full object-cover object-center select-none pointer-events-none transition-all duration-300 ${
             item.unlocked
-              ? "group-hover:scale-105"
-              : "grayscale brightness-[0.42] contrast-95"
+              ? "group-hover:scale-105 brightness-105"
+              : "opacity-55 saturate-[0.35] group-hover:opacity-70"
           }`}
         />
 
-        {/* Subtle inner vignette for crisp badge readability */}
-        <div
-          className={`absolute inset-0 pointer-events-none ${
-            item.unlocked
-              ? "bg-[radial-gradient(circle_at_50%_52%,rgba(4,9,20,0.42)_0%,transparent_58%)]"
-              : "bg-slate-950/35"
-          }`}
-        />
+        {/* Soft radial center vignette for crisp engraved number readability */}
+        <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_50%_52%,rgba(4,9,20,0.34)_0%,transparent_54%)]" />
 
-        {/* Top-corner unlocked checkmark pill */}
-        {item.unlocked && (
+        {/* Subtle corner status badge (never covers center crest) */}
+        {item.unlocked ? (
           <span
-            className="absolute top-2.5 right-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/90 text-white shadow-md ring-2 ring-[#091020]"
+            className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/95 text-white shadow-md ring-2 ring-[#091020]"
             aria-label="درع مفتوح"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
+          </span>
+        ) : (
+          <span
+            className="absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/85 border border-white/15 text-slate-300 shadow"
+            aria-label="درع مقفول"
+          >
+            <Lock className="h-3 w-3" />
           </span>
         )}
 
@@ -128,60 +133,50 @@ function ShieldPedestal({
             isLegend ? "pt-10 sm:pt-11" : "pb-2"
           }`}
         >
-          {item.unlocked ? (
-            <>
-              <span
-                className={`font-black leading-none font-mono drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] ${
-                  isLegend ? "text-lg sm:text-xl" : "text-xl sm:text-2xl"
-                }`}
-                style={{ color: frame.text }}
-                dir="ltr"
-              >
-                {item.badgeText}
-              </span>
-              <span
-                className="mt-1 text-[9.5px] font-black tracking-wide drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] opacity-95"
-                style={{ color: frame.text }}
-              >
-                {st.label}
-              </span>
-            </>
-          ) : (
-            <div className="flex flex-col items-center gap-1">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/80 border border-slate-400/30 shadow-md">
-                <Lock className="h-4 w-4 text-slate-200/90" />
-              </span>
-              <span
-                className="text-xs font-black text-slate-200/90 font-mono drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]"
-                dir="ltr"
-              >
-                {item.badgeText}
-              </span>
-            </div>
-          )}
+          <span
+            className={`font-black leading-none font-mono drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] ${
+              isLegend
+                ? "text-lg sm:text-xl"
+                : isUnit
+                  ? "text-2xl sm:text-[28px]"
+                  : "text-xl sm:text-2xl"
+            } ${item.unlocked ? "" : "opacity-80"}`}
+            style={{ color: item.unlocked ? frame.text : "#cbd5e1" }}
+            dir="ltr"
+          >
+            {item.badgeText}
+          </span>
+          <span
+            className={`mt-1 text-[10px] font-black tracking-wide drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] ${
+              item.unlocked ? "opacity-95" : "opacity-65"
+            }`}
+            style={{ color: item.unlocked ? frame.text : "#94a3b8" }}
+          >
+            {subLabel}
+          </span>
         </div>
       </button>
 
-      {/* Plaque beneath shield */}
-      <div className="mt-3 w-full max-w-[180px] space-y-1.5">
-        <h4 className="text-xs sm:text-[13px] font-black text-foreground leading-snug">
+      {/* Plaque beneath shield (high-contrast for obsidian gallery wall) */}
+      <div className="mt-2.5 w-full max-w-[180px] space-y-1.5">
+        <h4 className="text-xs sm:text-[13px] font-black text-white leading-snug">
           {item.title}
         </h4>
-        <p className="text-[10.5px] font-semibold text-muted-foreground leading-snug">
+        <p className="text-[10.5px] font-semibold text-slate-300/80 leading-snug">
           {item.subtitle}
         </p>
 
         {/* Mini Progress Bar */}
         <div className="space-y-1 pt-0.5">
-          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${
-                item.unlocked ? st.bar : "bg-muted-foreground/40"
+                item.unlocked ? st.bar : "bg-slate-400/50"
               }`}
               style={{ width: `${item.progressPercent}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground font-mono">
+          <div className="flex items-center justify-between text-[10px] font-bold text-slate-300/85 font-mono">
             <span>{item.progressPercent}%</span>
             <span dir="ltr">
               {Math.min(item.current, item.target).toLocaleString("en-US")}/{item.target.toLocaleString("en-US")}
@@ -194,7 +189,7 @@ function ShieldPedestal({
             type="button"
             size="sm"
             onClick={() => onShare(item)}
-            className="w-full h-8 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#0b1224] font-black text-[11px] gap-1 cursor-pointer mt-1"
+            className="w-full h-8 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0b1224] font-black text-[11px] gap-1 cursor-pointer mt-1"
           >
             <Share2 className="h-3 w-3" />
             شارك الدرع
@@ -304,14 +299,14 @@ export function AchievementWallView({
       </div>
 
       {/* Points Shields Wall (1K -> 400K) */}
-      <section className="rounded-3xl border border-border/80 bg-card/60 p-5 sm:p-6 space-y-5">
-        <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-          <Award className="h-5 w-5 text-amber-500" />
-          <h3 className="text-sm sm:text-base font-black text-foreground">
+      <section className="rounded-3xl border border-amber-400/20 bg-[#091020] p-5 sm:p-7 space-y-6 shadow-xl">
+        <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+          <Award className="h-5 w-5 text-amber-400" />
+          <h3 className="text-sm sm:text-base font-black text-white">
             دروع النقاط (من 1,000 حتى 400,000 نقطة)
           </h3>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8">
           {summary.pointShields.map((item) => (
             <ShieldPedestal key={item.id} item={item} onShare={openShare} />
           ))}
@@ -319,14 +314,14 @@ export function AchievementWallView({
       </section>
 
       {/* Questions Shields Wall (100 -> 2,000) */}
-      <section className="rounded-3xl border border-border/80 bg-card/60 p-5 sm:p-6 space-y-5">
-        <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-          <Trophy className="h-5 w-5 text-sky-500" />
-          <h3 className="text-sm sm:text-base font-black text-foreground">
+      <section className="rounded-3xl border border-sky-400/20 bg-[#091020] p-5 sm:p-7 space-y-6 shadow-xl">
+        <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+          <Trophy className="h-5 w-5 text-sky-400" />
+          <h3 className="text-sm sm:text-base font-black text-white">
             دروع الأسئلة (من 100 حتى 2,000 سؤال)
           </h3>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-7">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-8">
           {summary.questionShields.map((item) => (
             <ShieldPedestal key={item.id} item={item} onShare={openShare} />
           ))}
@@ -335,14 +330,14 @@ export function AchievementWallView({
 
       {/* Unit Shields Wall */}
       {summary.unitShields.length > 0 && (
-        <section className="rounded-3xl border border-border/80 bg-card/60 p-5 sm:p-6 space-y-5">
-          <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-            <Sparkles className="h-5 w-5 text-emerald-500" />
-            <h3 className="text-sm sm:text-base font-black text-foreground">
+        <section className="rounded-3xl border border-emerald-400/20 bg-[#091020] p-5 sm:p-7 space-y-6 shadow-xl">
+          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <Sparkles className="h-5 w-5 text-emerald-400" />
+            <h3 className="text-sm sm:text-base font-black text-white">
               دروع الوحدات (تفتح لما تقفّل 100% من أسئلة الوحدة)
             </h3>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-7">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-8">
             {summary.unitShields.map((item) => (
               <ShieldPedestal key={item.id} item={item} onShare={openShare} />
             ))}

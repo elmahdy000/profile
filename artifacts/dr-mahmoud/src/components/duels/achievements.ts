@@ -175,6 +175,7 @@ export function buildStudentShields(input: {
     progressPercent: pct(safePts, m.target),
   }));
 
+  const UNIT_TIERS: ShieldTier[] = ["gold", "ruby", "diamond", "emerald", "legend"];
   const unitShields: ShieldItem[] = (input.units || []).map((u, idx) => {
     const totalQ = Math.max(0, u.totalQuestionsCount ?? u.lessons.reduce((s, l) => s + (l.questionCount || 0), 0));
     const solvedQ = Math.max(0, u.solvedQuestionsCount ?? u.lessons.reduce((s, l) => s + (l.solvedQuestionsCount || 0), 0));
@@ -184,8 +185,8 @@ export function buildStudentShields(input: {
       category: "unit",
       title: `درع ${u.unit}`,
       subtitle: totalQ > 0 ? `خلّص كل أسئلة الوحدة (${totalQ} سؤال)` : "وحدة قيد الإضافة",
-      badgeText: `و${idx + 1}`,
-      tier: unlocked ? "gold" : "silver",
+      badgeText: String(idx + 1).padStart(2, "0"),
+      tier: UNIT_TIERS[idx % UNIT_TIERS.length],
       target: totalQ || 1,
       current: solvedQ,
       unlocked,
