@@ -1,0 +1,721 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  ArrowRight,
+  Flame,
+  Loader2,
+  RotateCcw,
+  Shuffle,
+  Sparkles,
+  Swords,
+  Trophy,
+  Volume2,
+  Zap,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { studentApi } from "../kholasa/kholasa-api";
+import {
+  fireVictoryConfetti,
+  playCorrectSound,
+  playVictorySound,
+  playWrongSound,
+  unlockVictoryAudio,
+} from "./duelEffects";
+import { FormattedDuelPrompt, FormattedDuelOption } from "./FormattedDuelQuestion";
+import type {
+  ActiveDuelResponse,
+  DuelAnswerFeedback,
+  DuelUnitGroup,
+  SanitizedDuelQuestion,
+} from "./types";
+
+type DifficultyId = "easy" | "medium" | "hard";
+
+const DIFFICULTIES: Array<{
+  id: DifficultyId;
+  label: string;
+  rivalName: string;
+  pullEverySec: number;
+  desc: string;
+  accent: string;
+}> = [
+  {
+    id: "easy",
+    label: "سهل",
+    rivalName: "منافس هادي",
+    pullEverySec: 11,
+    desc: "المنافس يشد كل 11 ثانية",
+    accent: "border-emerald-400/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
+  },
+  {
+    id: "medium",
+    label: "متوسط",
+    rivalName: "منافس شرس",
+    pullEverySec: 8,
+    desc: "المنافس يشد كل 8 ثوانٍ",
+    accent: "border-amber-400/50 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+  },
+  {
+    id: "hard",
+    label: "وحش",
+    rivalName: "الوحش الأسود",
+    pullEverySec: 5.5,
+    desc: "المنافس يشد كل 5.5 ثوانٍ",
+    accent: "border-rose-400/50 bg-rose-500/10 text-rose-600 dark:text-rose-300",
+  },
+];
+
+const WIN_TARGET = 4; // +4 player wins, -4 rival wins
+const ARABIC_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
+const ENGLISH_LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+function isEnglishText(str: string): boolean {
+  const letters = (str || "").replace(/[^A-Za-z\u0600-\u06FF]/g, "");
+  if (!letters) return false;
+  const en = (letters.match(/[A-Za-z]/g) || []).length;
+  return en / letters.length > 0.55;
+}
+
+interface TugOfWarViewProps {
+  subject: string;
+  track: "ar" | "en";
+  studentName: string;
+  studentAvatar?: string | null;
+  units: DuelUnitGroup[];
+  onBack: () => void;
+  onFinished?: () => void;
+}
+
+type Phase = "setup" | "playing" | "finished";
+
+export function TugOfWarView({
+  subject,
+  track,
+  studentName,
+  units,
+  onBack,
+  onFinished,
+}: TugOfWarViewProps) {
+  const { toast } = useToast();
+  const unlockedLessons = useMemo(
+    () => units.flatMap((u) => u.lessons.filter((l) => l.unlocked && (l.mcqCount + l.trueFalseCount) >= 1)),
+    [units],
+  );
+
+  const [pickedKey, setPickedKey] = useState<string>(() => {
+    const first = unlockedLessons[0];
+    return first ? `${first.unit}|||${first.lesson}` : "";
+  });
+  const [difficulty, setDifficulty] = useState<DifficultyId>("medium");
+  const [phase, setPhase] = useState<Phase>("setup");
+  const [starting, setStarting] = useState(false);
+
+  // Active match state
+  const [duelId, setDuelId] = useState<number | null>(null);
+  const [questions, setQuestions] = useState<SanitizedDuelQuestion[]>([]);
+  const [qCursor, setQCursor] = useState(0);
+  const [ropePos, setRopePos] = useState(0); // -WIN_TARGET .. +WIN_TARGET
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [answeredCount, setAnsweredCount] = useState(0);
+  const [totalXp, setTotalXp] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [rivalProgress, setRivalProgress] = useState(0); // 0..100
+  const [submitting, setSubmitting] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [burstText, setBurstText] = useState<{ id: number; text: string; tone: "win" | "power" | "rival" } | null>(null);
+  const [lastResultTone, setLastResultTone] = useState<"idle" | "correct" | "wrong">("idle");
+  const [winner, setWinner] = useState<"player" | "rival" | null>(null);
+
+  const activeDiff = DIFFICULTIES.find((d) => d.id === difficulty) || DIFFICULTIES[1];
+  const currentQuestion = questions[qCursor] || null;
+  const burstIdRef = useRef(0);
+  const finishedOnceRef = useRef(false);
+  const rivalTimerMsRef = useRef(0);
+
+  const triggerBurst = useCallback((text: string, tone: "win" | "power" | "rival") => {
+    burstIdRef.current += 1;
+    const id = burstIdRef.current;
+    setBurstText({ id, text, tone });
+    window.setTimeout(() => {
+      setBurstText((prev) => (prev?.id === id ? null : prev));
+    }, 950);
+  }, []);
+
+  const endMatch = useCallback(
+    (who: "player" | "rival") => {
+      if (finishedOnceRef.current) return;
+      finishedOnceRef.current = true;
+      setWinner(who);
+      setPhase("finished");
+      if (who === "player") {
+        playVictorySound();
+        fireVictoryConfetti();
+        try {
+          navigator.vibrate?.([40, 30, 80]);
+        } catch {
+          // ignore
+        }
+      } else {
+        playWrongSound();
+      }
+      onFinished?.();
+    },
+    [onFinished],
+  );
+
+  // Start match using REAL curriculum questions from backend /solo-trial
+  const startMatch = async (overrideKey?: string) => {
+    unlockVictoryAudio();
+    const targetKey = overrideKey || pickedKey;
+    const targetLesson =
+      unlockedLessons.find((l) => `${l.unit}|||${l.lesson}` === targetKey) ||
+      unlockedLessons[0];
+    if (!targetLesson) {
+      toast({ title: "مفيش دروس متاحة حالياً", variant: "destructive" });
+      return;
+    }
+
+    setStarting(true);
+    try {
+      const created = await studentApi<{ duelId: number }>("/api/learning/duels/solo-trial", {
+        method: "POST",
+        body: JSON.stringify({
+          subject,
+          unit: targetLesson.unit,
+          lesson: targetLesson.lesson,
+          questionCount: 15,
+        }),
+      });
+      const detail = await studentApi<ActiveDuelResponse>(`/api/learning/duels/${created.duelId}`);
+      const playable = (detail.questions || []).filter(
+        (q) => (q.questionType === "mcq" || q.questionType === "true_false") && Array.isArray(q.options) && q.options.length >= 2,
+      );
+      if (playable.length === 0) {
+        toast({ title: "الدرس ده مفيهوش أسئلة اختياري أو صح/غلط كفاية حالياً", variant: "destructive" });
+        return;
+      }
+
+      finishedOnceRef.current = false;
+      rivalTimerMsRef.current = 0;
+      setDuelId(created.duelId);
+      setQuestions(playable);
+      setQCursor(0);
+      setRopePos(0);
+      setStreak(0);
+      setBestStreak(0);
+      setCorrectCount(0);
+      setAnsweredCount(0);
+      setTotalXp(0);
+      setElapsedSec(0);
+      setRivalProgress(0);
+      setWinner(null);
+      setLastResultTone("idle");
+      setBurstText(null);
+      setPhase("playing");
+    } catch (err: any) {
+      toast({
+        title: "تعذر بدء لعبة شدّ الحبل",
+        description: err?.message || "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  // Match clock + Rival AI pull loop
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const stepMs = 100;
+    const pullMs = activeDiff.pullEverySec * 1000;
+    const id = window.setInterval(() => {
+      rivalTimerMsRef.current += stepMs;
+      setRivalProgress(Math.min(100, Math.round((rivalTimerMsRef.current / pullMs) * 100)));
+      if (rivalTimerMsRef.current >= pullMs) {
+        rivalTimerMsRef.current = 0;
+        setRivalProgress(0);
+        setShakeKey((k) => k + 1);
+        triggerBurst("المنافس شدّ الحبل!", "rival");
+        setRopePos((prev) => {
+          const next = prev - 1;
+          if (next <= -WIN_TARGET) {
+            window.setTimeout(() => endMatch("rival"), 120);
+            return -WIN_TARGET;
+          }
+          return next;
+        });
+      }
+    }, stepMs);
+    const secId = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => {
+      window.clearInterval(id);
+      window.clearInterval(secId);
+    };
+  }, [phase, activeDiff.pullEverySec, endMatch, triggerBurst]);
+
+  const handleAnswer = async (optIdx: number) => {
+    if (phase !== "playing" || !duelId || !currentQuestion || submitting) return;
+    unlockVictoryAudio();
+    setSubmitting(true);
+    try {
+      const fb = await studentApi<DuelAnswerFeedback>(`/api/learning/duels/${duelId}/answer`, {
+        method: "POST",
+        body: JSON.stringify({
+          displayIndex: currentQuestion.displayIndex,
+          selectedOptionIndex: optIdx,
+        }),
+      });
+
+      setAnsweredCount((c) => c + 1);
+      setTotalXp((x) => x + (fb.pointsAwarded || 0));
+
+      if (fb.isCorrect) {
+        const nextStreak = streak + 1;
+        const isPowerPull = nextStreak >= 3;
+        const pullSteps = isPowerPull ? 2 : 1;
+        setStreak(nextStreak);
+        setBestStreak((b) => Math.max(b, nextStreak));
+        setCorrectCount((c) => c + 1);
+        setLastResultTone("correct");
+        playCorrectSound(nextStreak);
+        // Reset rival tension slightly on every correct answer!
+        rivalTimerMsRef.current = Math.max(0, rivalTimerMsRef.current - 1800);
+        triggerBurst(isPowerPull ? `شدّة خارقة ×2! 🔥` : `شدّيت الحبل! +1`, isPowerPull ? "power" : "win");
+
+        const nextPos = Math.min(WIN_TARGET, ropePos + pullSteps);
+        setRopePos(nextPos);
+        if (nextPos >= WIN_TARGET) {
+          window.setTimeout(() => endMatch("player"), 220);
+          return;
+        }
+      } else {
+        setStreak(0);
+        setLastResultTone("wrong");
+        setShakeKey((k) => k + 1);
+        playWrongSound();
+        try {
+          navigator.vibrate?.(70);
+        } catch {
+          // ignore
+        }
+        triggerBurst("غلطة! الحبل اتشد عليك", "rival");
+        const nextPos = Math.max(-WIN_TARGET, ropePos - 1);
+        setRopePos(nextPos);
+        if (nextPos <= -WIN_TARGET) {
+          window.setTimeout(() => endMatch("rival"), 220);
+          return;
+        }
+      }
+
+      window.setTimeout(() => {
+        setLastResultTone("idle");
+        if (qCursor + 1 >= questions.length) {
+          // Out of questions -> whoever leads wins!
+          const finalPos = fb.isCorrect
+            ? Math.min(WIN_TARGET, ropePos + (streak + 1 >= 3 ? 2 : 1))
+            : Math.max(-WIN_TARGET, ropePos - 1);
+          endMatch(finalPos >= 0 ? "player" : "rival");
+        } else {
+          setQCursor((c) => c + 1);
+        }
+      }, 280);
+    } catch (err: any) {
+      toast({
+        title: "تعذر إرسال الإجابة",
+        description: err?.message || "حاول مرة أخرى",
+        variant: "destructive",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Percentage position of knot along rope: 0% = rival wins (-WIN_TARGET), 50% = center, 100% = player wins (+WIN_TARGET)
+  const knotPct = 50 + (ropePos / WIN_TARGET) * 42;
+  const accuracy = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+  // ── SETUP PHASE ─────────────────────────────────────────────────────────────
+  if (phase === "setup") {
+    const pickedObj = unlockedLessons.find((l) => `${l.unit}|||${l.lesson}` === pickedKey) || unlockedLessons[0];
+    return (
+      <div className="max-w-2xl mx-auto space-y-5 pb-10" dir="rtl">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onBack}
+            className="h-9 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+          >
+            <ArrowRight className="h-4 w-4" /> رجوع للألعاب
+          </Button>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 border border-rose-500/30 px-3 py-1 text-xs font-black text-rose-600 dark:text-rose-300">
+            <Swords className="h-3.5 w-3.5" />
+            جديدة وحماسية
+          </span>
+        </div>
+
+        {/* Hero Banner */}
+        <div className="relative overflow-hidden rounded-3xl border border-amber-400/30 bg-gradient-to-bl from-[#0b1630] via-[#132856] to-[#1a1030] p-6 text-white shadow-lg space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center text-[#0b1224] shrink-0 shadow-md">
+              <Zap className="h-6 w-6 fill-current" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-black">لعبة شدّ الحبل ⚔️</h1>
+              <p className="text-xs sm:text-sm text-blue-100/85 font-semibold mt-0.5">
+                كل إجابة صح بتشد الحبل ناحيتك! اعمل 3 صح ورا بعض لتفعيل «الشدّة الخارقة ×2»!
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
+            <span className="rounded-full bg-white/10 px-3 py-1">أسئلة حقيقية من منهجك</span>
+            <span className="rounded-full bg-emerald-500/20 text-emerald-200 px-3 py-1">نقاط XP حقيقية</span>
+            <span className="rounded-full bg-amber-500/20 text-amber-200 px-3 py-1">زغروطة + Confetti عند الفوز</span>
+          </div>
+        </div>
+
+        {/* Lesson Picker */}
+        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-foreground">اختار الدرس</h3>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (unlockedLessons.length === 0) return;
+                const r = unlockedLessons[Math.floor(Math.random() * unlockedLessons.length)];
+                setPickedKey(`${r.unit}|||${r.lesson}`);
+              }}
+              className="h-8 rounded-xl text-[11px] font-bold gap-1 cursor-pointer"
+            >
+              <Shuffle className="h-3.5 w-3.5" /> درس عشوائي
+            </Button>
+          </div>
+          <select
+            value={pickedKey}
+            onChange={(e) => setPickedKey(e.target.value)}
+            className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
+          >
+            {units.map((u) => {
+              const list = u.lessons.filter((l) => l.unlocked && (l.mcqCount + l.trueFalseCount) >= 1);
+              if (!list.length) return null;
+              return (
+                <optgroup key={u.unit} label={u.unit}>
+                  {list.map((l) => (
+                    <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
+                      {l.lesson}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+          {pickedObj && (
+            <p className="text-[11px] font-semibold text-muted-foreground leading-relaxed">
+              <span className="font-bold text-foreground/85">{pickedObj.unit}</span> · {pickedObj.lesson}
+            </p>
+          )}
+        </div>
+
+        {/* Difficulty Picker */}
+        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
+          <h3 className="text-sm font-black text-foreground">مستوى المنافس</h3>
+          <div className="grid grid-cols-3 gap-2.5">
+            {DIFFICULTIES.map((d) => {
+              const active = difficulty === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setDifficulty(d.id)}
+                  className={`rounded-2xl border p-3 text-center transition cursor-pointer ${
+                    active
+                      ? `${d.accent} ring-2 ring-current/30 font-black`
+                      : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
+                  }`}
+                >
+                  <div className="text-sm font-black">{d.label}</div>
+                  <div className="text-[10.5px] font-semibold opacity-85 mt-1 leading-snug">{d.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          disabled={starting || unlockedLessons.length === 0}
+          onClick={() => void startMatch()}
+          className="w-full h-12 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-[#0b1224] font-black text-sm gap-2 shadow-md cursor-pointer"
+        >
+          {starting ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" /> بنجهّز الحلبة...
+            </>
+          ) : (
+            <>
+              <Swords className="h-5 w-5" /> ابدأ شدّ الحبل دلوقتي!
+            </>
+          )}
+        </Button>
+      </div>
+    );
+  }
+
+  // ── FINISHED PHASE ──────────────────────────────────────────────────────────
+  if (phase === "finished") {
+    const didWin = winner === "player";
+    return (
+      <div className="max-w-xl mx-auto space-y-5 pb-10" dir="rtl">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 280, damping: 22 }}
+          className={`rounded-3xl p-6 text-white text-center space-y-4 shadow-xl ${
+            didWin
+              ? "bg-gradient-to-bl from-emerald-600 via-[#2563EB] to-indigo-700"
+              : "bg-gradient-to-bl from-slate-800 via-indigo-900 to-slate-900"
+          }`}
+        >
+          <div className="mx-auto h-16 w-16 rounded-2xl bg-white/15 grid place-items-center">
+            {didWin ? <Trophy className="h-9 w-9 text-amber-300" /> : <Swords className="h-9 w-9 text-rose-300" />}
+          </div>
+          <div>
+            <h2 className="text-2xl font-black">
+              {didWin ? "عاش يا بطل! شدّيت المنافس وغلبته!" : "قريب جداً! جولة تانية وهتشدّه!"}
+            </h2>
+            <p className="text-xs sm:text-sm text-white/85 font-semibold mt-1">
+              {didWin
+                ? "أداء خرافي وسرعة عالية — كمّل بنفس الحماس!"
+                : "ركّز في أول 3 أسئلة عشان تفعّل الشدّة الخارقة ×2."}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 pt-2">
+            <div className="rounded-2xl bg-white/10 p-3">
+              <div className="text-xl font-black text-amber-300">{totalXp}</div>
+              <div className="text-[11px] font-bold text-white/80">نقطة</div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-3">
+              <div className="text-xl font-black text-emerald-300">{accuracy}%</div>
+              <div className="text-[11px] font-bold text-white/80">نسبة الصح</div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-3">
+              <div className="text-xl font-black text-sky-300">×{bestStreak}</div>
+              <div className="text-[11px] font-bold text-white/80">أعلى سلسلة</div>
+            </div>
+          </div>
+
+          {didWin && (
+            <button
+              type="button"
+              onClick={() => {
+                playVictorySound(true);
+                fireVictoryConfetti();
+              }}
+              className="w-full rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 px-4 py-2.5 text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Volume2 className="h-4 w-4" />
+              <span>اسمع الزغروطة والاحتفال</span>
+            </button>
+          )}
+        </motion.div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button
+            type="button"
+            onClick={() => void startMatch()}
+            className="h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-black text-xs gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>{didWin ? "العب تاني" : "انتقم منه دلوقتي"}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPhase("setup")}
+            className="h-11 rounded-xl font-bold text-xs cursor-pointer"
+          >
+            اختر درس أو مستوى تاني
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── PLAYING PHASE (LIVE ROPE ARENA) ─────────────────────────────────────────
+  const isEn = track === "en" || isEnglishText(currentQuestion?.prompt || "");
+  const letters = isEn ? ENGLISH_LETTERS : ARABIC_LETTERS;
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-4 pb-10" dir="rtl">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setPhase("setup")}
+          className="h-9 px-3 rounded-xl border border-border bg-card text-xs font-bold flex items-center gap-1 cursor-pointer"
+        >
+          <ArrowRight className="h-3.5 w-3.5" /> خروج
+        </button>
+        <div className="flex items-center gap-2 text-xs font-extrabold">
+          {streak >= 2 && (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${streak >= 3 ? "bg-amber-500 text-[#0b1224] animate-pulse" : "bg-amber-500/15 text-amber-600 dark:text-amber-300"}`}>
+              <Flame className="h-3.5 w-3.5" />
+              {streak >= 3 ? `شدّة خارقة ×2` : `سلسلة ×${streak}`}
+            </span>
+          )}
+          <span className="rounded-full bg-muted px-2.5 py-1 font-mono">{elapsedSec}ث</span>
+          <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 font-mono">
+            +{totalXp} XP
+          </span>
+        </div>
+      </div>
+
+      {/* Animated Tug of War Rope Arena */}
+      <motion.div
+        key={shakeKey}
+        animate={shakeKey > 0 ? { x: [0, -8, 8, -5, 5, 0] } : {}}
+        transition={{ duration: 0.35 }}
+        className={`relative rounded-3xl border p-4 sm:p-5 space-y-3 overflow-hidden transition-colors ${
+          lastResultTone === "correct"
+            ? "border-emerald-400 bg-emerald-500/[0.08]"
+            : lastResultTone === "wrong"
+              ? "border-rose-400 bg-rose-500/[0.08]"
+              : "border-border bg-gradient-to-l from-[#EFF6FF] via-card to-rose-50/70 dark:from-blue-950/35 dark:via-card dark:to-rose-950/35"
+        }`}
+      >
+        <div className="flex items-center justify-between text-xs font-black">
+          <span className="text-[#1D4ED8] dark:text-blue-300 truncate max-w-[42%]">
+            أنت ({studentName.split(" ")[0]})
+          </span>
+          <span className="text-[11px] font-bold text-muted-foreground">
+            {ropePos > 0 ? `متقدّم +${ropePos}` : ropePos < 0 ? `متأخّر ${ropePos}` : "تعادل 0"}
+          </span>
+          <span className="text-rose-600 dark:text-rose-300 truncate max-w-[42%]">
+            {activeDiff.rivalName}
+          </span>
+        </div>
+
+        {/* Rope Track */}
+        <div className="relative h-14 flex items-center" dir="ltr">
+          {/* End zones */}
+          <div className="absolute left-0 top-1 bottom-1 w-10 rounded-xl bg-rose-500/20 border border-rose-500/40 grid place-items-center text-[10px] font-black text-rose-600 dark:text-rose-300">
+            خسارة
+          </div>
+          <div className="absolute right-0 top-1 bottom-1 w-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 grid place-items-center text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+            فوز
+          </div>
+
+          {/* Center line */}
+          <div className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-border border-dashed" />
+
+          {/* Braided Rope */}
+          <div
+            className="absolute left-6 right-6 h-3.5 rounded-full shadow-inner border border-amber-800/40"
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(45deg, #b45309 0px, #b45309 8px, #d97706 8px, #d97706 16px, #f59e0b 16px, #f59e0b 20px)",
+            }}
+          />
+
+          {/* Glowing Knot Marker (Smooth Spring Physics) */}
+          <motion.div
+            animate={{ left: `${knotPct}%` }}
+            transition={{ type: "spring", stiffness: 260, damping: 18 }}
+            className="absolute -translate-x-1/2 z-10"
+          >
+            <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-500 to-orange-600 border-2 border-white shadow-lg grid place-items-center text-[#0b1224]">
+              <Sparkles className="h-5 w-5" />
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Floating Burst Text */}
+        <AnimatePresence>
+          {burstText && (
+            <motion.div
+              key={burstText.id}
+              initial={{ opacity: 0, y: 8, scale: 0.9 }}
+              animate={{ opacity: 1, y: -2, scale: 1 }}
+              exit={{ opacity: 0, y: -16 }}
+              className={`text-center text-xs font-black ${
+                burstText.tone === "power"
+                  ? "text-amber-500"
+                  : burstText.tone === "win"
+                    ? "text-emerald-600 dark:text-emerald-300"
+                    : "text-rose-600 dark:text-rose-300"
+              }`}
+            >
+              {burstText.text}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Rival Pull Tension Bar */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground">
+            <span>شدّة المنافس الجاية</span>
+            <span className="font-mono">{activeDiff.pullEverySec}ث</span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-rose-500/15 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-rose-500 transition-all duration-100"
+              style={{ width: `${rivalProgress}%` }}
+            />
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Question Card */}
+      {currentQuestion && (
+        <motion.div
+          key={`${duelId}-${qCursor}`}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-3xl border border-border bg-card p-5 space-y-4 shadow-xs"
+          dir={isEn ? "ltr" : "rtl"}
+        >
+          <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground">
+            <span>
+              سؤال {qCursor + 1} / {questions.length}
+            </span>
+            {streak >= 2 && (
+              <span className="text-amber-600 dark:text-amber-400 font-black">
+                {streak >= 3 ? "الشدّة الجاية ×2!" : "إجابة صح كمان وتفعل ×2!"}
+              </span>
+            )}
+          </div>
+
+          <div className={`text-sm sm:text-base font-extrabold leading-relaxed ${isEn ? "text-left" : "text-right"}`}>
+            <FormattedDuelPrompt text={currentQuestion.prompt} isEn={isEn} />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(currentQuestion.options || []).map((opt, idx) => (
+              <button
+                key={idx}
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleAnswer(idx)}
+                className="flex items-start gap-2.5 rounded-2xl border border-border bg-muted/35 hover:border-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#2563EB]/15 px-3.5 py-3 text-xs sm:text-sm font-bold text-start transition cursor-pointer disabled:opacity-60"
+              >
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-background border border-border text-[11px] font-black text-muted-foreground">
+                  {letters[idx] || idx + 1}
+                </span>
+                <span className="flex-1 leading-relaxed">
+                  <FormattedDuelOption text={opt} isEn={isEn} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}

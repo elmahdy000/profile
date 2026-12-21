@@ -76,6 +76,7 @@ import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import { GroupBattleView } from "./GroupBattleView";
 import { StudentLevelReportView } from "./StudentLevelReportView";
 import { AchievementWallView } from "./AchievementWallView";
+import { TugOfWarView } from "./TugOfWarView";
 import {
   fireVictoryConfetti,
   getComboBadge,
@@ -97,7 +98,7 @@ import type {
   DuelResultResponse,
 } from "./types";
 
-type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements";
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements" | "tug_of_war";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -2762,6 +2763,20 @@ export function DuelsTab({
           <span className="text-sm font-semibold">بنجهزلك ساحة اللعب...</span>
         </div>
       </div>
+    );
+  }
+
+  if (view === "tug_of_war") {
+    return (
+      <TugOfWarView
+        subject={activeSubject}
+        track={overview?.track === "en" ? "en" : "ar"}
+        studentName={studentName}
+        studentAvatar={studentAvatar}
+        units={overview?.units || []}
+        onBack={() => setView("map")}
+        onFinished={() => void loadOverview(activeSubject || undefined)}
+      />
     );
   }
 
@@ -5577,6 +5592,33 @@ export function DuelsTab({
             <span className="truncate">سجلي</span>
           </button>
         </div>
+
+        {/* Featured New Game Banner: Tug of War */}
+        <button
+          type="button"
+          onClick={() => setView("tug_of_war")}
+          className="w-full rounded-2xl border border-amber-400/45 bg-gradient-to-l from-[#0b1630] via-[#142a5c] to-[#23143c] p-3.5 text-right text-white flex items-center justify-between gap-3 shadow-sm hover:brightness-110 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center text-[#0b1224] shrink-0">
+              <Swords className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs sm:text-sm font-black">لعبة شدّ الحبل</span>
+                <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[9.5px] font-black text-white">
+                  جديدة
+                </span>
+              </div>
+              <p className="text-[11px] font-semibold text-blue-100/85 truncate mt-0.5">
+                شد المنافس بإجاباتك الصح وفعل «الشدّة الخارقة ×2»!
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-amber-400 px-3 py-1.5 text-[11px] font-black text-[#0b1224]">
+            العب الآن
+          </span>
+        </button>
       </div>
 
       {/* Instant Available Classmates Online Panel (Visible immediately on entering Arena) */}
