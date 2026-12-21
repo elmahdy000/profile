@@ -3139,38 +3139,40 @@ export function DuelsTab({
           );
         })()}
 
-        {/* Brief Auto-Dismissing Feedback Pill */}
-        {lastFeedback && (
-          <div
-            className={`rounded-xl px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2 ${
-              lastFeedback.isCorrect
-                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              {lastFeedback.isCorrect ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <XCircle className="h-4 w-4 shrink-0" />
-              )}
-              {lastFeedback.isCorrect
-                ? lastFeedback.heartRecovered
-                  ? `عاش! 5 إجابات صح ورا بعض — رجعلك قلب تاني (+${lastFeedback.pointsAwarded} نقطة)`
-                  : duel.mode === "sprint60" && lastFeedback.timeMs <= 8000
-                    ? `عاش! إجابة سريعة (+${lastFeedback.pointsAwarded} نقطة · +3 ثواني)`
-                    : `عاش! إجابة صح (+${lastFeedback.pointsAwarded} نقطة)`
-                : duel.mode === "survival"
-                  ? `مش صح — متبقي لك ${lastFeedback.heartsLeft ?? heartsLeft} قلوب`
-                  : "مش صح — هتظهر لك بالشرح في النهاية"}
-            </span>
-            {lastFeedback.isCorrect && (lastFeedback.answeredBefore ?? !lastFeedback.isFirstTimeCorrect) && (
-              <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                جاوبت السؤال قبل كده
+        {/* Reserved Feedback Slot — prevents layout shift / sudden scroll jump when answering */}
+        <div className="min-h-[44px] flex items-center">
+          {lastFeedback && (
+            <div
+              className={`w-full rounded-xl px-4 py-2.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 ${
+                lastFeedback.isCorrect
+                  ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                {lastFeedback.isCorrect ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <XCircle className="h-4 w-4 shrink-0" />
+                )}
+                {lastFeedback.isCorrect
+                  ? lastFeedback.heartRecovered
+                    ? `عاش! 5 إجابات صح ورا بعض — رجعلك قلب تاني (+${lastFeedback.pointsAwarded} نقطة)`
+                    : duel.mode === "sprint60" && lastFeedback.timeMs <= 8000
+                      ? `عاش! إجابة سريعة (+${lastFeedback.pointsAwarded} نقطة · +3 ثواني)`
+                      : `عاش! إجابة صح (+${lastFeedback.pointsAwarded} نقطة)`
+                  : duel.mode === "survival"
+                    ? `مش صح — متبقي لك ${lastFeedback.heartsLeft ?? heartsLeft} قلوب`
+                    : "مش صح — هتظهر لك بالشرح في النهاية"}
               </span>
-            )}
-          </div>
-        )}
+              {lastFeedback.isCorrect && (lastFeedback.answeredBefore ?? !lastFeedback.isFirstTimeCorrect) && (
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  جاوبت السؤال قبل كده
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Question Card + Generous Spacing (Auto RTL/LTR for Arabic & Languages) */}
         {loadingDuel || !currentQuestion ? (
@@ -3683,7 +3685,7 @@ export function DuelsTab({
                 <p className="text-xs font-extrabold text-foreground truncate">أنت ({result.me.name.split(" ")[0]})</p>
                 <p className="text-2xl font-black text-[#2563EB] tabular-nums">{result.me.score}</p>
                 <p className="text-[11px] font-bold text-muted-foreground">
-                  {isWin ? "نقطة · الفائز" : `نقطة · ${result.me.correctCount} صح`}
+                  {isWin ? `${result.me.correctCount} صح · الفائز` : `${result.me.correctCount} صح · نقطة`}
                 </p>
               </div>
               <div
@@ -3708,12 +3710,15 @@ export function DuelsTab({
                 <p className="text-[11px] font-bold text-muted-foreground">
                   {result.opponent.finished
                     ? isLoss
-                      ? "نقطة · الفائز"
-                      : `نقطة · ${result.opponent.correctCount} صح`
+                      ? `${result.opponent.correctCount} صح · الفائز`
+                      : `${result.opponent.correctCount} صح · نقطة`
                     : "لسه بيلعب..."}
                 </p>
               </div>
             </div>
+            <p className="text-[11px] font-semibold text-muted-foreground text-center bg-muted/40 rounded-xl px-3 py-1.5">
+              الفايز بيتحسب بـ <span className="font-bold text-foreground">عدد الإجابات الصح</span> أولاً، ولو تعادلتوا يبقى <span className="font-bold text-foreground">الأسرع في الوقت</span> (مش بنقاط الخبرة عشان المنافسة تفضل عادلة).
+            </p>
           </div>
         )}
 
