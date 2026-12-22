@@ -20,6 +20,7 @@ import {
   FileText,
   FolderOpen,
   ClipboardCheck,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +35,8 @@ import { KholasaExplanationView } from "./KholasaExplanationView";
 import { KholasaLessonQuestionsView } from "./KholasaLessonQuestionsView";
 import { KholasaLessonAssessmentsView } from "./KholasaLessonAssessmentsView";
 import { KholasaLessonVipView } from "./KholasaLessonVipView";
+import { KholasaTrickView } from "./KholasaTrickView";
+import { findLessonTricks } from "./kholasaTricks";
 import type { KholasaMaterial } from "./types";
 import type { Student } from "@/types/platform";
 
@@ -52,6 +55,7 @@ type LessonStudyTab =
   | "explanation"
   | "video"
   | "definitions"
+  | "tricks"
   | "summary"
   | "mindmap"
   | "flashcards"
@@ -311,6 +315,7 @@ export function KholasaLessonsTab({
 
     const showZatonaTab = isLanguagesTrack && hasZatonaContent(activeMaterial);
     const showSectionsTab = isLanguagesTrack && hasSections;
+    const trickSheet = !isLanguagesTrack ? findLessonTricks(activeMaterial) : null;
 
     const subTabs: Array<{
       id: LessonStudyTab;
@@ -344,6 +349,17 @@ export function KholasaLessonsTab({
         icon: BookOpen,
         iconTint: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
       },
+      ...(trickSheet
+        ? [
+            {
+              id: "tricks" as const,
+              label: "التِركة",
+              meta: `${trickSheet.triggers.length} مفتاح حل`,
+              icon: Zap,
+              iconTint: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+            },
+          ]
+        : []),
       ...(showZatonaTab
         ? [
             {
@@ -610,6 +626,8 @@ export function KholasaLessonsTab({
         )}
 
         {studyTab === "definitions" && <KholasaDefinitionsView material={activeMaterial} />}
+
+        {studyTab === "tricks" && trickSheet && <KholasaTrickView sheet={trickSheet} />}
 
         {studyTab === "summary" && <KholasaSummaryView material={activeMaterial} />}
 
