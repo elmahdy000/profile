@@ -187,8 +187,21 @@ export function TugOfWarView({
       setWinner(who);
       setPhase("finished");
       if (who === "player") {
-        playVictorySound();
+        const played = playVictorySound();
         fireVictoryConfetti();
+        try {
+          window.dispatchEvent(
+            new CustomEvent("edu:celebrate", {
+              detail: {
+                title: played === "siuuu" ? "SIUUU! كسبت شدّ الحبل!" : "لولولولولوي! كسبت شدّ الحبل!",
+                message: played === "siuuu" ? "إيدو بيحتفل معاك بتحية الأبطال!" : "إيدو بيزغرّطلك على الفوز الجامد ده!",
+                tone: played,
+              },
+            }),
+          );
+        } catch {
+          // ignore
+        }
         try {
           navigator.vibrate?.([40, 30, 80]);
         } catch {

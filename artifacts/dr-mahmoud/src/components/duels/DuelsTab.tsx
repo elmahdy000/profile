@@ -612,19 +612,26 @@ export function DuelsTab({
             data.mode === "unit_blitz";
           const shouldZagharouta =
             data.outcome === "win" || data.accuracyPercent >= 80 || (isSoloMode && data.me.correctCount > 0);
+          let playedCelebration: "zagharouta" | "siuuu" = "zagharouta";
           if (shouldZagharouta) {
-            playVictorySound();
+            playedCelebration = playVictorySound();
             fireVictoryConfetti();
           }
           const isStrong = data.outcome === "win" || data.accuracyPercent >= 70;
           window.dispatchEvent(
             new CustomEvent("edu:celebrate", {
               detail: shouldZagharouta
-                ? {
-                    title: "لولولولولوي! مبروك يا بطل 🎉",
-                    message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو بيزغرّطلك!`,
-                    tone: "zagharouta",
-                  }
+                ? playedCelebration === "siuuu"
+                  ? {
+                      title: "SIUUU! مبروك يا بطل ⚽",
+                      message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو بيحتفل معاك!`,
+                      tone: "siuuu",
+                    }
+                  : {
+                      title: "لولولولولوي! مبروك يا بطل 🎉",
+                      message: `دقة ${data.accuracyPercent}% في الجولة دي — إيدو بيزغرّطلك!`,
+                      tone: "zagharouta",
+                    }
                 : isStrong
                   ? {
                       title: "جامد جداً! 🔥",

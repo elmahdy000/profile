@@ -88,11 +88,53 @@ export function playWrongSound(): void {
 }
 
 const ZAGHAROUTA_URL = "/sounds/zagharouta.mp3?v=2";
-let zagharoutaAudio: HTMLAudioElement | null = null;
-let zagharoutaUnlocked = false;
+const SIUUU_URL = "/sounds/siuuu.mp3?v=1";
+const VICTORY_MODE_STORAGE_KEY = "drelmahdy_victory_sound_v1";
 
-function getZagharoutaAudio(): HTMLAudioElement | null {
+export type VictorySoundChoice = "zagharouta" | "siuuu";
+export type VictorySoundMode = VictorySoundChoice | "random";
+
+let zagharoutaAudio: HTMLAudioElement | null = null;
+let siuuuAudio: HTMLAudioElement | null = null;
+let victoryAudioUnlocked = false;
+
+export function getVictorySoundMode(): VictorySoundMode {
+  if (typeof window === "undefined") return "random";
+  try {
+    const raw = window.localStorage.getItem(VICTORY_MODE_STORAGE_KEY);
+    if (raw === "zagharouta" || raw === "siuuu" || raw === "random") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "random";
+}
+
+export function setVictorySoundMode(mode: VictorySoundMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VICTORY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveVictorySoundChoice(explicit?: VictorySoundChoice): VictorySoundChoice {
+  if (explicit === "zagharouta" || explicit === "siuuu") return explicit;
+  const mode = getVictorySoundMode();
+  if (mode === "zagharouta" || mode === "siuuu") return mode;
+  return Math.random() < 0.5 ? "siuuu" : "zagharouta";
+}
+
+function getVictoryAudio(choice: VictorySoundChoice): HTMLAudioElement | null {
   if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  if (choice === "siuuu") {
+    if (!siuuuAudio) {
+      siuuuAudio = new Audio(SIUUU_URL);
+      siuuuAudio.preload = "auto";
+      siuuuAudio.volume = 0.92;
+    }
+    return siuuuAudio;
+  }
   if (!zagharoutaAudio) {
     zagharoutaAudio = new Audio(ZAGHAROUTA_URL);
     zagharoutaAudio.preload = "auto";
@@ -101,13 +143,7 @@ function getZagharoutaAudio(): HTMLAudioElement | null {
   return zagharoutaAudio;
 }
 
-/**
- * Call synchronously inside a user click (e.g. picking an answer) so Chrome/Safari
- * allows the zagharouta to autoplay later after the async result fetch resolves.
- */
-export function unlockVictoryAudio(): void {
-  if (isGameSoundMuted() || zagharoutaUnlocked) return;
-  const audio = getZagharoutaAudio();
+function silentUnlockOne(audio: HTMLAudioElement | null): void {
   if (!audio) return;
   try {
     const prevVol = audio.volume;
@@ -118,7 +154,6 @@ export function unlockVictoryAudio(): void {
         audio.pause();
         audio.currentTime = 0;
         audio.volume = prevVol;
-        zagharoutaUnlocked = true;
       }).catch(() => {
         audio.volume = prevVol;
       });
@@ -130,6 +165,17 @@ export function unlockVictoryAudio(): void {
   }
 }
 
+/**
+ * Call synchronously inside a user click (e.g. picking an answer) so Chrome/Safari
+ * allows the victory celebration audio to autoplay later after the async result fetch resolves.
+ */
+export function unlockVictoryAudio(): void {
+  if (isGameSoundMuted() || victoryAudioUnlocked) return;
+  victoryAudioUnlocked = true;
+  silentUnlockOne(getVictoryAudio("zagharouta"));
+  silentUnlockOne(getVictoryAudio("siuuu"));
+}
+
 function playFanfareFallback(): void {
   playTone(523.25, 0.14, "triangle", 0.13, 0);
   playTone(659.25, 0.14, "triangle", 0.13, 0.1);
@@ -137,20 +183,25 @@ function playFanfareFallback(): void {
   playTone(1046.5, 0.32, "triangle", 0.15, 0.31);
 }
 
-/** Real Egyptian zagharouta celebration on winning a solo or peer challenge (respects mute) */
-export function playVictorySound(force = false): void {
-  if (!force && isGameSoundMuted()) return;
+/** Victory celebration audio (Egyptian zagharouta or Cristiano SIUUU!) — returns the choice played. */
+export function playVictorySound(
+  force = false,
+  explicit?: VictorySoundChoice,
+): VictorySoundChoice {
+  const choice = resolveVictorySoundChoice(explicit);
+  if (!force && isGameSoundMuted()) return choice;
   if (typeof window === "undefined" || typeof Audio === "undefined") {
     playFanfareFallback();
-    return;
+    return choice;
   }
   try {
+    const url = choice === "siuuu" ? SIUUU_URL : ZAGHAROUTA_URL;
     // On forced manual click, use a fresh Audio element so a previously failed/stale
     // element can never silently block playback.
-    const audio = force ? new Audio(ZAGHAROUTA_URL) : getZagharoutaAudio();
+    const audio = force ? new Audio(url) : getVictoryAudio(choice);
     if (!audio) {
       playFanfareFallback();
-      return;
+      return choice;
     }
     audio.volume = 0.95;
     try {
@@ -167,6 +218,7 @@ export function playVictorySound(force = false): void {
   } catch {
     playFanfareFallback();
   }
+  return choice;
 }
 
 /** Quick tick sound for final 5 seconds of 60s Sprint */

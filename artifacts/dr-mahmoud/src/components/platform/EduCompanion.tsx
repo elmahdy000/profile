@@ -340,20 +340,20 @@ export function EduCompanion({
   const [focusRunning, setFocusRunning] = useState<boolean>(false);
 
   // Live celebration / empathetic reaction toast next to إيدو
-  const [celebration, setCelebration] = useState<{ title: string; message: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" } | null>(null);
+  const [celebration, setCelebration] = useState<{ title: string; message: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" | "siuuu" } | null>(null);
   const [shakeTick, setShakeTick] = useState(0);
   const celebrationTimerRef = useRef<number | null>(null);
   const initialMoodAnnouncedRef = useRef(false);
 
   const firstName = useMemo(() => getFirstName(studentName), [studentName]);
 
-  const triggerCelebration = useCallback((title: string, message: string, tone: "happy" | "sad" | "encourage" | "zagharouta" = "happy") => {
+  const triggerCelebration = useCallback((title: string, message: string, tone: "happy" | "sad" | "encourage" | "zagharouta" | "siuuu" = "happy") => {
     setCelebration({ title, message, tone });
-    if (tone === "happy" || tone === "zagharouta") setShakeTick((t) => t + 1);
+    if (tone === "happy" || tone === "zagharouta" || tone === "siuuu") setShakeTick((t) => t + 1);
     if (celebrationTimerRef.current) window.clearTimeout(celebrationTimerRef.current);
     celebrationTimerRef.current = window.setTimeout(() => {
       setCelebration(null);
-    }, tone === "zagharouta" ? 5500 : 5000);
+    }, tone === "zagharouta" || tone === "siuuu" ? 5500 : 5000);
   }, []);
 
   // Reload student-scoped gender whenever studentName changes (e.g., switching accounts on same browser)
@@ -503,7 +503,7 @@ export function EduCompanion({
       if (detail?.busy) setOpen(false);
     };
     const onCelebrate = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ title?: string; message?: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" }>).detail;
+      const detail = (ev as CustomEvent<{ title?: string; message?: string; tone?: "happy" | "sad" | "encourage" | "zagharouta" | "siuuu" }>).detail;
       if (detail?.title) {
         triggerCelebration(detail.title, detail.message || "جامد يا بطل! استمر كده!", detail.tone || "happy");
       }
@@ -800,11 +800,12 @@ export function EduCompanion({
     EDU_TEXTBOOK_COMPARISONS.find((c) => c.id === selectedCompareId) || EDU_TEXTBOOK_COMPARISONS[0];
 
   const isZagharouta = celebration?.tone === "zagharouta";
-  const isSadMood = status?.moodState === "sad" && !isZagharouta && celebration?.tone !== "happy";
+  const isSiuuu = celebration?.tone === "siuuu";
+  const isSadMood = status?.moodState === "sad" && !isZagharouta && !isSiuuu && celebration?.tone !== "happy";
   const solvedLast48hCount = status?.solvedLast48h ?? 0;
   const solvedTodayCount = status?.solvedToday ?? 0;
   const isProudMood =
-    isZagharouta || (solvedLast48hCount > 0 && (status?.moodState === "proud" || celebration?.tone === "happy"));
+    isZagharouta || isSiuuu || (solvedLast48hCount > 0 && (status?.moodState === "proud" || celebration?.tone === "happy"));
   const totalSolvedEver = status?.totalSolvedEver ?? solvedLast48hCount;
   const streakDays = status?.streakDays ?? 0;
   const streakAtRisk = Boolean(status?.streakAtRisk);
@@ -981,7 +982,70 @@ export function EduCompanion({
                       .edu-zagh-w2 { animation: eduZaghWave 0.72s ease-out 0.24s infinite; transform-origin: 78px 46px; }
                     `}</style>
                   )}
+                  {isSiuuu && (
+                    <style>{`
+                      @keyframes eduSiuuuBody {
+                        0%   { transform: translateX(-14px) translateY(0) scale(1); }
+                        18%  { transform: translateX(-4px) translateY(5px) scaleX(1.06) scaleY(0.90); }
+                        38%  { transform: translateX(0px) translateY(-28px) rotateY(180deg) scale(1.04); }
+                        56%  { transform: translateX(0px) translateY(-20px) rotateY(360deg) scale(1.02); }
+                        66%  { transform: translateX(0px) translateY(3px) scaleX(1.10) scaleY(0.89); }
+                        78%  { transform: translateX(0px) translateY(-1.5px) scaleX(1.02) scaleY(0.99); }
+                        100% { transform: translateX(0px) translateY(0) scale(1); }
+                      }
+                      @keyframes eduSiuuuArmL {
+                        0%, 18%  { transform: rotate(10deg); }
+                        38%, 54% { transform: rotate(-115deg) translate(3px, -3px); }
+                        66%, 100%{ transform: rotate(36deg) translate(-2px, 2px); }
+                      }
+                      @keyframes eduSiuuuArmR {
+                        0%, 18%  { transform: rotate(-10deg); }
+                        38%, 54% { transform: rotate(115deg) translate(-3px, -3px); }
+                        66%, 100%{ transform: rotate(-36deg) translate(2px, 2px); }
+                      }
+                      @keyframes eduSiuuuLegL {
+                        0%, 18%  { transform: rotate(10deg); }
+                        38%, 54% { transform: rotate(-12deg) translateY(-3px); }
+                        66%, 100%{ transform: rotate(28deg) translateX(-4px); }
+                      }
+                      @keyframes eduSiuuuLegR {
+                        0%, 18%  { transform: rotate(-10deg); }
+                        38%, 54% { transform: rotate(12deg) translateY(-3px); }
+                        66%, 100%{ transform: rotate(-28deg) translateX(4px); }
+                      }
+                      @keyframes eduSiuuuRing {
+                        0%, 62% { opacity: 0; transform: scale(0.35); }
+                        72%     { opacity: 0.95; transform: scale(0.95); }
+                        100%    { opacity: 0; transform: scale(2.15); }
+                      }
+                      .edu-siuuu-body { animation: eduSiuuuBody 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: 50% 86%; transform-style: preserve-3d; }
+                      .edu-siuuu-arm-l { animation: eduSiuuuArmL 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: 30px 72px; }
+                      .edu-siuuu-arm-r { animation: eduSiuuuArmR 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: 70px 72px; }
+                      .edu-siuuu-leg-l { animation: eduSiuuuLegL 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: 41px 92px; }
+                      .edu-siuuu-leg-r { animation: eduSiuuuLegR 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: 59px 92px; }
+                      .edu-siuuu-ring { animation: eduSiuuuRing 1.65s ease-out forwards; transform-origin: 50px 110px; }
+                    `}</style>
+                  )}
                   <ellipse cx="50" cy="103" rx="22" ry="4.5" fill={bodyColorStart} opacity="0.25" />
+                  {isSiuuu && (
+                    <>
+                      <ellipse className="edu-siuuu-ring" cx="50" cy="110" rx="28" ry="6" fill="none" stroke="#FBBF24" strokeWidth="4" opacity="0" />
+                      <ellipse className="edu-siuuu-ring" cx="50" cy="110" rx="28" ry="6" fill="none" stroke="#38BDF8" strokeWidth="2.5" opacity="0" style={{ animationDelay: "0.08s" }} />
+                    </>
+                  )}
+                  <g className={isSiuuu ? "edu-siuuu-body" : undefined}>
+                  {isSiuuu && (
+                    <>
+                      <g className="edu-siuuu-leg-l">
+                        <line x1="41" y1="92" x2="36" y2="108" stroke="url(#eduBodyGrad)" strokeWidth="8" strokeLinecap="round" />
+                        <rect x="27" y="105" width="12.5" height="6" rx="3" fill="#0F172A" stroke="#FBBF24" strokeWidth="1.2" />
+                      </g>
+                      <g className="edu-siuuu-leg-r">
+                        <line x1="59" y1="92" x2="64" y2="108" stroke="url(#eduBodyGrad)" strokeWidth="8" strokeLinecap="round" />
+                        <rect x="60.5" y="105" width="12.5" height="6" rx="3" fill="#0F172A" stroke="#FBBF24" strokeWidth="1.2" />
+                      </g>
+                    </>
+                  )}
                   {isZagharouta && (
                     <>
                       <path className="edu-zagh-w1" d="M 80 39 Q 86 46 80 53" fill="none" stroke="#F59E0B" strokeWidth="2.4" strokeLinecap="round" />
@@ -1006,6 +1070,15 @@ export function EduCompanion({
                       <ellipse cx="66" cy="45" rx="4" ry="2.4" fill="#FB7185" opacity="0.65" />
                       <path d="M 34 40 Q 39.5 32 45 40" fill="none" stroke="#38BDF8" strokeWidth="3.1" strokeLinecap="round" />
                       <path d="M 55 40 Q 60.5 32 66 40" fill="none" stroke="#38BDF8" strokeWidth="3.1" strokeLinecap="round" />
+                    </>
+                  ) : isSiuuu ? (
+                    <>
+                      <line x1="33" y1="33" x2="45" y2="36" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" />
+                      <line x1="67" y1="33" x2="55" y2="36" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" />
+                      <circle cx="40" cy="41" r="4.6" fill="#FBBF24" />
+                      <circle cx="60" cy="41" r="4.6" fill="#FBBF24" />
+                      <circle cx="41.5" cy="39.5" r="1.4" fill="#FFFFFF" />
+                      <circle cx="61.5" cy="39.5" r="1.4" fill="#FFFFFF" />
                     </>
                   ) : (
                     <>
@@ -1059,6 +1132,11 @@ export function EduCompanion({
                       <ellipse cx="50" cy="48.5" rx="6.8" ry="5.2" fill="#0F172A" stroke="#34D399" strokeWidth="2" />
                       <ellipse cx="50" cy="50.5" rx="4" ry="2.2" fill="#FB7185" />
                     </g>
+                  ) : isSiuuu ? (
+                    <g>
+                      <ellipse cx="50" cy="50" rx="6.8" ry="4.5" fill="#0F172A" stroke="#FBBF24" strokeWidth="2" />
+                      <ellipse cx="50" cy="51.2" rx="3.8" ry="1.9" fill="#FB7185" />
+                    </g>
                   ) : (
                     <path
                       d={mouthPath}
@@ -1083,6 +1161,17 @@ export function EduCompanion({
                         <line x1="59.5" y1="45" x2="56.5" y2="42" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.9" />
                       </g>
                     </>
+                  ) : isSiuuu ? (
+                    <>
+                      <g className="edu-siuuu-arm-l">
+                        <path d="M 30 72 L 10 92" fill="none" stroke={accentGlow} strokeWidth="6.5" strokeLinecap="round" />
+                        <circle cx="9" cy="93" r="4.6" fill={accentGlow} />
+                      </g>
+                      <g className="edu-siuuu-arm-r">
+                        <path d="M 70 72 L 90 92" fill="none" stroke={accentGlow} strokeWidth="6.5" strokeLinecap="round" />
+                        <circle cx="91" cy="93" r="4.6" fill={accentGlow} />
+                      </g>
+                    </>
                   ) : (
                     <>
                       <path
@@ -1095,26 +1184,31 @@ export function EduCompanion({
                       <path d="M 30 72 Q 19 78 21 86" fill="none" stroke={accentGlow} strokeWidth="6" strokeLinecap="round" />
                     </>
                   )}
+                  </g>
                 </svg>
                 <span
                   className={`mt-[-6px] rounded-full text-white px-2.5 py-0.5 text-[10px] font-black shadow-xs inline-flex items-center gap-1 pointer-events-none ${
-                    isZagharouta
-                      ? "bg-amber-500 animate-bounce"
-                      : isSadMood
-                        ? "bg-rose-700"
-                        : isProudMood
-                          ? "bg-emerald-600"
-                          : "bg-[#1D4ED8]"
+                    isSiuuu
+                      ? "bg-amber-400 text-[#0b1224] animate-bounce"
+                      : isZagharouta
+                        ? "bg-amber-500 animate-bounce"
+                        : isSadMood
+                          ? "bg-rose-700"
+                          : isProudMood
+                            ? "bg-emerald-600"
+                            : "bg-[#1D4ED8]"
                   }`}
                 >
                   <Move className="h-2.5 w-2.5 opacity-80" />
-                  {isZagharouta
-                    ? "لولولولولوي!"
-                    : isSadMood
-                      ? "قلقان"
-                      : streakDays > 0
-                        ? `إيدو 🔥${streakDays}`
-                        : "إيدو"}
+                  {isSiuuu
+                    ? "SIUUU!"
+                    : isZagharouta
+                      ? "لولولولولوي!"
+                      : isSadMood
+                        ? "قلقان"
+                        : streakDays > 0
+                          ? `إيدو 🔥${streakDays}`
+                          : "إيدو"}
                 </span>
               </motion.button>
             </div>
