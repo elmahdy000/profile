@@ -5977,11 +5977,15 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-indigo-300 dark:hover:border-indigo-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 text-white grid place-items-center shadow-sm ring-1 ring-amber-400/50">
+                <div className="h-12 w-12 rounded-xl bg-white border border-amber-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
                   {startingFallback === "millionaire" ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin text-amber-500" />
                   ) : (
-                    <Crown className="h-6 w-6 drop-shadow-sm" />
+                    <img
+                      src="/images/games/icon-trophy.jpg"
+                      alt="سُلّم المليون"
+                      className="h-full w-full object-contain"
+                    />
                   )}
                 </div>
                 <span className="rounded-full bg-[#EEF2FF] dark:bg-indigo-500/15 text-[#4338CA] dark:text-indigo-300 px-2 py-0.5 text-[10px] font-extrabold">
@@ -6060,11 +6064,15 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-sky-300 dark:hover:border-sky-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-700 text-white grid place-items-center shadow-sm ring-1 ring-sky-400/50">
+                <div className="h-12 w-12 rounded-xl bg-white border border-sky-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
                   {startingFallback === "definitions" ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin text-[#0EA5E9]" />
                   ) : (
-                    <BookOpen className="h-6 w-6 drop-shadow-sm" />
+                    <img
+                      src="/images/games/icon-book.jpg"
+                      alt="لعبة التعريفات"
+                      className="h-full w-full object-contain scale-105"
+                    />
                   )}
                 </div>
                 <span className="rounded-full bg-[#F0F9FF] dark:bg-sky-500/15 text-[#0369A1] dark:text-sky-300 px-2 py-0.5 text-[10px] font-extrabold">

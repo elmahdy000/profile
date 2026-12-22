@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowRight,
+  Clock,
   Flame,
+  Layers,
   Loader2,
   RotateCcw,
   Shuffle,
   Sparkles,
   Swords,
+  Target,
   Trophy,
   Volume2,
   Zap,
@@ -93,6 +96,7 @@ export function TugOfWarView({
   subject,
   track,
   studentName,
+  studentAvatar,
   units,
   onBack,
   onFinished,
@@ -400,48 +404,99 @@ export function TugOfWarView({
   // ── SETUP PHASE ─────────────────────────────────────────────────────────────
   if (phase === "setup") {
     const pickedObj = unlockedLessons.find((l) => `${l.unit}|||${l.lesson}` === pickedKey) || unlockedLessons[0];
+    const studentInitial = (studentName || "أ").trim().charAt(0) || "أ";
     return (
-      <div className="max-w-2xl mx-auto space-y-5 pb-10" dir="rtl">
+      <div className="max-w-xl mx-auto space-y-4 pb-10" dir="rtl">
+        {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={onBack}
-            className="h-9 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+            className="h-9 px-2 rounded-xl text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 gap-1 cursor-pointer"
           >
-            <ArrowRight className="h-4 w-4" /> رجوع للألعاب
+            <ArrowRight className="h-4 w-4" /> الألعاب
           </Button>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 border border-rose-500/30 px-3 py-1 text-xs font-black text-rose-600 dark:text-rose-300">
-            <Swords className="h-3.5 w-3.5" />
-            جديدة وحماسية
+          <h1 className="text-lg sm:text-xl font-black text-foreground">شدّ الحبل</h1>
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300">
+            <Swords className="h-4 w-4" />
           </span>
         </div>
 
-        {/* Hero Banner */}
-        <div className="relative overflow-hidden rounded-3xl border border-amber-400/30 bg-gradient-to-bl from-[#0b1630] via-[#132856] to-[#1a1030] p-6 text-white shadow-lg space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center text-[#0b1224] shrink-0 shadow-md">
-              <Zap className="h-6 w-6 fill-current" />
+        {/* Rope Preview Card (Real student vs Timer pressure — no fake rival names/faces) */}
+        <div className="rounded-3xl border border-blue-200/70 dark:border-blue-500/25 bg-gradient-to-l from-sky-50 via-blue-50/70 to-indigo-50/60 dark:from-[#0b1630] dark:via-[#102042] dark:to-[#121933] px-4 py-5 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            {/* Student badge */}
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-full ring-2 ring-[#2563EB] bg-white dark:bg-slate-800 overflow-hidden grid place-items-center shadow-sm">
+                {studentAvatar ? (
+                  <img src={studentAvatar} alt={studentName} className="h-full w-full object-cover" />
+                ) : (
+                  <span className="text-xl font-black text-[#1D4ED8]">{studentInitial}</span>
+                )}
+              </div>
+              <span className="text-[10.5px] font-black text-foreground">أنت</span>
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black">لعبة شدّ الحبل ⚔️</h1>
-              <p className="text-xs sm:text-sm text-blue-100/85 font-semibold mt-0.5">
-                كل إجابة صح بتشد الحبل ناحيتك! اعمل 3 صح ورا بعض لتفعيل «الشدّة الخارقة ×2»!
-              </p>
+
+            {/* 3D Rope visual + marker ticks */}
+            <div className="flex-1 min-w-0 flex flex-col items-center gap-1.5">
+              <div className="w-full h-12 rounded-2xl bg-white/95 overflow-hidden grid place-items-center shadow-xs border border-blue-100/80">
+                <img
+                  src="/images/games/icon-tug.jpg"
+                  alt="شدّ الحبل"
+                  className="h-full w-full object-contain scale-125"
+                />
+              </div>
+              <div className="flex items-center justify-center gap-2.5">
+                {Array.from({ length: 9 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`rounded-full ${
+                      idx === 4
+                        ? "h-3 w-1 bg-rose-500"
+                        : "h-2 w-0.5 bg-blue-400/70"
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
-            <span className="rounded-full bg-white/10 px-3 py-1">أسئلة حقيقية من منهجك</span>
-            <span className="rounded-full bg-emerald-500/20 text-emerald-200 px-3 py-1">نقاط XP حقيقية</span>
-            <span className="rounded-full bg-amber-500/20 text-amber-200 px-3 py-1">زغروطة + Confetti عند الفوز</span>
+
+            {/* Timer pressure badge */}
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-full ring-2 ring-orange-400 bg-white dark:bg-slate-800 grid place-items-center shadow-sm">
+                <Clock className="h-7 w-7 text-orange-500" />
+              </div>
+              <span className="text-[10.5px] font-black text-foreground">الوقت</span>
+            </div>
           </div>
         </div>
 
-        {/* Lesson Picker */}
-        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
+        {/* Crisp Rule Strips */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 shadow-xs">
+            <span className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 grid place-items-center shrink-0">
+              <Target className="h-5 w-5" />
+            </span>
+            <p className="text-xs sm:text-sm font-black text-foreground">كل إجابة صح بتشد الحبل ناحيتك</p>
+          </div>
+          <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 shadow-xs">
+            <span className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-[#2563EB] dark:text-blue-300 grid place-items-center shrink-0">
+              <Layers className="h-5 w-5" />
+            </span>
+            <p className="text-xs sm:text-sm font-black text-foreground">3 إجابات صح متتالية تضاعف قوة السحب ×2</p>
+          </div>
+        </div>
+
+        {/* Step 1: Lesson Picker with 3D Crystal Brain */}
+        <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-black text-foreground">اختار الدرس</h3>
+            <div className="flex items-center gap-2">
+              <span className="h-6 w-6 rounded-lg bg-blue-50 dark:bg-blue-500/20 text-[#1D4ED8] dark:text-blue-300 text-xs font-black grid place-items-center">
+                1
+              </span>
+              <h3 className="text-sm font-black text-foreground">اختار الدرس</h3>
+            </div>
             <Button
               type="button"
               variant="outline"
@@ -451,41 +506,58 @@ export function TugOfWarView({
                 const r = unlockedLessons[Math.floor(Math.random() * unlockedLessons.length)];
                 setPickedKey(`${r.unit}|||${r.lesson}`);
               }}
-              className="h-8 rounded-xl text-[11px] font-bold gap-1 cursor-pointer"
+              className="h-8 rounded-xl border-blue-300/80 text-[#1D4ED8] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 text-[11px] font-black gap-1 cursor-pointer"
             >
               <Shuffle className="h-3.5 w-3.5" /> درس عشوائي
             </Button>
           </div>
-          <select
-            value={pickedKey}
-            onChange={(e) => setPickedKey(e.target.value)}
-            className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
-          >
-            {units.map((u) => {
-              const list = u.lessons.filter((l) => l.unlocked && Math.max(l.mcqCount, l.trueFalseCount) >= 3);
-              if (!list.length) return null;
-              return (
-                <optgroup key={u.unit} label={u.unit}>
-                  {list.map((l) => (
-                    <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
-                      {l.lesson}
-                    </option>
-                  ))}
-                </optgroup>
-              );
-            })}
-          </select>
-          {pickedObj && (
-            <p className="text-[11px] font-semibold text-muted-foreground leading-relaxed">
-              <span className="font-bold text-foreground/85">{pickedObj.unit}</span> · {pickedObj.lesson}
-            </p>
-          )}
+
+          <div className="rounded-2xl border border-border/80 bg-card p-3 sm:p-3.5 flex items-center gap-3 shadow-xs">
+            <div className="h-20 w-20 rounded-xl bg-white border border-blue-100 p-1 grid place-items-center shrink-0 overflow-hidden shadow-xs">
+              <img
+                src="/images/games/icon-brain.jpg"
+                alt="الدرس"
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1.5">
+              {pickedObj && (
+                <p className="text-[11px] font-extrabold text-muted-foreground truncate">
+                  {pickedObj.unit}
+                </p>
+              )}
+              <select
+                value={pickedKey}
+                onChange={(e) => setPickedKey(e.target.value)}
+                className="w-full h-11 rounded-xl border border-blue-200/80 dark:border-blue-500/30 bg-background px-3 text-xs sm:text-sm font-black text-foreground"
+              >
+                {units.map((u) => {
+                  const list = u.lessons.filter((l) => l.unlocked && Math.max(l.mcqCount, l.trueFalseCount) >= 3);
+                  if (!list.length) return null;
+                  return (
+                    <optgroup key={u.unit} label={u.unit}>
+                      {list.map((l) => (
+                        <option key={`${l.unit}|||${l.lesson}`} value={`${l.unit}|||${l.lesson}`}>
+                          {l.lesson}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </div>
+          </div>
         </div>
 
-        {/* Difficulty Picker */}
-        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-black text-foreground">مستوى المنافس</h3>
-          <div className="grid grid-cols-3 gap-2.5">
+        {/* Step 2: Segmented Pull Speed Selector */}
+        <div className="space-y-2.5 pt-1">
+          <div className="flex items-center gap-2">
+            <span className="h-6 w-6 rounded-lg bg-blue-50 dark:bg-blue-500/20 text-[#1D4ED8] dark:text-blue-300 text-xs font-black grid place-items-center">
+              2
+            </span>
+            <h3 className="text-sm font-black text-foreground">سرعة السحب</h3>
+          </div>
+          <div className="grid grid-cols-3 rounded-2xl border border-blue-200/80 dark:border-border bg-card overflow-hidden shadow-xs divide-x divide-x-reverse divide-blue-100 dark:divide-border">
             {DIFFICULTIES.map((d) => {
               const active = difficulty === d.id;
               return (
@@ -493,36 +565,42 @@ export function TugOfWarView({
                   key={d.id}
                   type="button"
                   onClick={() => setDifficulty(d.id)}
-                  className={`rounded-2xl border p-3 text-center transition cursor-pointer ${
+                  className={`py-3 px-2 text-center transition cursor-pointer ${
                     active
-                      ? `${d.accent} ring-2 ring-current/30 font-black`
-                      : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
+                      ? "bg-[#0044CC] text-white font-black"
+                      : "bg-card hover:bg-muted/50 text-foreground"
                   }`}
                 >
                   <div className="text-sm font-black">{d.label}</div>
-                  <div className="text-[10.5px] font-semibold opacity-85 mt-1 leading-snug">{d.desc}</div>
+                  <div className={`text-[10.5px] font-semibold mt-0.5 leading-snug ${active ? "text-blue-100" : "text-muted-foreground"}`}>
+                    {d.desc}
+                  </div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <Button
-          type="button"
-          disabled={starting || unlockedLessons.length === 0}
-          onClick={() => void startMatch()}
-          className="w-full h-12 rounded-2xl bg-gradient-to-l from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-[#0b1224] font-black text-sm gap-2 shadow-md cursor-pointer"
-        >
-          {starting ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" /> بنجهّز الحلبة...
-            </>
-          ) : (
-            <>
-              <Swords className="h-5 w-5" /> ابدأ شدّ الحبل دلوقتي!
-            </>
-          )}
-        </Button>
+        {/* Primary CTA */}
+        <div className="space-y-2 pt-1">
+          <Button
+            type="button"
+            disabled={starting || unlockedLessons.length === 0}
+            onClick={() => void startMatch()}
+            className="w-full h-12 rounded-2xl bg-[#0055EE] hover:bg-[#0044CC] text-white font-black text-sm gap-2 shadow-md cursor-pointer"
+          >
+            {starting ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" /> بنجهّز الحلبة...
+              </>
+            ) : (
+              <span>ابدأ اللعب</span>
+            )}
+          </Button>
+          <p className="text-center text-[11px] font-bold text-muted-foreground">
+            نقاط XP وزغروطة عند الفوز
+          </p>
+        </div>
       </div>
     );
   }
