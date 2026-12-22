@@ -5459,7 +5459,7 @@ export function DuelsTab({
                   ? "جولة غير مكتملة"
                   : "عندك تحدي مستني ردك"}
             </p>
-            <p className="text-sm sm:text-base font-black text-white truncate">
+            <p className="text-sm sm:text-base font-black text-white leading-snug break-words">
               {/^\d{4}-\d{2}-\d{2}$/.test(overview.activeDuels[0].lesson)
                 ? `تحدّي النهارده (${overview.activeDuels[0].lesson})`
                 : overview.activeDuels[0].lesson}
