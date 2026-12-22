@@ -5450,58 +5450,63 @@ export function DuelsTab({
 
       {/* Recovery Banner if student has an unfinished duel or pending invite */}
       {!incomingChallenge && overview?.activeDuels && overview.activeDuels.length > 0 && (
-        <div className="rounded-2xl border border-[#2563EB]/40 bg-[#EFF6FF] dark:bg-[#2563EB]/15 p-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[#1D4ED8] dark:text-blue-300">
+        <div className="relative overflow-hidden rounded-2xl border border-blue-400/40 bg-gradient-to-l from-[#0a2472] via-[#10369c] to-[#0d2d8a] p-4 text-white flex items-center justify-between gap-3 shadow-md">
+          <div className="min-w-0 z-10 flex-1 space-y-1">
+            <p className="text-[11px] font-extrabold text-blue-100/90">
               {overview.activeDuels[0].mode === "group_battle"
                 ? "عندك بطولة جماعية شغالة دلوقتي"
                 : overview.activeDuels[0].status === "active"
-                  ? "عندك جولة لسه ما خلصتش"
+                  ? "جولة غير مكتملة"
                   : "عندك تحدي مستني ردك"}
             </p>
-            <p className="text-sm font-bold text-foreground truncate mt-0.5">
+            <p className="text-sm sm:text-base font-black text-white truncate">
               {/^\d{4}-\d{2}-\d{2}$/.test(overview.activeDuels[0].lesson)
                 ? `تحدّي النهارده (${overview.activeDuels[0].lesson})`
                 : overview.activeDuels[0].lesson}
             </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {overview.activeDuels[0].mode === "group_battle" ? (
-              <Button
-                size="sm"
-                className="rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs"
-                onClick={() => setActiveGroupDuelId(overview.activeDuels[0].id)}
-              >
-                ارجع للبطولة
-              </Button>
-            ) : overview.activeDuels[0].status === "active" ? (
-              <Button
-                size="sm"
-                className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
-                onClick={() => void loadDuel(overview.activeDuels[0].id)}
-              >
-                كمّل الجولة
-              </Button>
-            ) : (
-              <>
+            <div className="flex flex-wrap items-center gap-2 pt-1.5">
+              {overview.activeDuels[0].mode === "group_battle" ? (
                 <Button
                   size="sm"
-                  className="rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs"
-                  onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
+                  className="rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0b1224] font-black text-xs shadow-sm"
+                  onClick={() => setActiveGroupDuelId(overview.activeDuels[0].id)}
                 >
-                  اقبل التحدي
+                  ارجع للبطولة
                 </Button>
+              ) : overview.activeDuels[0].status === "active" ? (
                 <Button
                   size="sm"
-                  variant="outline"
-                  className="rounded-xl font-semibold text-xs"
-                  onClick={() => void handleDeclineChallenge(overview.activeDuels[0].id)}
+                  className="rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0b1224] font-black text-xs shadow-sm"
+                  onClick={() => void loadDuel(overview.activeDuels[0].id)}
                 >
-                  إلغاء
+                  كمّل الجولة
                 </Button>
-              </>
-            )}
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    className="rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0b1224] font-black text-xs shadow-sm"
+                    onClick={() => void handleAcceptChallenge(overview.activeDuels[0].id)}
+                  >
+                    اقبل التحدي
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl border-white/30 bg-white/10 hover:bg-white/20 text-white font-bold text-xs"
+                    onClick={() => void handleDeclineChallenge(overview.activeDuels[0].id)}
+                  >
+                    إلغاء
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
+          <img
+            src="/images/games/banner-gamepad.jpg"
+            alt="جولة غير مكتملة"
+            className="hidden sm:block h-24 w-36 rounded-xl object-cover object-center shrink-0 shadow-lg ring-1 ring-white/15"
+          />
         </div>
       )}
 
@@ -5600,8 +5605,12 @@ export function DuelsTab({
           className="w-full rounded-2xl border border-amber-400/45 bg-gradient-to-l from-[#0b1630] via-[#142a5c] to-[#23143c] p-3.5 text-right text-white flex items-center justify-between gap-3 shadow-sm hover:brightness-110 transition cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center text-[#0b1224] shrink-0">
-              <Swords className="h-5 w-5" />
+            <div className="h-11 w-11 rounded-xl bg-white p-1 grid place-items-center shrink-0 shadow-sm overflow-hidden">
+              <img
+                src="/images/games/icon-tug.jpg"
+                alt="شدّ الحبل"
+                className="h-full w-full object-contain scale-110"
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -5928,11 +5937,15 @@ export function DuelsTab({
             className="w-full text-right rounded-2xl bg-gradient-to-l from-[#2563EB] to-[#1D4ED8] hover:brightness-105 p-4 text-white flex items-center justify-between gap-3 shadow-md transition-all active:scale-[0.99]"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-11 w-11 rounded-xl bg-white/15 border border-white/20 grid place-items-center shrink-0">
+              <div className="h-12 w-12 rounded-xl bg-white p-1 grid place-items-center shrink-0 shadow-sm overflow-hidden">
                 {startingFallback === "daily" ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <Loader2 className="h-5 w-5 animate-spin text-[#2563EB]" />
                 ) : (
-                  <Sparkles className="h-5 w-5 text-white" />
+                  <img
+                    src="/images/games/icon-daily.jpg"
+                    alt="تحدّي النهارده"
+                    className="h-full w-full object-contain"
+                  />
                 )}
               </div>
               <div className="min-w-0">
@@ -5964,11 +5977,11 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-indigo-300 dark:hover:border-indigo-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-9 w-9 rounded-xl bg-[#EEF2FF] dark:bg-indigo-500/15 text-[#4F46E5] dark:text-indigo-300 grid place-items-center">
+                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 text-white grid place-items-center shadow-sm ring-1 ring-amber-400/50">
                   {startingFallback === "millionaire" ? (
-                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin" />
                   ) : (
-                    <Crown className="h-4.5 w-4.5" />
+                    <Crown className="h-6 w-6 drop-shadow-sm" />
                   )}
                 </div>
                 <span className="rounded-full bg-[#EEF2FF] dark:bg-indigo-500/15 text-[#4338CA] dark:text-indigo-300 px-2 py-0.5 text-[10px] font-extrabold">
@@ -5989,11 +6002,15 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-orange-300 dark:hover:border-orange-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-9 w-9 rounded-xl bg-[#FFF7ED] dark:bg-orange-500/15 text-[#F97316] dark:text-orange-300 grid place-items-center">
+                <div className="h-12 w-12 rounded-xl bg-white border border-orange-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
                   {startingFallback === "sprint60" ? (
-                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin text-[#F97316]" />
                   ) : (
-                    <Zap className="h-4.5 w-4.5" />
+                    <img
+                      src="/images/games/icon-sprint.jpg"
+                      alt="سباق 60 ثانية"
+                      className="h-full w-full object-contain"
+                    />
                   )}
                 </div>
                 <span className="rounded-full bg-[#FFF7ED] dark:bg-orange-500/15 text-[#C2410C] dark:text-orange-300 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
@@ -6014,11 +6031,15 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-rose-300 dark:hover:border-rose-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-9 w-9 rounded-xl bg-[#FFF1F2] dark:bg-rose-500/15 text-[#F43F5E] dark:text-rose-300 grid place-items-center">
+                <div className="h-12 w-12 rounded-xl bg-white border border-rose-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
                   {startingFallback === "survival" ? (
-                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin text-[#F43F5E]" />
                   ) : (
-                    <Heart className="h-4.5 w-4.5" />
+                    <img
+                      src="/images/games/icon-hearts.jpg"
+                      alt="تحدّي الـ 3 قلوب"
+                      className="h-full w-full object-contain"
+                    />
                   )}
                 </div>
                 <span className="rounded-full bg-[#FFF1F2] dark:bg-rose-500/15 text-[#BE123C] dark:text-rose-300 px-2 py-0.5 text-[10px] font-extrabold">
@@ -6039,11 +6060,11 @@ export function DuelsTab({
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-sky-300 dark:hover:border-sky-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="h-9 w-9 rounded-xl bg-[#F0F9FF] dark:bg-sky-500/15 text-[#0EA5E9] dark:text-sky-300 grid place-items-center">
+                <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-700 text-white grid place-items-center shadow-sm ring-1 ring-sky-400/50">
                   {startingFallback === "definitions" ? (
-                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin" />
                   ) : (
-                    <BookOpen className="h-4.5 w-4.5" />
+                    <BookOpen className="h-6 w-6 drop-shadow-sm" />
                   )}
                 </div>
                 <span className="rounded-full bg-[#F0F9FF] dark:bg-sky-500/15 text-[#0369A1] dark:text-sky-300 px-2 py-0.5 text-[10px] font-extrabold">
