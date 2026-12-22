@@ -1,6 +1,6 @@
 // Service Worker for Dr. Mahmoud Elmahdy PWA
 // Version — bump this to force cache refresh
-const CACHE_VERSION = "drelmahdy-v6-no-stale-html";
+const CACHE_VERSION = "drelmahdy-v7-fast-assets";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
@@ -49,22 +49,51 @@ self.addEventListener("fetch", (event) => {
   // Skip non-GET and cross-origin requests
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  // API calls: network only (never cache)
+  // Skip Range requests (audio/video partial 206 responses cannot be cached)
+  if (request.headers.has("range")) return;
+
+  // API calls & SSE streams: network only (never cache)
   if (url.pathname.startsWith("/api/")) return;
 
-  // Built assets are hashed. Prefer the network so a stale worker can never
-  // pin an old application shell; use cache only when the network is offline.
+  // Cache-first for immutable hashed bundles, fonts, and images so repeat visits
+  // load instantly even on very slow mobile connections. HTML navigation stays
+  // network-first below, so new deploys are always picked up immediately.
   if (
     url.pathname.startsWith("/assets/") ||
     url.pathname.startsWith("/fonts/") ||
-    /\.(png|jpg|jpeg|webp|svg|ico|woff2?|ttf|mp3|wav)$/.test(url.pathname)
+    /\.(png|jpg|jpeg|webp|svg|ico|woff2?|ttf)$/.test(url.pathname)
   ) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === "basic") {
+              const cloned = response.clone();
+              caches
+                .open(DYNAMIC_CACHE)
+                .then((cache) => cache.put(request, cloned))
+                .catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => Response.error());
+      }),
+    );
+    return;
+  }
+
+  // Audio/media: network-first, cache only full 200 responses (never 206 partial)
+  if (/\.(mp3|wav)$/.test(url.pathname)) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response && response.status === 200 && response.type === "basic") {
             const cloned = response.clone();
-            caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, cloned));
+            caches
+              .open(DYNAMIC_CACHE)
+              .then((cache) => cache.put(request, cloned))
+              .catch(() => {});
           }
           return response;
         })

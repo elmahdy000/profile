@@ -55,7 +55,7 @@ if ("serviceWorker" in navigator) {
   });
   window.addEventListener("load", () => {
     navigator.serviceWorker
-      .register("/sw.js?v=6-no-stale-html", { scope: "/", updateViaCache: "none" })
+      .register("/sw.js?v=7-fast-assets", { scope: "/", updateViaCache: "none" })
       .then((registration) => {
         // Check for updates every time the page loads
         registration.update().catch(() => {});
