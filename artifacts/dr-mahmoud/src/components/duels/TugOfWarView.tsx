@@ -443,7 +443,8 @@ export function TugOfWarView({
             <div className="flex-1 min-w-0 flex flex-col items-center gap-1.5">
               <div className="w-full h-12 rounded-2xl bg-white/95 overflow-hidden grid place-items-center shadow-xs border border-blue-100/80">
                 <img
-                  src="/images/games/icon-tug.jpg"
+                  src="/images/games/icon-tug.webp"
+                  decoding="async"
                   alt="شدّ الحبل"
                   className="h-full w-full object-contain scale-125"
                 />
@@ -515,7 +516,8 @@ export function TugOfWarView({
           <div className="rounded-2xl border border-border/80 bg-card p-3 sm:p-3.5 flex items-center gap-3 shadow-xs">
             <div className="h-20 w-20 rounded-xl bg-white border border-blue-100 p-1 grid place-items-center shrink-0 overflow-hidden shadow-xs">
               <img
-                src="/images/games/icon-brain.jpg"
+                src="/images/games/icon-brain.webp"
+                decoding="async"
                 alt="الدرس"
                 className="h-full w-full object-contain"
               />

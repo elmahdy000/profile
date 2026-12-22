@@ -88,7 +88,7 @@ export function PrideStoryCardModal({
 
         // 1. Background 3D brushed-gold shield & silk-ribbon medal
         try {
-          const bg = await loadImage("/images/pride-shield-3d.jpg");
+          const bg = await loadImage("/images/pride-shield-3d.webp");
           ctx.drawImage(bg, 0, 0, 1080, 1920);
         } catch {
           const g = ctx.createLinearGradient(0, 0, 0, 1920);

@@ -5503,7 +5503,8 @@ export function DuelsTab({
             </div>
           </div>
           <img
-            src="/images/games/banner-gamepad.jpg"
+            src="/images/games/banner-gamepad.webp"
+            decoding="async"
             alt="جولة غير مكتملة"
             className="hidden sm:block h-24 w-36 rounded-xl object-cover object-center shrink-0 shadow-lg ring-1 ring-white/15"
           />
@@ -5607,7 +5608,8 @@ export function DuelsTab({
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-11 w-11 rounded-xl bg-white p-1 grid place-items-center shrink-0 shadow-sm overflow-hidden">
               <img
-                src="/images/games/icon-tug.jpg"
+                src="/images/games/icon-tug.webp"
+                decoding="async"
                 alt="شدّ الحبل"
                 className="h-full w-full object-contain scale-110"
               />
@@ -5942,7 +5944,8 @@ export function DuelsTab({
                   <Loader2 className="h-5 w-5 animate-spin text-[#2563EB]" />
                 ) : (
                   <img
-                    src="/images/games/icon-daily.jpg"
+                    src="/images/games/icon-daily.webp"
+                    decoding="async"
                     alt="تحدّي النهارده"
                     className="h-full w-full object-contain"
                   />
@@ -5982,7 +5985,8 @@ export function DuelsTab({
                     <Loader2 className="h-5 w-5 animate-spin text-amber-500" />
                   ) : (
                     <img
-                      src="/images/games/icon-trophy.jpg"
+                      src="/images/games/icon-trophy.webp"
+                      decoding="async"
                       alt="سُلّم المليون"
                       className="h-full w-full object-contain"
                     />
@@ -6011,7 +6015,8 @@ export function DuelsTab({
                     <Loader2 className="h-5 w-5 animate-spin text-[#F97316]" />
                   ) : (
                     <img
-                      src="/images/games/icon-sprint.jpg"
+                      src="/images/games/icon-sprint.webp"
+                      decoding="async"
                       alt="سباق 60 ثانية"
                       className="h-full w-full object-contain"
                     />
@@ -6040,7 +6045,8 @@ export function DuelsTab({
                     <Loader2 className="h-5 w-5 animate-spin text-[#F43F5E]" />
                   ) : (
                     <img
-                      src="/images/games/icon-hearts.jpg"
+                      src="/images/games/icon-hearts.webp"
+                      decoding="async"
                       alt="تحدّي الـ 3 قلوب"
                       className="h-full w-full object-contain"
                     />
@@ -6069,7 +6075,8 @@ export function DuelsTab({
                     <Loader2 className="h-5 w-5 animate-spin text-[#0EA5E9]" />
                   ) : (
                     <img
-                      src="/images/games/icon-book.jpg"
+                      src="/images/games/icon-book.webp"
+                      decoding="async"
                       alt="لعبة التعريفات"
                       className="h-full w-full object-contain scale-105"
                     />

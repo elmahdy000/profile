@@ -16,13 +16,13 @@ interface AchievementWallViewProps {
 }
 
 const SHIELD_IMAGE: Record<ShieldItem["tier"], string> = {
-  bronze: "/images/shields/shield-bronze.jpg",
-  silver: "/images/shields/shield-silver.jpg",
-  gold: "/images/shields/shield-gold.jpg",
-  emerald: "/images/shields/shield-emerald.jpg",
-  ruby: "/images/shields/shield-ruby.jpg",
-  diamond: "/images/shields/shield-diamond.jpg",
-  legend: "/images/shields/shield-legend.jpg",
+  bronze: "/images/shields/shield-bronze.webp",
+  silver: "/images/shields/shield-silver.webp",
+  gold: "/images/shields/shield-gold.webp",
+  emerald: "/images/shields/shield-emerald.webp",
+  ruby: "/images/shields/shield-ruby.webp",
+  diamond: "/images/shields/shield-diamond.webp",
+  legend: "/images/shields/shield-legend.webp",
 };
 
 const TIER_FRAME: Record<
@@ -100,6 +100,7 @@ function ShieldPedestal({
           src={SHIELD_IMAGE[item.tier]}
           alt={item.title}
           loading="lazy"
+          decoding="async"
           className={`h-full w-full object-cover object-center select-none pointer-events-none transition-all duration-300 ${
             item.unlocked
               ? "group-hover:scale-105 brightness-105"
@@ -262,8 +263,9 @@ export function AchievementWallView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
             <img
-              src="/images/pride-shield-3d.jpg"
+              src="/images/pride-shield-3d.webp"
               alt="درع التميّز"
+              decoding="async"
               className="h-24 w-20 rounded-2xl object-cover object-center border border-amber-300/40 shadow-lg shrink-0"
             />
             <div className="space-y-1.5">
