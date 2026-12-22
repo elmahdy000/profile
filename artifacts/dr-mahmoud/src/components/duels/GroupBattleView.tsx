@@ -221,14 +221,21 @@ export function GroupBattleView({
           if (!celebratedRef.current && myRow && myRow.rank <= 3) {
             celebratedRef.current = true;
             fireVictoryConfetti();
-            playVictorySound();
+            const played = playVictorySound();
             window.dispatchEvent(
               new CustomEvent("edu:celebrate", {
-                detail: {
-                  title: "لولولولولوي! مبروك يا بطل 🎉",
-                  message: `مركز ${myRow.rank} في البطولة الجماعية — إيدو بيزغرّطلك!`,
-                  tone: "zagharouta",
-                },
+                detail:
+                  played === "siuuu"
+                    ? {
+                        title: "SIUUU! مبروك يا بطل ⚽",
+                        message: `مركز ${myRow.rank} في البطولة الجماعية — إيدو بيحتفل معاك!`,
+                        tone: "siuuu",
+                      }
+                    : {
+                        title: "لولولولولوي! مبروك يا بطل 🎉",
+                        message: `مركز ${myRow.rank} في البطولة الجماعية — إيدو بيزغرّطلك!`,
+                        tone: "zagharouta",
+                      },
               }),
             );
           }
