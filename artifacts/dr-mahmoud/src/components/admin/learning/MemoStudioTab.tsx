@@ -8,6 +8,7 @@ import {
   seededShuffle,
   buildCoverPageHtml,
   buildTocPageHtml,
+  formatBidiSectionTitleHtml,
   buildExamMetaBarHtml,
   buildBubbleSheetPagesHtml,
   buildWatermarkLayerHtml,
@@ -1167,8 +1168,8 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     const sectionBannerHtml = sectionHeader
       ? isBooklet
-        ? `<div style="margin-top:2.2mm;margin-bottom:${Math.max(1.2, densityConfig.qGap - 0.3)}mm;padding:1.4mm 3mm;background:#0f2952;border-radius:1.4mm;font-size:0.95em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;display:flex;align-items:center;justify-content:space-between;"><span>${escapeMemoHtml(sectionHeader)}</span><span style="font-size:0.78em;font-weight:600;color:#e2e8f0;">${settings.contentDir === "rtl" ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</span></div>`
-        : `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(sectionHeader)}</div>`
+        ? `<div style="margin-top:2.2mm;margin-bottom:${Math.max(1.2, densityConfig.qGap - 0.3)}mm;padding:1.4mm 3mm;background:#0f2952;border-radius:1.4mm;font-size:0.95em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;display:flex;align-items:center;justify-content:space-between;gap:2mm;"><span style="min-width:0;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</span><span style="font-size:0.78em;font-weight:600;color:#e2e8f0;white-space:nowrap;">${settings.contentDir === "rtl" ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</span></div>`
+        : `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</div>`
       : "";
 
     if (q.type === "TEXT") {
@@ -2213,7 +2214,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         injectedDefLessons.add(lessonKey);
         const lessonDisplayTitle = l || u || (isRtlDoc ? "المذكرة" : "Lesson");
         const bannerHtml = effectiveSectionHeader
-          ? `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(effectiveSectionHeader)}</div>`
+          ? `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(effectiveSectionHeader, true)}</div>`
           : "";
         const defHeadHtml =
           bannerHtml +
@@ -2257,7 +2258,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         injectedTasmeeLessons.add(lessonKey);
         const lessonDisplayTitle = l || u || (isRtlDoc ? "المذكرة" : "Lesson");
         if (effectiveSectionHeader) {
-          const bannerHtml = `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(effectiveSectionHeader)}</div>`;
+          const bannerHtml = `<div style="margin-top:2.5mm;margin-bottom:1.8mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${isRtlDoc ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${isRtlDoc ? "right" : "left"};break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(effectiveSectionHeader, true)}</div>`;
           pushFlowItem({
             html: bannerHtml,
             h: measureHeight(bannerHtml, colWidthMm),

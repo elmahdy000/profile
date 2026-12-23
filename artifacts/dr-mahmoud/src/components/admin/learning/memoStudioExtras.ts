@@ -235,6 +235,25 @@ export interface TocEntry {
   pageNumber: number;
 }
 
+/**
+ * Safely renders mixed Arabic/English titles such as
+ * "الوحدة الأولى: الذكاء الاصطناعي (Unit 1: AI) — Lesson 1-1: How AI Works"
+ * without BiDi reordering or splitting English phrases across the dash.
+ */
+export function formatBidiSectionTitleHtml(raw: string, stacked = false): string {
+  const text = (raw || "").trim();
+  const sepIdx = text.indexOf(" — ");
+  if (sepIdx === -1) {
+    return `<span dir="auto" style="unicode-bidi:isolate;">${esc(text)}</span>`;
+  }
+  const unitPart = text.slice(0, sepIdx).trim();
+  const lessonPart = text.slice(sepIdx + 3).trim();
+  if (stacked) {
+    return `<span style="display:flex;flex-direction:column;gap:0.6mm;min-width:0;"><span dir="auto" style="unicode-bidi:isolate;font-size:0.8em;font-weight:700;opacity:0.82;">${esc(unitPart)}</span><span dir="auto" style="unicode-bidi:isolate;font-weight:800;">${esc(lessonPart)}</span></span>`;
+  }
+  return `<span dir="auto" style="unicode-bidi:isolate;">${esc(unitPart)}</span> <span style="opacity:0.6;margin:0 1.2mm;">|</span> <span dir="auto" style="unicode-bidi:isolate;">${esc(lessonPart)}</span>`;
+}
+
 export function buildTocPageHtml(opts: {
   entries: TocEntry[];
   accentColor: string;
@@ -247,9 +266,9 @@ export function buildTocPageHtml(opts: {
   const rows = opts.entries
     .map(
       (entry, i) => `
-      <div style="display:flex;align-items:baseline;gap:2.5mm;padding:2.4mm 2mm;border-bottom:1px dotted #cbd5e1;font-size:9.6pt;">
+      <div style="display:flex;align-items:center;gap:2.5mm;padding:2.2mm 2mm;border-bottom:1px dotted #cbd5e1;font-size:9.4pt;">
         <span style="display:inline-flex;align-items:center;justify-content:center;width:6mm;height:6mm;border-radius:1.2mm;background:${opts.softTint};color:${opts.accentColor};font-size:8.2pt;font-weight:800;flex-shrink:0;">${i + 1}</span>
-        <span style="font-weight:700;color:#0f172a;flex:1;">${esc(entry.title)}</span>
+        <span style="font-weight:700;color:#0f172a;flex:1;min-width:0;line-height:1.35;">${formatBidiSectionTitleHtml(entry.title, true)}</span>
         <span style="font-size:8.2pt;font-weight:600;color:#64748b;white-space:nowrap;">(${entry.count} ${opts.isRtl ? "سؤال" : "Qs"})</span>
         <span style="font-weight:800;color:${opts.accentColor};min-width:14mm;text-align:${opts.isRtl ? "left" : "right"};white-space:nowrap;">${opts.isRtl ? "ص" : "p."} ${entry.pageNumber}</span>
       </div>`,
