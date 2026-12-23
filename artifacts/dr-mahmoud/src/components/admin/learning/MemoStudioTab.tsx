@@ -888,8 +888,9 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     translation: string;
   } | null>(null);
 
-  // Question Swapper state (swap any question before printing from same lesson / unit / bank)
+  // Question Swapper / Bank Picker state (swap OR append questions from same lesson / unit / bank)
   const [swappingQuestionIndex, setSwappingQuestionIndex] = useState<number | null>(null);
+  const [swapModalMode, setSwapModalMode] = useState<"replace" | "append">("replace");
   const [swapScope, setSwapScope] = useState<"lesson" | "unit" | "selected_lessons">("lesson");
   const [swapTypeFilter, setSwapTypeFilter] = useState<"SAME" | "ALL" | "MCQ" | "TRUE_FALSE" | "ESSAY">("SAME");
   const [swapSearch, setSwapSearch] = useState<string>("");
@@ -1756,6 +1757,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       const initialScope: "lesson" | "unit" | "selected_lessons" =
         targetQ.lesson ? "lesson" : targetQ.unit ? "unit" : "selected_lessons";
       setSwappingQuestionIndex(rawIndex);
+      setSwapModalMode("replace");
       setSwapScope(initialScope);
       setSwapTypeFilter("SAME");
       setSwapSearch("");
@@ -1777,12 +1779,60 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     [questions, fetchSwapPool, toast],
   );
 
+  const handleOpenAppendFromBankModal = useCallback(async () => {
+    const baseQ: NormalizedQuestion = questions[0] || {
+      id: "__append_base__",
+      type: "MCQ",
+      statement: "",
+      options: [],
+      answer: "",
+      explanation: "",
+      unit: selectedLessons[0]?.unit || "",
+      lesson: selectedLessons[0]?.lesson || "",
+      enabled: true,
+    };
+    const initialScope: "lesson" | "unit" | "selected_lessons" =
+      selectedLessons.length > 0 ? "selected_lessons" : baseQ.unit ? "unit" : "selected_lessons";
+    setSwapModalMode("append");
+    setSwappingQuestionIndex(-1);
+    setSwapScope(initialScope);
+    setSwapTypeFilter("ALL");
+    setSwapSearch("");
+    setLoadingSwapCandidates(true);
+    try {
+      const pool = await fetchSwapPool(baseQ, initialScope, "ALL");
+      setSwapCandidates(pool);
+    } catch (err: any) {
+      setSwapCandidates([]);
+      toast({
+        variant: "destructive",
+        title: "تعذر تحميل أسئلة البنك",
+        description: err?.message || "حاول مرة أخرى",
+      });
+    } finally {
+      setLoadingSwapCandidates(false);
+    }
+  }, [questions, selectedLessons, fetchSwapPool, toast]);
+
   const handleChangeSwapFilters = useCallback(
     async (nextScope: "lesson" | "unit" | "selected_lessons", nextType: "SAME" | "ALL" | "MCQ" | "TRUE_FALSE" | "ESSAY") => {
       setSwapScope(nextScope);
       setSwapTypeFilter(nextType);
       if (swappingQuestionIndex === null) return;
-      const targetQ = questions[swappingQuestionIndex];
+      const targetQ =
+        swappingQuestionIndex >= 0
+          ? questions[swappingQuestionIndex]
+          : questions[0] || {
+              id: "__append_base__",
+              type: "MCQ" as const,
+              statement: "",
+              options: [],
+              answer: "",
+              explanation: "",
+              unit: selectedLessons[0]?.unit || "",
+              lesson: selectedLessons[0]?.lesson || "",
+              enabled: true,
+            };
       if (!targetQ) return;
       setLoadingSwapCandidates(true);
       try {
@@ -5584,15 +5634,26 @@ ${htmlChunks.join("")}
                     الأسئلة النشطة في الطباعة: {activeQuestions.length}
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setShowAddQuestionModal(true)}
-                  className="h-7 text-xs font-bold bg-primary hover:bg-primary/90 text-white flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>إضافة سؤال</span>
-                </Button>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleOpenAppendFromBankModal()}
+                    className="h-7 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>من البنك</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setShowAddQuestionModal(true)}
+                    className="h-7 text-xs font-bold bg-primary hover:bg-primary/90 text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>سؤال يدوي</span>
+                  </Button>
+                </div>
               </div>
 
               {/* Bulk actions */}
@@ -6759,13 +6820,16 @@ ${htmlChunks.join("")}
         </div>
       )}
 
-      {/* MODAL: Swap Question From Question Bank (Same Lesson / Unit / Selected Lessons) */}
-      {swappingQuestionIndex !== null && questions[swappingQuestionIndex] && (() => {
-        const curSwapQ = questions[swappingQuestionIndex];
+      {/* MODAL: Swap OR Append Question From Question Bank (Same Lesson / Unit / Selected Lessons) */}
+      {swappingQuestionIndex !== null && (swapModalMode === "append" || Boolean(questions[swappingQuestionIndex])) && (() => {
+        const isAppendMode = swapModalMode === "append";
+        const curSwapQ = isAppendMode ? null : questions[swappingQuestionIndex];
         const activeStatementsSet = new Set(
-          questions.filter((x, i) => x.enabled && i !== swappingQuestionIndex).map((x) => normalizeQuestionKey(x.statement)),
+          questions
+            .filter((x, i) => x.enabled && (isAppendMode || i !== swappingQuestionIndex))
+            .map((x) => normalizeQuestionKey(x.statement)),
         );
-        const curStmtKey = normalizeQuestionKey(curSwapQ.statement);
+        const curStmtKey = curSwapQ ? normalizeQuestionKey(curSwapQ.statement) : "";
         const searchNeedle = swapSearch.trim().toLowerCase();
         const filteredCandidates = swapCandidates.filter((c) => {
           const stmt = normalizeQuestionKey(c.statement);
@@ -6786,11 +6850,22 @@ ${htmlChunks.join("")}
               <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-muted/30">
                 <div>
                   <h3 className="text-sm font-black text-foreground flex items-center gap-1.5">
-                    <RefreshCw className="h-4 w-4 text-primary" />
-                    تغيير السؤال #{swappingQuestionIndex + 1} من بنك الأسئلة
+                    {isAppendMode ? (
+                      <>
+                        <Plus className="h-4 w-4 text-emerald-600" />
+                        إضافة أسئلة من بنك الأسئلة إلى النموذج
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-4 w-4 text-primary" />
+                        تغيير السؤال #{swappingQuestionIndex + 1} من بنك الأسئلة
+                      </>
+                    )}
                   </h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-md">
-                    {curSwapQ.lesson || curSwapQ.unit || "بنك الأسئلة"}
+                    {isAppendMode
+                      ? `يتم إخفاء الأسئلة الموجودة بالفعل في النموذج (${activeStatementsSet.size} سؤال)`
+                      : curSwapQ?.lesson || curSwapQ?.unit || "بنك الأسئلة"}
                   </p>
                 </div>
                 <button
@@ -6803,11 +6878,15 @@ ${htmlChunks.join("")}
               </div>
 
               <div className="p-4 space-y-3 border-b border-border bg-background/60">
-                {/* Current question preview */}
-                <div className="rounded-xl border border-border bg-muted/35 p-2.5 space-y-1">
-                  <span className="text-[10px] font-black text-muted-foreground">السؤال الحالي في الورقة:</span>
-                  <p className="text-xs font-bold text-foreground line-clamp-2">{curSwapQ.statement}</p>
-                </div>
+                {/* Current question preview (only in replace mode) */}
+                {!isAppendMode && curSwapQ && (
+                  <div className="rounded-xl border border-border bg-muted/35 p-2.5 space-y-1">
+                    <span className="text-[10px] font-black text-muted-foreground">السؤال الحالي في الورقة:</span>
+                    <p className="text-xs font-bold text-foreground line-clamp-2" dir="auto" style={{ unicodeBidi: "plaintext" }}>
+                      {curSwapQ.statement}
+                    </p>
+                  </div>
+                )}
 
                 {/* Scope & Type filters */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6839,25 +6918,31 @@ ${htmlChunks.join("")}
                       onChange={(e) => void handleChangeSwapFilters(swapScope, e.target.value as any)}
                       className="h-7 px-2 rounded-lg border border-border bg-background text-[11px] font-bold cursor-pointer"
                     >
-                      <option value="SAME">نفس النوع ({curSwapQ.type === "MCQ" ? "اختياري" : curSwapQ.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"})</option>
+                      {!isAppendMode && curSwapQ && (
+                        <option value="SAME">
+                          نفس النوع ({curSwapQ.type === "MCQ" ? "اختياري" : curSwapQ.type === "TRUE_FALSE" ? "صواب/خطأ" : "مقالي"})
+                        </option>
+                      )}
                       <option value="ALL">كل الأنواع</option>
                       <option value="MCQ">اختيار من متعدد</option>
                       <option value="TRUE_FALSE">صواب وخطأ</option>
                       <option value="ESSAY">مقالي</option>
                     </select>
-                    <button
-                      type="button"
-                      disabled={quickSwappingIndex === swappingQuestionIndex}
-                      onClick={() => {
-                        const targetI = swappingQuestionIndex;
-                        setSwappingQuestionIndex(null);
-                        void handleQuickSwapQuestion(targetI);
-                      }}
-                      className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Shuffle className="h-3 w-3" />
-                      اختيار عشوائي
-                    </button>
+                    {!isAppendMode && (
+                      <button
+                        type="button"
+                        disabled={quickSwappingIndex === swappingQuestionIndex}
+                        onClick={() => {
+                          const targetI = swappingQuestionIndex;
+                          setSwappingQuestionIndex(null);
+                          void handleQuickSwapQuestion(targetI);
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Shuffle className="h-3 w-3" />
+                        اختيار عشوائي
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -6924,17 +7009,19 @@ ${htmlChunks.join("")}
                               type="button"
                               onClick={() => handleAppendQuestionToPaper(cand)}
                               className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
-                              title="إضافة السؤال لنهاية النموذج بدون حذف السؤال الحالي"
+                              title="إضافة السؤال لنهاية النموذج بدون حذف أي سؤال"
                             >
                               + إضافة للنموذج
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleApplySwapReplacement(cand)}
-                              className="h-7 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black cursor-pointer"
-                            >
-                              استبدال بهذا ✓
-                            </button>
+                            {!isAppendMode && (
+                              <button
+                                type="button"
+                                onClick={() => handleApplySwapReplacement(cand)}
+                                className="h-7 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black cursor-pointer"
+                              >
+                                استبدال بهذا ✓
+                              </button>
+                            )}
                           </div>
                         </div>
 
