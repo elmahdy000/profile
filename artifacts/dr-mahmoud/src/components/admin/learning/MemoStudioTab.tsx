@@ -3347,28 +3347,52 @@ ${htmlChunks.join("")}
             return detected === task.type;
           });
 
-          const picked = pickDiverseQuestions(matching, task.count, {
-            getText: (item) => {
-              const qObj = item.question || item;
-              return (
-                qObj.statement ||
-                qObj.prompt ||
-                qObj.text ||
-                item.statement ||
-                item.prompt ||
-                ""
-              ).trim();
-            },
-            getConcept: (item) => {
-              const qObj = item.question || item;
-              return String(qObj.concept || item.concept || "").trim();
-            },
-            seenTexts,
-            normalizeTextKey: normalizeQuestionKey,
-            globalConceptCounts,
-            globalTokenSets,
-            similarityThreshold: 0.45,
-          });
+          const getItemText = (item: any) => {
+            const qObj = item.question || item;
+            return (
+              qObj.statement ||
+              qObj.prompt ||
+              qObj.text ||
+              item.statement ||
+              item.prompt ||
+              ""
+            ).trim();
+          };
+
+          const getNumericId = (item: any): number => {
+            const raw = String(item?.id ?? item?.question?.id ?? "");
+            const m = raw.match(/\d+/);
+            return m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+          };
+
+          let picked: any[];
+          if (task.count >= matching.length) {
+            // Full lesson/unit booklet mode: keep exact deterministic DB order (NO shuffle!)
+            const ordered = [...matching].sort((a, b) => getNumericId(a) - getNumericId(b));
+            picked = [];
+            for (const item of ordered) {
+              if (picked.length >= task.count) break;
+              const textKey = normalizeQuestionKey(getItemText(item));
+              if (textKey && !seenTexts.has(textKey)) {
+                seenTexts.add(textKey);
+                picked.push(item);
+              }
+            }
+          } else {
+            // Subset / exam mode: pick semantically diverse questions spread across concepts
+            picked = pickDiverseQuestions(matching, task.count, {
+              getText: getItemText,
+              getConcept: (item) => {
+                const qObj = item.question || item;
+                return String(qObj.concept || item.concept || "").trim();
+              },
+              seenTexts,
+              normalizeTextKey: normalizeQuestionKey,
+              globalConceptCounts,
+              globalTokenSets,
+              similarityThreshold: 0.45,
+            });
+          }
           pickedForTask = picked.length;
           fetchedQuestions.push(...picked);
         }
