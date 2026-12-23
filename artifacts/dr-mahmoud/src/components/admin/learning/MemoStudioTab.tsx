@@ -274,6 +274,15 @@ const normalizeQuestionKey = (text: string): string =>
     .toLowerCase()
     .replace(/\s+/g, " ");
 
+const isUnusableMatchingQuestion = (rawType: unknown, statement: unknown): boolean => {
+  const t = String(rawType || "").trim().toLowerCase();
+  if (t === "matching" || t === "match") return true;
+  const s = String(statement || "").trim();
+  if (/^(صل|طابق)\s+(كل|المصطلحات|ما\s+في\s+العمود)/i.test(s)) return true;
+  if (/^match\s+(each|the\s+following|column)/i.test(s)) return true;
+  return false;
+};
+
 const dedupeNormalizedQuestions = (list: NormalizedQuestion[]): NormalizedQuestion[] => {
   const seen = new Set<string>();
   const out: NormalizedQuestion[] = [];
@@ -1717,14 +1726,19 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           if (task.lesson) params.set("lesson", task.lesson);
           if (apiTypeParam !== "ALL") params.set("type", apiTypeParam);
           const rows = await adminApi<any[]>(`/api/admin/learning/test-bank/questions?${params.toString()}`);
-          mapped = (Array.isArray(rows) ? rows : []).map((r, i) =>
-            mapBankRowToNormalized(r, i, task.unit, task.lesson),
-          );
+          mapped = (Array.isArray(rows) ? rows : [])
+            .filter((r) => {
+              const qObj = r?.question || r || {};
+              const rawType = qObj.type ?? r?.type ?? qObj.questionType ?? r?.questionType ?? "";
+              const stmt = qObj.statement ?? qObj.prompt ?? qObj.text ?? r?.statement ?? r?.prompt ?? "";
+              return !isUnusableMatchingQuestion(rawType, stmt);
+            })
+            .map((r, i) => mapBankRowToNormalized(r, i, task.unit, task.lesson));
           bankPoolCacheRef.current.set(cacheKey, mapped);
         }
         for (const qItem of mapped) {
           if (apiTypeParam !== "ALL" && qItem.type !== apiTypeParam) continue;
-          const key = qItem.statement.trim().toLowerCase();
+          const key = normalizeQuestionKey(qItem.statement);
           if (!key || seenStmts.has(key)) continue;
           seenStmts.add(key);
           collected.push(qItem);
@@ -1821,6 +1835,37 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       toast({ title: `تم استبدال السؤال #${idx + 1} بنجاح ✅` });
     },
     [swappingQuestionIndex, questions, toast],
+  );
+
+  const handleAppendQuestionToPaper = useCallback(
+    (candidate: NormalizedQuestion) => {
+      const key = normalizeQuestionKey(candidate.statement);
+      if (
+        key &&
+        questions.some((x) => x.enabled && normalizeQuestionKey(x.statement) === key)
+      ) {
+        toast({
+          variant: "destructive",
+          title: "هذا السؤال موجود بالفعل في النموذج",
+          description: "اختر سؤالاً آخر غير مكرر.",
+        });
+        return;
+      }
+      setQuestions((prev) => {
+        if (key && prev.some((x) => x.enabled && normalizeQuestionKey(x.statement) === key)) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            ...candidate,
+            enabled: true,
+          },
+        ];
+      });
+      toast({ title: "تمت إضافة السؤال إلى النموذج ✅" });
+    },
+    [questions, toast],
   );
 
   const handleQuickSwapQuestion = useCallback(
@@ -3198,28 +3243,30 @@ ${htmlChunks.join("")}
         if (Array.isArray(rows) && rows.length > 0) {
           const matching = rows.filter((r) => {
             const qObj = r.question || r;
+            const rawType = qObj.type ?? r.type ?? qObj.questionType ?? r.questionType ?? "";
+            const rawStmt = qObj.statement || qObj.prompt || qObj.text || r.statement || r.prompt || "";
+            if (isUnusableMatchingQuestion(rawType, rawStmt)) return false;
             const detected = normalizeType(
-              qObj.type ??
-              r.type ??
-              qObj.questionType ??
-              r.questionType ??
-              (qObj.definition
-                ? "DEFINITION"
-                : qObj.modelAnswer || r.modelAnswer
-                  ? "ESSAY"
-                  : qObj.options?.length === 2 || r.options?.length === 2
-                    ? "TRUE_FALSE"
-                    : qObj.options?.length > 2 || r.options?.length > 2
-                      ? "MCQ"
-                      : "ESSAY"),
+              rawType ||
+                (qObj.definition
+                  ? "DEFINITION"
+                  : qObj.modelAnswer || r.modelAnswer
+                    ? "ESSAY"
+                    : qObj.options?.length === 2 || r.options?.length === 2
+                      ? "TRUE_FALSE"
+                      : qObj.options?.length > 2 || r.options?.length > 2
+                        ? "MCQ"
+                        : "ESSAY"),
             );
             return detected === task.type;
           });
 
-          const shuffled = [...matching].sort(() => 0.5 - Math.random()).slice(0, task.count);
+          const shuffled = [...matching].sort(() => 0.5 - Math.random());
+          let pickedForTask = 0;
           for (const item of shuffled) {
+            if (pickedForTask >= task.count) break;
             const qObj = item.question || item;
-            const textKey = (
+            const rawKey = (
               qObj.statement ||
               qObj.prompt ||
               qObj.text ||
@@ -3227,7 +3274,9 @@ ${htmlChunks.join("")}
               item.prompt ||
               ""
             ).trim();
+            const textKey = normalizeQuestionKey(rawKey);
             if (textKey && !seenTexts.has(textKey)) {
+              pickedForTask += 1;
               seenTexts.add(textKey);
               fetchedQuestions.push(item);
             }
@@ -6870,22 +6919,36 @@ ${htmlChunks.join("")}
                               </span>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleApplySwapReplacement(cand)}
-                            className="shrink-0 h-7 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black cursor-pointer"
-                          >
-                            استبدال بهذا ✓
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleAppendQuestionToPaper(cand)}
+                              className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                              title="إضافة السؤال لنهاية النموذج بدون حذف السؤال الحالي"
+                            >
+                              + إضافة للنموذج
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApplySwapReplacement(cand)}
+                              className="h-7 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black cursor-pointer"
+                            >
+                              استبدال بهذا ✓
+                            </button>
+                          </div>
                         </div>
 
-                        <p className="text-xs font-bold text-foreground leading-relaxed">{cand.statement}</p>
+                        <p className="text-xs font-bold text-foreground leading-relaxed" dir="auto" style={{ unicodeBidi: "plaintext" }}>
+                          {cand.statement}
+                        </p>
 
                         {cand.options && cand.options.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-muted-foreground">
                             {cand.options.map((o, oi) => (
                               <div
                                 key={oi}
+                                dir="auto"
+                                style={{ unicodeBidi: "plaintext" }}
                                 className={`px-2 py-0.5 rounded border ${o.isCorrect
                                     ? "border-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 font-bold"
                                     : "border-border/50 bg-muted/20"
