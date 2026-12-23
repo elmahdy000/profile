@@ -24,7 +24,11 @@ import {
 
 interface FillBlankGameViewProps {
   onBack: () => void;
+  initialScope?: "all" | { type: "unit"; unit: string } | { type: "lesson"; lesson: string; unit?: string };
+  autoStart?: boolean;
 }
+
+type LocalGameScope = number | "all" | `unit:${string}`;
 
 interface BlankQuestion {
   id: string;
@@ -45,11 +49,37 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function buildRound(scopeLessonId: number | "all", count = 10): BlankQuestion[] {
-  const poolSheets =
-    scopeLessonId === "all"
+function resolveInitialFillScope(
+  initialScope?: FillBlankGameViewProps["initialScope"],
+): LocalGameScope {
+  if (!initialScope || initialScope === "all") return "all";
+  if (initialScope.type === "unit") {
+    const matchUnit = KHOLASA_TRICKS_AR.find(
+      (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit) || initialScope.unit.includes(s.unit),
+    );
+    return matchUnit ? `unit:${matchUnit.unit}` : "all";
+  }
+  const matchLesson = KHOLASA_TRICKS_AR.find(
+    (s) => s.lesson === initialScope.lesson || s.lesson.includes(initialScope.lesson) || initialScope.lesson.includes(s.lesson),
+  );
+  if (matchLesson) return matchLesson.materialId;
+  if (initialScope.unit) {
+    const matchUnit = KHOLASA_TRICKS_AR.find(
+      (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit!) || initialScope.unit!.includes(s.unit),
+    );
+    if (matchUnit) return `unit:${matchUnit.unit}`;
+  }
+  return "all";
+}
+
+function buildRound(scope: LocalGameScope, count = 10): BlankQuestion[] {
+  const matchedSheets =
+    scope === "all"
       ? KHOLASA_TRICKS_AR
-      : KHOLASA_TRICKS_AR.filter((s) => s.materialId === scopeLessonId);
+      : typeof scope === "string" && scope.startsWith("unit:")
+        ? KHOLASA_TRICKS_AR.filter((s) => s.unit === scope.slice(5))
+        : KHOLASA_TRICKS_AR.filter((s) => s.materialId === scope);
+  const poolSheets = matchedSheets.length > 0 ? matchedSheets : KHOLASA_TRICKS_AR;
 
   const allPicks = Array.from(
     new Set(KHOLASA_TRICKS_AR.flatMap((s) => s.triggers.map((t) => t.pick.trim())).filter(Boolean)),
@@ -94,10 +124,12 @@ function buildRound(scopeLessonId: number | "all", count = 10): BlankQuestion[] 
 
 type Phase = "setup" | "playing" | "finished";
 
-export function FillBlankGameView({ onBack }: FillBlankGameViewProps) {
-  const [scopeId, setScopeId] = useState<number | "all">("all");
-  const [phase, setPhase] = useState<Phase>("setup");
-  const [questions, setQuestions] = useState<BlankQuestion[]>([]);
+export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlankGameViewProps) {
+  const [scopeId, setScopeId] = useState<LocalGameScope>(() => resolveInitialFillScope(initialScope));
+  const [phase, setPhase] = useState<Phase>(() => (autoStart ? "playing" : "setup"));
+  const [questions, setQuestions] = useState<BlankQuestion[]>(() =>
+    autoStart ? buildRound(resolveInitialFillScope(initialScope), 10) : [],
+  );
   const [cursor, setCursor] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
@@ -117,7 +149,7 @@ export function FillBlankGameView({ onBack }: FillBlankGameViewProps) {
     return Array.from(map.entries());
   }, []);
 
-  const startRound = (overrideScope?: number | "all") => {
+  const startRound = (overrideScope?: LocalGameScope) => {
     unlockVictoryAudio();
     const target = overrideScope ?? scopeId;
     const round = buildRound(target, 10);
@@ -233,12 +265,16 @@ export function FillBlankGameView({ onBack }: FillBlankGameViewProps) {
           </div>
           <select
             value={scopeId === "all" ? "all" : String(scopeId)}
-            onChange={(e) => setScopeId(e.target.value === "all" ? "all" : Number(e.target.value))}
+            onChange={(e) => {
+              const v = e.target.value;
+              setScopeId(v === "all" ? "all" : v.startsWith("unit:") ? (`unit:${v.slice(5)}` as LocalGameScope) : Number(v));
+            }}
             className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
           >
             <option value="all">جولة شاملة من كل الـ 14 درس عربي</option>
             {groupedUnits.map(([unit, list]) => (
               <optgroup key={unit} label={unit}>
+                <option value={`unit:${unit}`}>وحدة كاملة: {unit}</option>
                 {list.map((s) => (
                   <option key={s.materialId} value={String(s.materialId)}>
                     {s.lesson}

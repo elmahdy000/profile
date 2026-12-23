@@ -258,6 +258,15 @@ export function DuelsTab({
   const [startingFallback, setStartingFallback] = useState<
     "solo" | "deferred" | "survival" | "sprint60" | "millionaire" | "definitions" | "daily" | null
   >(null);
+  // Unified Scope Picker state for all 6 games (lesson / unit / full curriculum)
+  type PickableGame = "millionaire" | "sprint60" | "survival" | "definitions" | "matching_game" | "fill_blank";
+  type LocalGameInitScope = "all" | { type: "unit"; unit: string } | { type: "lesson"; lesson: string; unit?: string };
+  const [scopePickerGame, setScopePickerGame] = useState<PickableGame | null>(null);
+  const [scopePickerMode, setScopePickerMode] = useState<"lesson" | "unit" | "all">("lesson");
+  const [scopePickerUnit, setScopePickerUnit] = useState<string>("");
+  const [scopePickerLesson, setScopePickerLesson] = useState<string>("");
+  const [localGameScope, setLocalGameScope] = useState<LocalGameInitScope>("all");
+  const [localGameAutoStart, setLocalGameAutoStart] = useState<boolean>(false);
   const [startingBlitzUnit, setStartingBlitzUnit] = useState<string | null>(null);
   const [challengingId, setChallengingId] = useState<number | null>(null);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => isGameSoundMuted());
@@ -1715,13 +1724,21 @@ export function DuelsTab({
     }
   };
 
-  const handleStartSurvival = async (lessonOverride?: DuelLessonCard) => {
+  const handleStartSurvival = async (
+    lessonOverride?: DuelLessonCard,
+    scopeOverride?: { scope: "lesson" | "unit" | "all"; unit?: string; lesson?: string },
+  ) => {
     if (isMistakeGateActive) {
       setMistakeGateOpen(true);
       return;
     }
+    const scope = scopeOverride?.scope ?? "lesson";
     const target = lessonOverride ?? selectedLesson;
-    if (!target || !activeSubject || startingFallback) return;
+    const targetUnit = scopeOverride?.unit ?? target?.unit ?? "";
+    const targetLesson = scopeOverride?.lesson ?? target?.lesson ?? "";
+    if (!activeSubject || startingFallback) return;
+    if (scope === "lesson" && (!targetUnit || !targetLesson)) return;
+    if (scope === "unit" && !targetUnit) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("survival");
     try {
@@ -1729,8 +1746,9 @@ export function DuelsTab({
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: target.unit,
-          lesson: target.lesson,
+          scope,
+          unit: scope === "all" ? "" : targetUnit,
+          lesson: scope === "lesson" ? targetLesson : "",
           questionFilter: selectedQuestionFilter,
         }),
       });
@@ -1746,13 +1764,21 @@ export function DuelsTab({
     }
   };
 
-  const handleStartSprint60 = async (lessonOverride?: DuelLessonCard) => {
+  const handleStartSprint60 = async (
+    lessonOverride?: DuelLessonCard,
+    scopeOverride?: { scope: "lesson" | "unit" | "all"; unit?: string; lesson?: string },
+  ) => {
     if (isMistakeGateActive) {
       setMistakeGateOpen(true);
       return;
     }
+    const scope = scopeOverride?.scope ?? "lesson";
     const target = lessonOverride ?? selectedLesson;
-    if (!target || !activeSubject || startingFallback) return;
+    const targetUnit = scopeOverride?.unit ?? target?.unit ?? "";
+    const targetLesson = scopeOverride?.lesson ?? target?.lesson ?? "";
+    if (!activeSubject || startingFallback) return;
+    if (scope === "lesson" && (!targetUnit || !targetLesson)) return;
+    if (scope === "unit" && !targetUnit) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("sprint60");
     try {
@@ -1760,8 +1786,9 @@ export function DuelsTab({
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: target.unit,
-          lesson: target.lesson,
+          scope,
+          unit: scope === "all" ? "" : targetUnit,
+          lesson: scope === "lesson" ? targetLesson : "",
           questionFilter: selectedQuestionFilter,
         }),
       });
@@ -1798,13 +1825,21 @@ export function DuelsTab({
     }
   };
 
-  const handleStartMillionaire = async (lessonOverride?: DuelLessonCard) => {
+  const handleStartMillionaire = async (
+    lessonOverride?: DuelLessonCard,
+    scopeOverride?: { scope: "lesson" | "unit" | "all"; unit?: string; lesson?: string },
+  ) => {
     if (isMistakeGateActive) {
       setMistakeGateOpen(true);
       return;
     }
+    const scope = scopeOverride?.scope ?? "lesson";
     const target = lessonOverride ?? selectedLesson;
-    if (!target || !activeSubject || startingFallback) return;
+    const targetUnit = scopeOverride?.unit ?? target?.unit ?? "";
+    const targetLesson = scopeOverride?.lesson ?? target?.lesson ?? "";
+    if (!activeSubject || startingFallback) return;
+    if (scope === "lesson" && (!targetUnit || !targetLesson)) return;
+    if (scope === "unit" && !targetUnit) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("millionaire");
     try {
@@ -1812,8 +1847,9 @@ export function DuelsTab({
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: target.unit,
-          lesson: target.lesson,
+          scope,
+          unit: scope === "all" ? "" : targetUnit,
+          lesson: scope === "lesson" ? targetLesson : "",
         }),
       });
       await loadDuel(res.duelId);
@@ -1828,13 +1864,21 @@ export function DuelsTab({
     }
   };
 
-  const handleStartDefinitions = async (lessonOverride?: DuelLessonCard) => {
+  const handleStartDefinitions = async (
+    lessonOverride?: DuelLessonCard,
+    scopeOverride?: { scope: "lesson" | "unit" | "all"; unit?: string; lesson?: string },
+  ) => {
     if (isMistakeGateActive) {
       setMistakeGateOpen(true);
       return;
     }
+    const scope = scopeOverride?.scope ?? "lesson";
     const target = lessonOverride ?? selectedLesson;
-    if (!target || !activeSubject || startingFallback) return;
+    const targetUnit = scopeOverride?.unit ?? target?.unit ?? "";
+    const targetLesson = scopeOverride?.lesson ?? target?.lesson ?? "";
+    if (!activeSubject || startingFallback) return;
+    if (scope === "lesson" && (!targetUnit || !targetLesson)) return;
+    if (scope === "unit" && !targetUnit) return;
     if (lessonOverride) setSelectedLesson(lessonOverride);
     setStartingFallback("definitions");
     try {
@@ -1842,8 +1886,9 @@ export function DuelsTab({
         method: "POST",
         body: JSON.stringify({
           subject: activeSubject,
-          unit: target.unit,
-          lesson: target.lesson,
+          scope,
+          unit: scope === "all" ? "" : targetUnit,
+          lesson: scope === "lesson" ? targetLesson : "",
           questionCount: selectedQuestionCount,
         }),
       });
@@ -1857,6 +1902,52 @@ export function DuelsTab({
     } finally {
       setStartingFallback(null);
     }
+  };
+
+  const openGameScopePicker = (game: PickableGame) => {
+    if (isMistakeGateActive) {
+      setMistakeGateOpen(true);
+      return;
+    }
+    const defaultUnit = nextActiveLesson?.unit || overview?.units[0]?.unit || "";
+    const defaultLesson = nextActiveLesson?.lesson || overview?.units[0]?.lessons[0]?.lesson || "";
+    setScopePickerUnit(defaultUnit);
+    setScopePickerLesson(defaultLesson);
+    setScopePickerMode("lesson");
+    setScopePickerGame(game);
+  };
+
+  const confirmGameScopeStart = () => {
+    const game = scopePickerGame;
+    if (!game) return;
+    const chosenUnit = scopePickerUnit || overview?.units[0]?.unit || "";
+    const unitObj = overview?.units.find((u) => u.unit === chosenUnit) || overview?.units[0];
+    const chosenLesson = scopePickerLesson || unitObj?.lessons[0]?.lesson || "";
+    setScopePickerGame(null);
+
+    if (game === "matching_game" || game === "fill_blank") {
+      if (scopePickerMode === "all") {
+        setLocalGameScope("all");
+      } else if (scopePickerMode === "unit") {
+        setLocalGameScope({ type: "unit", unit: chosenUnit });
+      } else {
+        setLocalGameScope({ type: "lesson", unit: chosenUnit, lesson: chosenLesson });
+      }
+      setLocalGameAutoStart(true);
+      setView(game);
+      return;
+    }
+
+    const scopeArg = {
+      scope: scopePickerMode,
+      unit: chosenUnit,
+      lesson: chosenLesson,
+    };
+    const lessonCard = unitObj?.lessons.find((l) => l.lesson === chosenLesson) || nextActiveLesson || undefined;
+    if (game === "millionaire") void handleStartMillionaire(lessonCard, scopeArg);
+    else if (game === "sprint60") void handleStartSprint60(lessonCard, scopeArg);
+    else if (game === "survival") void handleStartSurvival(lessonCard, scopeArg);
+    else if (game === "definitions") void handleStartDefinitions(lessonCard, scopeArg);
   };
 
   const handleStartDailyChallenge = async () => {
@@ -2791,11 +2882,29 @@ export function DuelsTab({
   }
 
   if (view === "fill_blank") {
-    return <FillBlankGameView onBack={() => setView("map")} />;
+    return (
+      <FillBlankGameView
+        initialScope={localGameScope}
+        autoStart={localGameAutoStart}
+        onBack={() => {
+          setLocalGameAutoStart(false);
+          setView("map");
+        }}
+      />
+    );
   }
 
   if (view === "matching_game") {
-    return <MatchingGameView onBack={() => setView("map")} />;
+    return (
+      <MatchingGameView
+        initialScope={localGameScope}
+        autoStart={localGameAutoStart}
+        onBack={() => {
+          setLocalGameAutoStart(false);
+          setView("map");
+        }}
+      />
+    );
   }
 
   if (view === "achievements") {
@@ -5994,7 +6103,7 @@ export function DuelsTab({
             <button
               type="button"
               disabled={Boolean(startingFallback)}
-              onClick={() => void handleStartMillionaire(nextActiveLesson)}
+              onClick={() => openGameScopePicker("millionaire")}
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-indigo-300 dark:hover:border-indigo-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
@@ -6024,7 +6133,7 @@ export function DuelsTab({
             <button
               type="button"
               disabled={Boolean(startingFallback)}
-              onClick={() => void handleStartSprint60(nextActiveLesson)}
+              onClick={() => openGameScopePicker("sprint60")}
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-orange-300 dark:hover:border-orange-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
@@ -6054,7 +6163,7 @@ export function DuelsTab({
             <button
               type="button"
               disabled={Boolean(startingFallback)}
-              onClick={() => void handleStartSurvival(nextActiveLesson)}
+              onClick={() => openGameScopePicker("survival")}
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-rose-300 dark:hover:border-rose-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
@@ -6084,7 +6193,7 @@ export function DuelsTab({
             <button
               type="button"
               disabled={Boolean(startingFallback)}
-              onClick={() => void handleStartDefinitions(nextActiveLesson)}
+              onClick={() => openGameScopePicker("definitions")}
               className="text-right rounded-2xl border border-border/80 bg-card hover:border-sky-300 dark:hover:border-sky-500/50 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98]"
             >
               <div className="flex items-center justify-between gap-2">
@@ -6114,7 +6223,7 @@ export function DuelsTab({
             {overview?.track !== "en" && (
               <button
                 type="button"
-                onClick={() => setView("matching_game")}
+                onClick={() => openGameScopePicker("matching_game")}
                 className="text-right rounded-2xl border border-blue-200/80 dark:border-blue-500/35 bg-card hover:border-blue-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -6141,7 +6250,7 @@ export function DuelsTab({
             {overview?.track !== "en" && (
               <button
                 type="button"
-                onClick={() => setView("fill_blank")}
+                onClick={() => openGameScopePicker("fill_blank")}
                 className="text-right rounded-2xl border border-emerald-200/80 dark:border-emerald-500/35 bg-card hover:border-emerald-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -6166,6 +6275,142 @@ export function DuelsTab({
           </div>
         )}
       </div>
+
+        {/* ── Unified Game Scope Picker Modal (Lesson / Unit / Full Curriculum) ── */}
+        {scopePickerGame && overview && (() => {
+          const gameMeta: Record<PickableGame, { title: string; icon: string; badge: string }> = {
+            millionaire: { title: "سُلّم المليون", icon: "/images/games/icon-trophy.webp", badge: "3 مساعدات" },
+            sprint60: { title: "سباق 60 ثانية", icon: "/images/games/icon-sprint.webp", badge: "60 ث" },
+            survival: { title: "تحدّي الـ 3 قلوب", icon: "/images/games/icon-hearts.webp", badge: "3 قلوب" },
+            definitions: { title: "لعبة التعريفات", icon: "/images/games/icon-book.webp", badge: "سريع" },
+            matching_game: { title: "توصيل المصطلحات", icon: "/images/games/icon-matching.webp", badge: "جديدة" },
+            fill_blank: { title: "املأ الفراغات", icon: "/images/games/icon-fill-blank.webp", badge: "جديدة" },
+          };
+          const meta = gameMeta[scopePickerGame];
+          const activeUnitObj =
+            overview.units.find((u) => u.unit === scopePickerUnit) || overview.units[0];
+          const totalLessons = overview.units.reduce((acc, u) => acc + u.lessons.length, 0);
+
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+              onClick={() => setScopePickerGame(null)}
+            >
+              <div
+                dir="rtl"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-card border border-border shadow-2xl p-5 space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-200"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-12 w-12 rounded-2xl bg-white border border-border/80 p-1 grid place-items-center shadow-xs shrink-0 overflow-hidden">
+                      <img src={meta.icon} alt={meta.title} className="h-full w-full object-contain" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-black text-foreground truncate">{meta.title}</h3>
+                      <p className="text-[11px] font-semibold text-muted-foreground">
+                        اختار عاوز تلعب على إيه قبل ما نبدأ
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setScopePickerGame(null)}
+                    className="h-8 w-8 rounded-full border border-border bg-muted/40 hover:bg-muted grid place-items-center text-muted-foreground cursor-pointer shrink-0"
+                    aria-label="إغلاق"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* 3 Scope Options */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: "lesson" as const, label: "درس واحد", sub: "مركّز", emoji: "🎯" },
+                    { id: "unit" as const, label: "وحدة كاملة", sub: `${overview.units.length} وحدات`, emoji: "📚" },
+                    { id: "all" as const, label: "المنهج كله", sub: `${totalLessons} درس`, emoji: "🌍" },
+                  ].map((opt) => {
+                    const active = scopePickerMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setScopePickerMode(opt.id)}
+                        className={`rounded-2xl border p-3 text-center space-y-1 transition-all cursor-pointer ${
+                          active
+                            ? "border-[#0055EE] bg-[#EEF4FF] dark:bg-blue-500/15 ring-2 ring-[#0055EE]/20"
+                            : "border-border bg-background hover:border-blue-300"
+                        }`}
+                      >
+                        <div className="text-xl leading-none">{opt.emoji}</div>
+                        <div className={`text-xs font-black ${active ? "text-[#0044CC] dark:text-blue-300" : "text-foreground"}`}>
+                          {opt.label}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted-foreground">{opt.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Dynamic Unit / Lesson Selectors */}
+                {scopePickerMode !== "all" && (
+                  <div className="space-y-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-extrabold text-muted-foreground block">اختر الوحدة</label>
+                      <select
+                        value={activeUnitObj?.unit || ""}
+                        onChange={(e) => {
+                          const newUnit = e.target.value;
+                          setScopePickerUnit(newUnit);
+                          const uObj = overview.units.find((u) => u.unit === newUnit);
+                          setScopePickerLesson(uObj?.lessons[0]?.lesson || "");
+                        }}
+                        className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs font-bold"
+                      >
+                        {overview.units.map((u) => (
+                          <option key={u.unit} value={u.unit}>
+                            {u.unit}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {scopePickerMode === "lesson" && activeUnitObj && (
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-extrabold text-muted-foreground block">اختر الدرس</label>
+                        <select
+                          value={scopePickerLesson || activeUnitObj.lessons[0]?.lesson || ""}
+                          onChange={(e) => setScopePickerLesson(e.target.value)}
+                          className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs font-bold"
+                        >
+                          {activeUnitObj.lessons.map((l) => (
+                            <option key={l.lesson} value={l.lesson}>
+                              {l.lesson}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {scopePickerMode === "all" && (
+                  <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 p-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 text-center">
+                    أسئلة متنوعة من جميع الوحدات ({overview.units.length} وحدات · {totalLessons} درس)!
+                  </div>
+                )}
+
+                <Button
+                  type="button"
+                  onClick={confirmGameScopeStart}
+                  className="w-full h-12 rounded-2xl bg-[#0055EE] hover:bg-[#0044CC] text-white font-black text-sm shadow-md cursor-pointer"
+                >
+                  ابدأ اللعب الآن
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Solo Curriculum Section Header + Coverage Card */}
       {lp && (

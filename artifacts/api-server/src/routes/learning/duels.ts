@@ -4455,26 +4455,114 @@ router.post("/learning/duels/solo-trial", requireStudent, requireDuelsAccess, as
 });
 
 // ── 5a-2. 3-Hearts Survival Mode ("تحدّي الـ 3 قلوب") ────────────────────────
+type SoloGameScope = "lesson" | "unit" | "all";
+
+function parseSoloGameScope(raw: unknown): SoloGameScope {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "all" || s === "curriculum" || s === "full") return "all";
+  if (s === "unit") return "unit";
+  return "lesson";
+}
+
+async function selectScopedSoloQuestions(
+  student: ApprovedStudent,
+  subject: string,
+  scope: SoloGameScope,
+  unit: string,
+  lesson: string,
+  limit: number,
+  questionFilter: DuelQuestionFilter = "all",
+): Promise<DuelQuestionSnapshotItem[]> {
+  if (scope === "lesson") {
+    return selectDuelQuestions(student, subject, unit, lesson, limit, questionFilter);
+  }
+  if (scope === "unit") {
+    return selectDuelQuestionsMultiScope(student, subject, [unit], [], limit, questionFilter);
+  }
+  // scope === "all" (entire curriculum for student's track & subject)
+  const track = getStudentTrack(student);
+  const allRows = await db.select().from(questionBankTable);
+  const eligible = allRows.filter((row) => {
+    if (!isRowForStudentTrack(row, student)) return false;
+    if (normalizeSubjectForTrack(row.subject, track) !== subject) return false;
+    const qType = resolveQuestionType(row.question);
+    if (!qType) return false;
+    if (questionFilter !== "all" && qType !== questionFilter) return false;
+    return true;
+  });
+  if (eligible.length === 0) return [];
+  const { historyByBankId, recentPrompts } = await loadStudentQuestionHistory(student.id);
+  const picked = selectSmartDuelItems(
+    eligible.map((row) => ({
+      item: row,
+      id: row.id,
+      type: resolveQuestionType(row.question)!,
+      prompt: row.question.prompt || "",
+    })),
+    historyByBankId,
+    recentPrompts,
+    limit,
+    { balanceTypes: questionFilter === "all" },
+  );
+  return picked.map((row, idx) => {
+    const q = row.question;
+    const qType = resolveQuestionType(q)!;
+    const correctIndex = qType === "matching" ? undefined : resolveCorrectOptionIndex(q);
+    return {
+      questionBankId: row.id,
+      questionIndex: idx,
+      questionType: qType,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl ?? null,
+      translation: q.translation ?? row.translation ?? null,
+      explanation: q.explanation ?? null,
+      unit: row.unit ?? q.unit ?? "مراجعة شاملة",
+      lesson: row.lesson ?? q.lesson ?? "دروس مختارة",
+      options: qType === "matching" ? undefined : q.options,
+      correctIndex,
+      matchingPairs: qType === "matching" ? q.matchingPairs : undefined,
+    };
+  });
+}
+
+function getScopedLabels(track: "ar" | "en", scope: SoloGameScope, unit: string, lesson: string): { unit: string; lesson: string } {
+  if (scope === "all") {
+    return {
+      unit: track === "en" ? "All Units" : "كل الوحدات",
+      lesson: track === "en" ? "Full Curriculum" : "المنهج كامل",
+    };
+  }
+  if (scope === "unit") {
+    return {
+      unit,
+      lesson: track === "en" ? "Full Unit" : "الوحدة كاملة",
+    };
+  }
+  return { unit, lesson };
+}
+
 router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const scope = parseSoloGameScope(req.body?.scope);
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
 
-    if (!unit || !lesson) {
-      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+    if ((scope === "lesson" && (!unit || !lesson)) || (scope === "unit" && !unit)) {
+      res.status(400).json({ error: scope === "unit" ? "يرجى تحديد الوحدة." : "يرجى تحديد الوحدة والدرس." });
       return;
     }
 
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, 25, questionFilter);
+    const questions = await selectScopedSoloQuestions(student, subject, scope, unit, lesson, 25, questionFilter);
     if (questions.length < 3) {
-      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا النطاق." });
       return;
     }
 
+    const labels = getScopedLabels(track, scope, unit, lesson);
     const now = new Date();
     const [duel] = await db
       .insert(duelsTable)
@@ -4482,8 +4570,8 @@ router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, asyn
         mode: "survival",
         subject,
         track,
-        unit,
-        lesson,
+        unit: labels.unit,
+        lesson: labels.lesson,
         challengerId: student.id,
         opponentId: null,
         status: "active",
@@ -4559,21 +4647,23 @@ router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, asyn
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const scope = parseSoloGameScope(req.body?.scope);
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
 
-    if (!unit || !lesson) {
-      res.status(400).json({ error: "يرجى تحديد الوحدة والدرس." });
+    if ((scope === "lesson" && (!unit || !lesson)) || (scope === "unit" && !unit)) {
+      res.status(400).json({ error: scope === "unit" ? "يرجى تحديد الوحدة." : "يرجى تحديد الوحدة والدرس." });
       return;
     }
 
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
-    const questions = await selectDuelQuestions(student, subject, unit, lesson, 30, questionFilter);
+    const questions = await selectScopedSoloQuestions(student, subject, scope, unit, lesson, 30, questionFilter);
     if (questions.length < 3) {
-      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا الدرس." });
+      res.status(400).json({ error: "لا توجد أسئلة كافية في بنك الأسئلة لهذا النطاق." });
       return;
     }
 
+    const labels = getScopedLabels(track, scope, unit, lesson);
     const now = new Date();
     const initialDeadlineMs = now.getTime() + SPRINT60_BASE_MS;
     const [duel] = await db
@@ -4582,8 +4672,8 @@ router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, asyn
         mode: "sprint60",
         subject,
         track,
-        unit,
-        lesson,
+        unit: labels.unit,
+        lesson: labels.lesson,
         challengerId: student.id,
         opponentId: null,
         status: "active",
@@ -4750,18 +4840,19 @@ router.post("/learning/duels/millionaire", requireStudent, requireDuelsAccess, a
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
+    const scope = parseSoloGameScope(req.body?.scope);
     const unit = String(req.body?.unit || "").trim();
     const lesson = String(req.body?.lesson || "").trim();
 
-    if (!unit || !lesson) {
-      res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
+    if ((scope === "lesson" && (!unit || !lesson)) || (scope === "unit" && !unit)) {
+      res.status(400).json({ error: scope === "unit" ? "اختار الوحدة الأول." : "اختار الوحدة والدرس الأول." });
       return;
     }
 
     // Prefer MCQ questions (4 options) so 50:50 lifeline always works cleanly
-    const lessonQs = await selectDuelQuestions(student, subject, unit, lesson, 20);
-    let mcqPool = lessonQs.filter((q) => q.questionType === "mcq" && (q.options?.length ?? 0) >= 3);
-    if (mcqPool.length < 10) {
+    const primaryQs = await selectScopedSoloQuestions(student, subject, scope, unit, lesson, 25, "mcq");
+    let mcqPool = primaryQs.filter((q) => q.questionType === "mcq" && (q.options?.length ?? 0) >= 3);
+    if (scope === "lesson" && mcqPool.length < 10) {
       const unitQs = await selectUnitBlitzQuestions(student, subject, unit, 25);
       const seen = new Set(mcqPool.map((q) => q.questionBankId ?? q.prompt));
       for (const uq of unitQs) {
@@ -4776,10 +4867,11 @@ router.post("/learning/duels/millionaire", requireStudent, requireDuelsAccess, a
     }
     const questions = mcqPool.slice(0, 10).map((q, idx) => ({ ...q, questionIndex: idx }));
     if (questions.length < 5) {
-      res.status(400).json({ error: "عدد أسئلة الاختيار من متعدد مش كفاية للدرس ده حاليًا." });
+      res.status(400).json({ error: "عدد أسئلة الاختيار من متعدد مش كفاية للنطاق ده حاليًا." });
       return;
     }
 
+    const labels = getScopedLabels(track, scope, unit, lesson);
     const now = new Date();
     const [duel] = await db
       .insert(duelsTable)
@@ -4787,8 +4879,8 @@ router.post("/learning/duels/millionaire", requireStudent, requireDuelsAccess, a
         mode: "millionaire",
         subject,
         track,
-        unit,
-        lesson,
+        unit: labels.unit,
+        lesson: labels.lesson,
         challengerId: student.id,
         opponentId: null,
         status: "active",
@@ -5171,7 +5263,13 @@ router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, a
     }
 
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
-    const primaryPool = dedup([...lessonDefs, ...unitDefs]);
+    const scope = parseSoloGameScope(req.body?.scope);
+    const primaryPool =
+      scope === "all"
+        ? uniqueAll
+        : scope === "unit"
+          ? dedup(unitDefs)
+          : dedup([...lessonDefs, ...unitDefs]);
     const sourcePool = primaryPool.length >= 4 ? primaryPool : uniqueAll;
     const { recentPrompts } = await loadStudentQuestionHistory(student.id);
     const makeDefPrompt = (t: DefItem) =>
