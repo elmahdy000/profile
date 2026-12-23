@@ -9,6 +9,7 @@ import {
   buildCoverPageHtml,
   buildTocPageHtml,
   formatBidiSectionTitleHtml,
+  renderBidiLinesHtml,
   buildExamMetaBarHtml,
   buildBubbleSheetPagesHtml,
   buildWatermarkLayerHtml,
@@ -1290,11 +1291,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             <span style="white-space:pre-wrap;font-weight:600;line-height:inherit;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanStatement)}</span>
             ${settings.showQuestionPoints ? `<span style="display:inline-block;margin-inline-start:1.8mm;padding:0.2mm 1.6mm;border-radius:1mm;background:${theme.softTint};border:0.8px solid ${theme.cardBorderColor};color:${theme.accentColor};font-size:0.74em;font-weight:700;vertical-align:middle;">[${settings.pointsPerQuestion || 1} ${stmtIsArabic ? ((settings.pointsPerQuestion || 1) === 1 ? "درجة" : "درجات") : "pt"}]</span>` : ""}
           </div>
-          ${settings.showTranslations && cleanTranslation ? `<div style="white-space:pre-wrap;color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;direction:${transDir};text-align:${transAlign};">${escapeMemoHtml(cleanTranslation)}</div>` : ""}
+          ${settings.showTranslations && cleanTranslation ? `<div style="color:#475569;border-${stmtIsArabic ? "right" : "left"}:1.5px solid #cbd5e1;padding-${stmtIsArabic ? "right" : "left"}:2mm;margin-top:1mm;font-size:0.9em;font-weight:400;overflow-wrap:anywhere;">${renderBidiLinesHtml(cleanTranslation, transDir, escapeMemoHtml)}</div>` : ""}
           ${optionsHtml}
           ${essayRuledLinesHtml}
-          ${settings.showAnswers && cleanAnswer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;overflow-wrap:anywhere;direction:${ansDir};text-align:${ansAlign};"><span style="font-weight:700;">${ansIsArabic ? "الإجابة:" : "Answer:"}</span> ${q.type === "ESSAY" ? formatModelAnswerBulletsHtml(cleanAnswer, { dir: ansDir, bulletColor: "#16a34a", escapeHtml: escapeMemoHtml }) : escapeMemoHtml(cleanAnswer)}</div>` : ""}
-          ${settings.showExplain && cleanExplanation ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #d97706;margin-top:0.8mm;padding:0.5mm 2mm;font-size:0.84em;color:#78350f;white-space:pre-wrap;overflow-wrap:anywhere;direction:${expDir};text-align:${expAlign};"><span style="font-weight:700;">${expIsArabic ? "التوضيح:" : "Explanation:"}</span> ${escapeMemoHtml(cleanExplanation)}</div>` : ""}
+          ${settings.showAnswers && cleanAnswer ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #16a34a;margin-top:1.3mm;padding:0.6mm 2mm;font-size:0.88em;color:#166534;overflow-wrap:anywhere;"><div style="font-weight:700;direction:${ansDir};text-align:${ansAlign};margin-bottom:0.3mm;">${ansIsArabic ? "الإجابة:" : "Answer:"}</div>${q.type === "ESSAY" ? renderBidiLinesHtml(cleanAnswer, ansDir, escapeMemoHtml) : `<div dir="${ansDir}" style="direction:${ansDir};text-align:${ansAlign};unicode-bidi:isolate;">${escapeMemoHtml(cleanAnswer)}</div>`}</div>` : ""}
+          ${settings.showExplain && cleanExplanation ? `<div style="box-sizing:border-box;border-${stmtIsArabic ? "right" : "left"}:2px solid #d97706;margin-top:0.8mm;padding:0.5mm 2mm;font-size:0.84em;color:#78350f;overflow-wrap:anywhere;"><div style="font-weight:700;direction:${expDir};text-align:${expAlign};margin-bottom:0.3mm;">${expIsArabic ? "التوضيح:" : "Explanation:"}</div>${renderBidiLinesHtml(cleanExplanation, expDir, escapeMemoHtml)}</div>` : ""}
         </div>
       </div>
     </article></div>`;

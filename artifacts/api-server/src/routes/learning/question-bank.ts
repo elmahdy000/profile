@@ -70,6 +70,17 @@ router.get("/admin/learning/question-bank", requireAdmin, async (req, res, next)
   }
 });
 
+function fisherYatesShuffle<T>(items: readonly T[]): T[] {
+  const arr = items.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 // Helper: Determine if a question is True/False or MCQ
 export function isTrueFalseQuestion(q: any): boolean {
   if (!q) return false;
@@ -1457,7 +1468,7 @@ router.post(["/admin/learning/test-bank/upload", "/admin/learning/test-bank/batc
 
         const qType =
           (q as any).questionType ||
-          (!q.options || q.options.length === 0 ? "essay" : q.options.length === 2 ? "true_false" : "mcq");
+          (!q.options || q.options.length === 0 ? "essay" : isTrueFalseQuestion(q) ? "true_false" : "mcq");
 
         if (qType === "essay") essayCount++;
         else if (qType === "true_false") trueFalseCount++;
@@ -1552,7 +1563,7 @@ router.post(["/admin/learning/test-bank/upload", "/admin/learning/test-bank/batc
               const opts = (q.options || []).map((o: unknown) => String(o).trim());
               const cIdx = Math.max(0, Math.min(opts.length - 1, Number(q.correctIndex) || 0));
               const inferredType: "mcq" | "true_false" =
-                q.questionType === "true_false" || opts.length === 2 ? "true_false" : "mcq";
+                isTrueFalseQuestion({ ...q, options: opts }) ? "true_false" : "mcq";
               const targetStage = String((q as any).stage || stage).trim();
               const targetUnit = String((q as any).unit || unit).trim();
               const targetLesson = String((q as any).lesson || lesson).trim();
@@ -1922,7 +1933,7 @@ function pickFromPoolBalanced(
     byLesson.get(l)!.push(q);
   }
   for (const [k, list] of byLesson.entries()) {
-    byLesson.set(k, [...list].sort(() => Math.random() - 0.5));
+    byLesson.set(k, fisherYatesShuffle(list));
   }
 
   const activeLessons = targetLessons.length > 0 ? targetLessons : Array.from(byLesson.keys());
@@ -1941,7 +1952,7 @@ function pickFromPoolBalanced(
       }
     }
     if (pickedInThisRound === 0) {
-      const rem = pool.filter((it) => canPick(it)).sort(() => Math.random() - 0.5);
+      const rem = fisherYatesShuffle(pool.filter((it) => canPick(it)));
       for (const item of rem) {
         if (picked >= count) break;
         pickQuestion(item);
@@ -2060,9 +2071,11 @@ async function generateQuizFromBank(params: GenerateQuizParams) {
   if (!wantMcq && wantTf) {
     conditions.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') = 'true_false'`);
   } else if (wantMcq && !wantTf) {
-    conditions.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') <> 'true_false'`);
+    conditions.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') NOT IN ('true_false', 'matching', 'match')`);
   } else if (!wantMcq && !wantTf) {
     conditions.push(sql`1=0`);
+  } else {
+    conditions.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') NOT IN ('matching', 'match')`);
   }
 
   const candidateQuestions = await (conditions.length ? query.where(and(...conditions)) : query);

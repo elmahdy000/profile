@@ -254,6 +254,39 @@ export function formatBidiSectionTitleHtml(raw: string, stacked = false): string
   return `<span dir="auto" style="unicode-bidi:isolate;">${esc(unitPart)}</span> <span style="opacity:0.6;margin:0 1.2mm;">|</span> <span dir="auto" style="unicode-bidi:isolate;">${esc(lessonPart)}</span>`;
 }
 
+const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
+const LATIN_CHAR_RE = /[A-Za-z]/;
+
+/**
+ * Renders multi-line text with per-line RTL/LTR direction isolation so
+ * mixed Arabic translations and English answers/explanations never flip.
+ */
+export function renderBidiLinesHtml(
+  text: string,
+  defaultDir: "rtl" | "ltr" = "ltr",
+  escapeFn: (s: string) => string = esc,
+): string {
+  const raw = String(text || "").replace(/\r\n/g, "\n").trim();
+  if (!raw) return "";
+  return raw
+    .split("\n")
+    .map((line) => {
+      const ln = line.trim();
+      if (!ln) return `<div style="height:0.8mm;"></div>`;
+      const arCnt = (ln.match(/[\u0600-\u06FF]/g) || []).length;
+      const enCnt = (ln.match(/[A-Za-z]/g) || []).length;
+      const dir: "rtl" | "ltr" =
+        arCnt === 0 && enCnt === 0
+          ? defaultDir
+          : arCnt >= 3 || (arCnt > 0 && arCnt >= enCnt * 0.4) || (ARABIC_CHAR_RE.test(ln) && !LATIN_CHAR_RE.test(ln))
+            ? "rtl"
+            : "ltr";
+      const align = dir === "rtl" ? "right" : "left";
+      return `<div dir="${dir}" style="direction:${dir};text-align:${align};unicode-bidi:isolate;">${escapeFn(ln)}</div>`;
+    })
+    .join("");
+}
+
 export function buildTocPageHtml(opts: {
   entries: TocEntry[];
   accentColor: string;
