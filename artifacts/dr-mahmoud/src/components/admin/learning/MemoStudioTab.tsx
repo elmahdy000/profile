@@ -67,7 +67,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { parseLessonSortOrder, parseUnitSortOrder } from "./test-bank/types";
+import { compareUnitLesson, fisherYatesShuffle, parseLessonSortOrder, parseUnitSortOrder } from "./test-bank/types";
 
 interface QuizQuestion {
   id?: string;
@@ -1376,15 +1376,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       const groupOrder = Array.from(groups.keys()).sort((keyA, keyB) => {
         if (keyA === "__OTHER__") return 1;
         if (keyB === "__OTHER__") return -1;
-        const gA = groups.get(keyA)!;
-        const gB = groups.get(keyB)!;
-        const uDiff = parseUnitSortOrder(gA.unit) - parseUnitSortOrder(gB.unit);
-        if (uDiff !== 0) return uDiff;
-        const lDiff = parseLessonSortOrder(gA.lesson) - parseLessonSortOrder(gB.lesson);
-        if (lDiff !== 0) return lDiff;
-        const uCmp = gA.unit.localeCompare(gB.unit, "ar");
-        if (uCmp !== 0) return uCmp;
-        return gA.lesson.localeCompare(gB.lesson, "ar");
+        return compareUnitLesson(groups.get(keyA)!, groups.get(keyB)!);
       });
 
       const grouped: Array<{ q: NormalizedQuestion; qNumber: number; rawIndex: number; sectionHeader?: string }> = [];
@@ -3294,15 +3286,7 @@ ${htmlChunks.join("")}
       setIsLoadingQuestions(true);
       const fetchTasks: Array<{ unit: string; lesson: string; type: "MCQ" | "TRUE_FALSE" | "ESSAY"; count: number }> = [];
 
-      const orderedSelectedLessons = [...selectedLessons].sort((a, b) => {
-        const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
-        if (uDiff !== 0) return uDiff;
-        const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
-        if (lDiff !== 0) return lDiff;
-        const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
-        if (uCmp !== 0) return uCmp;
-        return (a.lesson || "").localeCompare(b.lesson || "", "ar");
-      });
+      const orderedSelectedLessons = [...selectedLessons].sort(compareUnitLesson);
 
       for (const item of orderedSelectedLessons) {
         const key = `${item.unit}:::${item.lesson}`;
@@ -3320,15 +3304,25 @@ ${htmlChunks.join("")}
 
       const fetchedQuestions: any[] = [];
       const seenTexts = new Set<string>();
+      const shortfalls: string[] = [];
 
-      for (const task of fetchTasks) {
-        const params = new URLSearchParams({
-          stage: selectedStageName,
-          unit: task.unit,
-          lesson: task.lesson,
-          type: task.type,
-        });
-        const rows = await adminApi<any[]>(`/api/admin/learning/test-bank/questions?${params.toString()}`);
+      // Fetch all requested (lesson × type) batches in parallel to eliminate request waterfall
+      const batchResults = await Promise.all(
+        fetchTasks.map(async (task) => {
+          const params = new URLSearchParams({
+            stage: selectedStageName,
+            unit: task.unit,
+            lesson: task.lesson,
+            type: task.type,
+          });
+          const rows = await adminApi<any[]>(`/api/admin/learning/test-bank/questions?${params.toString()}`);
+          return { task, rows };
+        }),
+      );
+
+      // Process results in strict curriculum order (same order as fetchTasks)
+      for (const { task, rows } of batchResults) {
+        let pickedForTask = 0;
         if (Array.isArray(rows) && rows.length > 0) {
           const matching = rows.filter((r) => {
             const qObj = r.question || r;
@@ -3350,8 +3344,7 @@ ${htmlChunks.join("")}
             return detected === task.type;
           });
 
-          const shuffled = [...matching].sort(() => 0.5 - Math.random());
-          let pickedForTask = 0;
+          const shuffled = fisherYatesShuffle(matching);
           for (const item of shuffled) {
             if (pickedForTask >= task.count) break;
             const qObj = item.question || item;
@@ -3371,6 +3364,11 @@ ${htmlChunks.join("")}
             }
           }
         }
+        if (pickedForTask < task.count) {
+          const typeLabel =
+            task.type === "MCQ" ? "اختياري" : task.type === "TRUE_FALSE" ? "صح/غلط" : "مقالي";
+          shortfalls.push(`${task.lesson} (${typeLabel}: ${pickedForTask}/${task.count})`);
+        }
       }
 
       if (!fetchedQuestions.length) {
@@ -3379,6 +3377,13 @@ ${htmlChunks.join("")}
           description: "لم يتم العثور على أسئلة تطابق التوزيع المطلوب في بنك الأسئلة.",
         });
         return;
+      }
+
+      if (shortfalls.length > 0) {
+        toast({
+          title: "تنبيه: بعض الدروس بها عدد أقل من المطلوب",
+          description: `تم جلب المتاح فقط في: ${shortfalls.slice(0, 4).join("، ")}${shortfalls.length > 4 ? ` (+${shortfalls.length - 4})` : ""}`,
+        });
       }
 
       const normalized = fetchedQuestions.map((item, idx) => {

@@ -340,6 +340,23 @@ export function parseLessonSortOrder(lessonName: string): number {
   if (m) return parseInt(m[1], 10) * 10;
   return 900;
 }
+
+export function compareUnitLesson(
+  a: { unit?: string | null; lesson?: string | null },
+  b: { unit?: string | null; lesson?: string | null },
+): number {
+  const uA = (a.unit || "").trim();
+  const uB = (b.unit || "").trim();
+  const uDiff = parseUnitSortOrder(uA) - parseUnitSortOrder(uB);
+  if (uDiff !== 0) return uDiff;
+  const lA = (a.lesson || "").trim();
+  const lB = (b.lesson || "").trim();
+  const lDiff = parseLessonSortOrder(lA) - parseLessonSortOrder(lB);
+  if (lDiff !== 0) return lDiff;
+  const uCmp = uA.localeCompare(uB, "ar");
+  if (uCmp !== 0) return uCmp;
+  return lA.localeCompare(lB, "ar");
+}
 export const PLATFORM_CANONICAL_STAGES = [
   "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس عربي",
   "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس لغات (Languages)",

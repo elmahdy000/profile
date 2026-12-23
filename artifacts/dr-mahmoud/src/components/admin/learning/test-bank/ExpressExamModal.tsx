@@ -28,6 +28,7 @@ import {
   LessonNode,
   StageNode,
   TreeResponse,
+  compareUnitLesson,
   getOptionLabel,
   isEnglishQuestion,
   parseLessonSortOrder,
@@ -387,6 +388,9 @@ export function ExpressExamModal({
     setSelectedStage(stage);
     setSelectedUnit("all");
     setSelectedLessons([]);
+    setSkippedBankIds([]);
+    setSkippedPrompts([]);
+    setPreviewQuestions([]);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(LAST_STAGE_STORAGE_KEY, stage);
     }
@@ -417,12 +421,13 @@ export function ExpressExamModal({
   };
 
   const buildRequestPayload = (customQuestions?: any[]) => {
-    const hasCustomLessons = selectedLessons.length > 0;
-    const distinctUnits = Array.from(new Set(selectedLessons.map((s) => s.unit)));
+    const orderedLessons = [...selectedLessons].sort(compareUnitLesson);
+    const hasCustomLessons = orderedLessons.length > 0;
+    const distinctUnits = Array.from(new Set(orderedLessons.map((s) => s.unit)));
     const isWholeStage = !hasCustomLessons && selectedUnit === "all";
     const isWholeUnit = !hasCustomLessons && selectedUnit !== "all";
-    const isSingleLesson = selectedLessons.length === 1;
-    const isMultiLesson = selectedLessons.length > 1;
+    const isSingleLesson = orderedLessons.length === 1;
+    const isMultiLesson = orderedLessons.length > 1;
     const resolvedUnit = hasCustomLessons
       ? (distinctUnits.length === 1 ? distinctUnits[0] : undefined)
       : (selectedUnit !== "all" ? selectedUnit : undefined);
@@ -440,9 +445,9 @@ export function ExpressExamModal({
       stage: selectedStage,
       unit: resolvedUnit,
       scope,
-      lesson: isSingleLesson ? selectedLessons[0].lesson : undefined,
-      lessons: isMultiLesson ? selectedLessons.map((s) => s.lesson) : undefined,
-      lessonScopes: hasCustomLessons ? selectedLessons : undefined,
+      lesson: isSingleLesson ? orderedLessons[0].lesson : undefined,
+      lessons: isMultiLesson ? orderedLessons.map((s) => s.lesson) : undefined,
+      lessonScopes: hasCustomLessons ? orderedLessons : undefined,
       count: customQuestions ? customQuestions.length : Math.max(1, Number(questionsCount) || 10),
       questionType: selectedTypes.length === 1 ? selectedTypes[0] : undefined,
       questionTypes: selectedTypes.length > 0 && selectedTypes.length < 3 ? selectedTypes : undefined,

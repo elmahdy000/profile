@@ -22,6 +22,7 @@ import { logAudit } from "../../lib/audit";
 import {
   parseUnitSortOrder,
   parseLessonSortOrder,
+  compareUnitLesson,
   isCompleteValidQuestion,
   normalizeQuestionPrompt,
   cleanOptionString,
@@ -59,14 +60,8 @@ router.get("/admin/learning/question-bank", requireAdmin, async (req, res, next)
 
     const questions = await (conditions.length ? query.where(and(...conditions)) : query).orderBy(desc(questionBankTable.createdAt));
     questions.sort((a, b) => {
-      const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
-      if (uDiff !== 0) return uDiff;
-      const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
-      if (lDiff !== 0) return lDiff;
-      const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
-      if (uCmp !== 0) return uCmp;
-      const lCmp = (a.lesson || "").localeCompare(b.lesson || "", "ar");
-      if (lCmp !== 0) return lCmp;
+      const cmp = compareUnitLesson(a, b);
+      if (cmp !== 0) return cmp;
       return (b.id || 0) - (a.id || 0);
     });
     res.json(questions);
@@ -897,14 +892,8 @@ router.get("/admin/learning/test-bank/questions", requireAdmin, async (req, res,
     }
 
     allRows.sort((a, b) => {
-      const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
-      if (uDiff !== 0) return uDiff;
-      const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
-      if (lDiff !== 0) return lDiff;
-      const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
-      if (uCmp !== 0) return uCmp;
-      const lCmp = (a.lesson || "").localeCompare(b.lesson || "", "ar");
-      if (lCmp !== 0) return lCmp;
+      const cmp = compareUnitLesson(a, b);
+      if (cmp !== 0) return cmp;
       const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return bTime - aTime;
