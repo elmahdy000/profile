@@ -55,6 +55,7 @@ export interface MonthlyAttendanceRecord {
   enrolledSlot: string | null;
   enrolledCenter: string | null;
   isCrossGroup: boolean;
+  isCrossCenter?: boolean;
   status: "present" | "absent" | "late" | "unmarked";
   attendedAt?: string | null;
   recordedBy?: string | null;
@@ -414,11 +415,12 @@ export const MonthlyCenterAttendanceTab: React.FC = () => {
   // Filtered Records based on status & search
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {
-      // Slot filter
+      // Slot filter (match either attended slot or home enrolled slot)
       if (selectedSlot !== "all") {
-        const studentSlot = normalizeSlotName(r.appointmentSlot || r.enrolledSlot);
         const targetSlot = normalizeSlotName(selectedSlot);
-        if (studentSlot !== targetSlot) {
+        const matchesActual = normalizeSlotName(r.appointmentSlot) === targetSlot;
+        const matchesEnrolled = normalizeSlotName(r.enrolledSlot) === targetSlot;
+        if (!matchesActual && !matchesEnrolled) {
           return false;
         }
       }
@@ -1003,7 +1005,17 @@ export const MonthlyCenterAttendanceTab: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-4 text-slate-600 font-bold text-[11px]">
-                        {record.appointmentSlot || record.enrolledSlot || "بدون موعد محدد"}
+                        <div>{record.appointmentSlot || record.enrolledSlot || "بدون موعد محدد"}</div>
+                        {record.isCrossCenter && record.enrolledCenter && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
+                            حضر في: {record.centerName} (الأصل: {record.enrolledCenter})
+                          </span>
+                        )}
+                        {record.isCrossGroup && record.enrolledSlot && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            تعويض (الأصل: {record.enrolledSlot})
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-4">

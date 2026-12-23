@@ -1564,10 +1564,10 @@ router.get("/admin/students/:id/full-dossier", requireAdmin, async (req, res, ne
         LIMIT 25
       `).catch(() => ({ rows: [] as any[] })),
       db.execute(sql`
-        SELECT id, attendance_date, center_name, status, notes, created_at
+        SELECT id, date, center_name, status, notes, created_at
         FROM student_attendance
         WHERE student_id = ${id}
-        ORDER BY attendance_date DESC, created_at DESC
+        ORDER BY date DESC, created_at DESC
         LIMIT 30
       `).catch(() => ({ rows: [] as any[] })),
     ]);
@@ -1635,7 +1635,7 @@ router.get("/admin/students/:id/full-dossier", requireAdmin, async (req, res, ne
 
     const attendance = (attendanceRaw.rows as any[]).map((r) => ({
       id: Number(r.id),
-      date: r.attendance_date || r.created_at,
+      date: r.date || r.created_at,
       centerName: r.center_name ? String(r.center_name) : null,
       status: String(r.status || "present"),
       notes: r.notes ? String(r.notes) : null,

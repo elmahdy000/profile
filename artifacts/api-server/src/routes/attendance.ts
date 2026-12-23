@@ -411,16 +411,51 @@ router.post("/admin/attendance/scan", requireAdmin, async (req: Request, res, ne
       );
     }
 
-    if (lookupConditions.length === 0) {
+    // Prioritized lookup: exact accessCode > exact ID > phone suffix
+    // Prevents arbitrary OR-matching from recording attendance on the wrong student
+    let student: typeof studentsTable.$inferSelect | undefined;
+    if (extractedAccessCode) {
+      const [byCode] = await db
+        .select()
+        .from(studentsTable)
+        .where(sql`UPPER(TRIM(${studentsTable.accessCode})) = ${extractedAccessCode}`)
+        .limit(1);
+      student = byCode;
+    }
+    if (!student && extractedStudentId && Number.isSafeInteger(extractedStudentId)) {
+      const [byId] = await db
+        .select()
+        .from(studentsTable)
+        .where(eq(studentsTable.id, extractedStudentId))
+        .limit(1);
+      student = byId;
+    }
+    if (!student && extractedPhone) {
+      const phoneDigits = cleanDigits(extractedPhone);
+      const [byExactPhone] = await db
+        .select()
+        .from(studentsTable)
+        .where(
+          sql`REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g') = ${phoneDigits}`
+        )
+        .limit(1);
+      student = byExactPhone;
+      if (!student && phoneDigits.length >= 8) {
+        const [bySuffix] = await db
+          .select()
+          .from(studentsTable)
+          .where(
+            sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 8) = ${phoneDigits.slice(-8)}`
+          )
+          .limit(1);
+        student = bySuffix;
+      }
+    }
+
+    if (!student && lookupConditions.length === 0) {
       res.status(404).json({ error: "كود غير صالح أو لم يتم التعرف على صيغة الطالب" });
       return;
     }
-
-    const [student] = await db
-      .select()
-      .from(studentsTable)
-      .where(sql`(${sql.join(lookupConditions, sql` OR `)})`)
-      .limit(1);
 
     if (!student) {
       res.status(404).json({ error: "لم يتم العثور على طالب بهذا الكود أو الـ QR" });
@@ -708,6 +743,7 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
       const localId = String(scanItem.localId || "");
       const rawInput = String(scanItem.qrCode ?? scanItem.code ?? "").trim();
       const date = String(scanItem.date || getTodayCairoDate()).trim();
+      const requestedStatus: "present" | "late" = scanItem.status === "late" ? "late" : "present";
       const centerOverride = scanItem.centerName ? String(scanItem.centerName).trim() : null;
       const slotOverride = scanItem.appointmentSlot ? String(scanItem.appointmentSlot).trim() : null;
       const notes = scanItem.notes ? String(scanItem.notes).trim() : null;
@@ -768,11 +804,45 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
           continue;
         }
 
-        const [student] = await db
-          .select()
-          .from(studentsTable)
-          .where(sql`(${sql.join(lookupConditions, sql` OR `)})`)
-          .limit(1);
+        // Prioritized lookup: exact accessCode > exact ID > exact phone > phone suffix
+        let student: typeof studentsTable.$inferSelect | undefined;
+        if (extractedAccessCode) {
+          const [byCode] = await db
+            .select()
+            .from(studentsTable)
+            .where(sql`UPPER(TRIM(${studentsTable.accessCode})) = ${extractedAccessCode}`)
+            .limit(1);
+          student = byCode;
+        }
+        if (!student && extractedStudentId && Number.isSafeInteger(extractedStudentId)) {
+          const [byId] = await db
+            .select()
+            .from(studentsTable)
+            .where(eq(studentsTable.id, extractedStudentId))
+            .limit(1);
+          student = byId;
+        }
+        if (!student && extractedPhone) {
+          const phoneDigits = cleanDigits(extractedPhone);
+          const [byExactPhone] = await db
+            .select()
+            .from(studentsTable)
+            .where(
+              sql`REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g') = ${phoneDigits}`
+            )
+            .limit(1);
+          student = byExactPhone;
+          if (!student && phoneDigits.length >= 8) {
+            const [bySuffix] = await db
+              .select()
+              .from(studentsTable)
+              .where(
+                sql`RIGHT(REGEXP_REPLACE(TRANSLATE(${studentsTable.phone}, '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[^0-9]', '', 'g'), 8) = ${phoneDigits.slice(-8)}`
+              )
+              .limit(1);
+            student = bySuffix;
+          }
+        }
 
         if (!student) {
           results.push({
@@ -825,14 +895,14 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
         let attendanceRecord = existingRecord;
         let alreadyRecorded = false;
 
-        if (existingRecord && existingRecord.status === "present") {
+        if (existingRecord && existingRecord.status === requestedStatus) {
           alreadyRecorded = true;
         } else {
           if (existingRecord) {
             const [updated] = await db
               .update(studentAttendanceTable)
               .set({
-                status: "present",
+                status: requestedStatus,
                 attendedAt: now,
                 recordedBy,
                 centerName,
@@ -850,7 +920,7 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
               .values({
                 studentId: student.id,
                 date,
-                status: "present",
+                status: requestedStatus,
                 attendedAt: now,
                 recordedBy,
                 centerName,
@@ -907,11 +977,17 @@ router.post("/admin/attendance/bulk-sync", requireAdmin, async (req: Request, re
               type: "attendance",
             });
 
+            const [parentRow] = await db
+              .select({ id: parentsTable.id })
+              .from(parentsTable)
+              .where(eq(parentsTable.studentId, student.id))
+              .limit(1);
+            const hasParentAccount = Boolean(parentRow);
             await db
               .update(studentAttendanceTable)
               .set({
-                parentNotified: true,
-                parentNotifiedAt: new Date(),
+                parentNotified: hasParentAccount,
+                parentNotifiedAt: hasParentAccount ? new Date() : null,
               })
               .where(eq(studentAttendanceTable.id, attendanceRecord.id));
           } catch (notifErr) {
@@ -1163,23 +1239,15 @@ router.get("/admin/attendance/daily", requireAdmin, async (req: Request, res, ne
     }
     if (centerFilter && centerFilter !== "all") {
       records = records.filter((r) => {
-        const isAttended = r.status === "present" || r.status === "late";
-        // For students who actually attended today, attribute them strictly to the center they were scanned in
-        // so cross-center attendees do not leak into other centers' daily attendance sheets.
-        if (isAttended) {
-          return matchesCenterQuery(r.centerName, centerFilter);
-        }
-        return matchesCenterQuery(r.enrolledCenter, centerFilter) || matchesCenterQuery(r.centerName, centerFilter);
+        // Include both students scanned in this center AND home-enrolled students
+        // who attended at another center so no scanned student silently vanishes from reports.
+        return matchesCenterQuery(r.centerName, centerFilter) || matchesCenterQuery(r.enrolledCenter, centerFilter);
       });
     }
     if (slotFilter && slotFilter !== "all") {
       const targetSlot = normalizeSlot(slotFilter);
       records = records.filter((r) => {
-        const isAttended = r.status === "present" || r.status === "late";
-        if (isAttended) {
-          return normalizeSlot(r.appointmentSlot) === targetSlot;
-        }
-        return normalizeSlot(r.enrolledSlot) === targetSlot || normalizeSlot(r.appointmentSlot) === targetSlot;
+        return normalizeSlot(r.appointmentSlot) === targetSlot || normalizeSlot(r.enrolledSlot) === targetSlot;
       });
     }
     if (statusFilter && statusFilter !== "all") {

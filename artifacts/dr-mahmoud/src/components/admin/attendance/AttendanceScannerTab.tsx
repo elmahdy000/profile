@@ -73,6 +73,7 @@ interface AttendanceRecord {
   enrolledSlot?: string | null;
   enrolledCenter?: string | null;
   isCrossGroup?: boolean;
+  isCrossCenter?: boolean;
   learningMode: string;
   parentPhone: string | null;
   attendanceId: number | null;
@@ -583,7 +584,10 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
     // 1. Stop camera feed
     stopCamera();
 
-    // 2. Filter sheet by the center that was being scanned
+    // 2. Filter sheet by the center that was being scanned and clear stale filters so no scanned student is hidden
+    setStatusFilter("all");
+    setGradeFilter("all");
+    setSearchQuery("");
     if (selectedCenter && selectedCenter !== "all") {
       setCenterFilter(selectedCenter);
     }
@@ -735,13 +739,13 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
     const activeCenter = (selectedCenter && selectedCenter !== "all") ? selectedCenter : (cachedStudent?.center || "السنتر الرئيسي");
     const activeSlot = (selectedSlot && selectedSlot !== "all") ? selectedSlot : (cachedStudent?.appointmentSlot || null);
 
-    // 2. Queue the scan offline
+    // 2. Queue the scan offline (preserving selected present/late status)
     await queueOfflineScan({
       qrCode: code,
       date: selectedDate,
       centerName: activeCenter,
       appointmentSlot: activeSlot || undefined,
-      status: "present",
+      status: scanStatus,
       notes: "تسجيل أوفلاين (في انتظار المزامنة)",
       notifyParent: true,
       scannedAt: new Date().toISOString(),
@@ -772,7 +776,7 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
       enrolledCenter: cachedStudent?.enrolledCenter,
       isCrossGroup: false,
       checkInTime: nowCairo,
-      status: "present",
+      status: scanStatus,
       parentNotified: false,
       parentName: cachedStudent?.parentName,
       parentPhone: cachedStudent?.parentPhone,
@@ -785,34 +789,68 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
       ...prev.filter((p) => p.accessCode !== scannedItem.accessCode).slice(0, 9),
     ]);
 
-    // 6. Update in-memory daily sheet records table immediately
-    setRecords((prev) =>
-      prev.map((r) => {
+    // 6. Update in-memory daily sheet records table immediately (append if not already loaded)
+    setRecords((prev) => {
+      let found = false;
+      const updated = prev.map((r) => {
         const isMatch = cachedStudent?.studentId
           ? r.studentId === cachedStudent.studentId
           : r.accessCode === code || r.phone === code;
         if (isMatch) {
+          found = true;
           return {
             ...r,
-            status: "present",
+            status: scanStatus,
             checkInTime: nowCairo,
             notes: "أوفلاين - معلق للمزامنة",
           };
         }
         return r;
-      })
-    );
+      });
+      if (!found && cachedStudent?.studentId) {
+        return [
+          {
+            id: cachedStudent.studentId,
+            studentId: cachedStudent.studentId,
+            name: studentName,
+            phone: cachedStudent.phone || "",
+            accessCode: cachedStudent.accessCode || code,
+            grade: studentGrade,
+            center: activeCenter,
+            appointmentSlot: activeSlot,
+            enrolledCenter: cachedStudent.enrolledCenter || activeCenter,
+            enrolledSlot: cachedStudent.enrolledSlot || activeSlot,
+            isCrossGroup: false,
+            isCrossCenter: false,
+            learningMode: "offline",
+            parentPhone: cachedStudent.parentPhone || null,
+            attendanceId: null,
+            date: selectedDate,
+            status: scanStatus,
+            checkInTime: nowCairo,
+            notes: "أوفلاين - معلق للمزامنة",
+            parentNotified: false,
+            parentName: cachedStudent.parentName || null,
+            parentAccountPhone: cachedStudent.parentPhone || null,
+            hasParentAccount: Boolean(cachedStudent.parentName || cachedStudent.parentPhone),
+          },
+          ...updated,
+        ];
+      }
+      return updated;
+    });
 
     // 7. Update active statistics
     setStats((prev) => ({
       ...prev,
-      presentCount: prev.presentCount + 1,
+      presentCount: prev.presentCount + (scanStatus === "present" ? 1 : 0),
+      lateCount: prev.lateCount + (scanStatus === "late" ? 1 : 0),
       unmarkedCount: Math.max(0, prev.unmarkedCount - 1),
       attendanceRate: prev.totalStudents > 0
-        ? Math.round(((prev.presentCount + 1 + prev.lateCount) / prev.totalStudents) * 100)
+        ? Math.round(((prev.presentCount + prev.lateCount + 1) / prev.totalStudents) * 100)
         : 100,
     }));
-  }, [selectedCenter, selectedSlot, selectedDate, soundEnabled, toast]);
+  }, [selectedCenter, selectedSlot, selectedDate, scanStatus, soundEnabled, toast]);
 
   // Handle Scanning / Submitting QR code or student identifier
   const handleProcessCode = useCallback(async (rawCode: string) => {
@@ -2786,6 +2824,11 @@ export function AttendanceScannerTab({ role = "subadmin" }: { role?: "superadmin
                               {record.appointmentSlot && (
                                 <span className="block text-[10px] text-slate-500 font-mono truncate max-w-[200px]">
                                   {record.appointmentSlot}
+                                </span>
+                              )}
+                              {record.isCrossCenter && record.enrolledCenter && (
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
+                                  سنتر مختلف (الأصل: {record.enrolledCenter})
                                 </span>
                               )}
                               {record.isCrossGroup && (
