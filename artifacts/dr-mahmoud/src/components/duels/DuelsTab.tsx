@@ -6118,8 +6118,13 @@ export function DuelsTab({
                 className="text-right rounded-2xl border border-blue-200/80 dark:border-blue-500/35 bg-card hover:border-blue-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-[#0055EE] via-indigo-600 to-amber-500 text-white grid place-items-center shadow-sm ring-1 ring-blue-300/60">
-                    <Link2 className="h-6 w-6 drop-shadow-sm" />
+                  <div className="h-12 w-12 rounded-xl bg-white border border-blue-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
+                    <img
+                      src="/images/games/icon-matching.webp"
+                      decoding="async"
+                      alt="توصيل المصطلحات"
+                      className="h-full w-full object-contain scale-105"
+                    />
                   </div>
                   <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
                     جديدة
@@ -6140,8 +6145,13 @@ export function DuelsTab({
                 className="text-right rounded-2xl border border-emerald-200/80 dark:border-emerald-500/35 bg-card hover:border-emerald-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-emerald-500 via-teal-500 to-sky-600 text-white grid place-items-center shadow-sm ring-1 ring-emerald-300/60">
-                    <PenLine className="h-6 w-6 drop-shadow-sm" />
+                  <div className="h-12 w-12 rounded-xl bg-white border border-emerald-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
+                    <img
+                      src="/images/games/icon-fill-blank.webp"
+                      decoding="async"
+                      alt="املأ الفراغات"
+                      className="h-full w-full object-contain scale-105"
+                    />
                   </div>
                   <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
                     جديدة
