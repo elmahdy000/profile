@@ -104,6 +104,11 @@ export function parseUnitSortOrder(unitName: string): number {
   if (/(\b3\b|الثالثة|التالتة|unit\s*3|third)/i.test(s)) return 3;
   if (/(\b4\b|الرابعة|الرابعه|unit\s*4|fourth)/i.test(s)) return 4;
   if (/(\b5\b|الخامسة|الخامسه|unit\s*5|fifth)/i.test(s)) return 5;
+  if (/(\b6\b|السادسة|السادسه|unit\s*6|sixth)/i.test(s)) return 6;
+  if (/(\b7\b|السابعة|السابعه|unit\s*7|seventh)/i.test(s)) return 7;
+  if (/(\b8\b|الثامنة|الثامنه|unit\s*8|eighth)/i.test(s)) return 8;
+  if (/(\b9\b|التاسعة|التاسعه|unit\s*9|ninth)/i.test(s)) return 9;
+  if (/(\b10\b|العاشرة|العاشره|unit\s*10|tenth)/i.test(s)) return 10;
   const m = s.match(/\b(\d+)\b/);
   if (m) return parseInt(m[1], 10);
   return 99;
@@ -117,12 +122,17 @@ export function parseLessonSortOrder(lessonName: string): number {
     return parseInt(matchDash[1], 10) * 100 + parseInt(matchDash[2], 10);
   }
   if (s.includes("شامل")) return 9999;
-  if (/(\b1\b|الأول|الاول\b|first)/i.test(s)) return 10;
-  if (/(\b2\b|الثاني|الثانى\b|second)/i.test(s)) return 20;
-  if (/(\b3\b|الثالث\b|third)/i.test(s)) return 30;
-  if (/(\b4\b|الرابع\b|fourth)/i.test(s)) return 40;
-  if (/(\b5\b|الخامس\b|fifth)/i.test(s)) return 50;
+  if (/(الأول|الاول|first|\b1\b)/i.test(s)) return 10;
+  if (/(الثاني|الثانى|التاني|second|\b2\b)/i.test(s)) return 20;
+  if (/(الثالث|التالت|third|\b3\b)/i.test(s)) return 30;
+  if (/(الرابع|fourth|\b4\b)/i.test(s)) return 40;
+  if (/(الخامس|fifth|\b5\b)/i.test(s)) return 50;
+  if (/(السادس|sixth|\b6\b)/i.test(s)) return 60;
+  if (/(السابع|seventh|\b7\b)/i.test(s)) return 70;
+  if (/(الثامن|eighth|\b8\b)/i.test(s)) return 80;
+  if (/(التاسع|ninth|\b9\b)/i.test(s)) return 90;
+  if (/(العاشر|tenth|\b10\b)/i.test(s)) return 100;
   const m = s.match(/\b(\d+)\b/);
   if (m) return parseInt(m[1], 10) * 10;
-  return 100;
+  return 900;
 }

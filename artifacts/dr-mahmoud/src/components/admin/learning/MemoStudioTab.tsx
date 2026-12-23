@@ -67,6 +67,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { parseLessonSortOrder, parseUnitSortOrder } from "./test-bank/types";
 
 interface QuizQuestion {
   id?: string;
@@ -980,9 +981,25 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     }
   }, [treeData, stageGradeFilter, stageTrackFilter]);
 
-  // Active stage and units in tree
+  // Active stage and units in tree (always sorted sequentially by Unit -> Lesson order)
   const activeTreeStage = treeData.find((st) => st.stage === selectedStageName);
-  const stageUnits = activeTreeStage?.units || [];
+  const stageUnits = useMemo(() => {
+    const rawUnits = activeTreeStage?.units || [];
+    return [...rawUnits]
+      .sort((a: any, b: any) => {
+        const diff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
+        return diff !== 0 ? diff : (a.unit || "").localeCompare(b.unit || "", "ar");
+      })
+      .map((u: any) => ({
+        ...u,
+        lessons: Array.isArray(u.lessons)
+          ? [...u.lessons].sort((a: any, b: any) => {
+              const diff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
+              return diff !== 0 ? diff : (a.lesson || "").localeCompare(b.lesson || "", "ar");
+            })
+          : [],
+      }));
+  }, [activeTreeStage]);
 
   // Auto-expand first unit when stage changes
   useEffect(() => {
@@ -1343,8 +1360,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const hasMultipleLessons = shouldGroupByLesson && distinctLessonKeys.size > 1;
 
     if (hasMultipleLessons) {
-      // Group questions cleanly by (Unit -> Lesson) preserving original appearance order
-      const groupOrder: string[] = [];
+      // Group questions cleanly by (Unit -> Lesson) strictly sorted in curriculum order
       const groups = new Map<string, { unit: string; lesson: string; items: Array<{ q: NormalizedQuestion; rawIndex: number }> }>();
 
       activeQuestions.forEach(({ q, rawIndex }) => {
@@ -1352,10 +1368,23 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         const l = (q.lesson || "").trim();
         const key = u || l ? `${u}|||${l}` : "__OTHER__";
         if (!groups.has(key)) {
-          groupOrder.push(key);
           groups.set(key, { unit: u, lesson: l, items: [] });
         }
         groups.get(key)!.items.push({ q, rawIndex });
+      });
+
+      const groupOrder = Array.from(groups.keys()).sort((keyA, keyB) => {
+        if (keyA === "__OTHER__") return 1;
+        if (keyB === "__OTHER__") return -1;
+        const gA = groups.get(keyA)!;
+        const gB = groups.get(keyB)!;
+        const uDiff = parseUnitSortOrder(gA.unit) - parseUnitSortOrder(gB.unit);
+        if (uDiff !== 0) return uDiff;
+        const lDiff = parseLessonSortOrder(gA.lesson) - parseLessonSortOrder(gB.lesson);
+        if (lDiff !== 0) return lDiff;
+        const uCmp = gA.unit.localeCompare(gB.unit, "ar");
+        if (uCmp !== 0) return uCmp;
+        return gA.lesson.localeCompare(gB.lesson, "ar");
       });
 
       const grouped: Array<{ q: NormalizedQuestion; qNumber: number; rawIndex: number; sectionHeader?: string }> = [];
@@ -3265,7 +3294,17 @@ ${htmlChunks.join("")}
       setIsLoadingQuestions(true);
       const fetchTasks: Array<{ unit: string; lesson: string; type: "MCQ" | "TRUE_FALSE" | "ESSAY"; count: number }> = [];
 
-      for (const item of selectedLessons) {
+      const orderedSelectedLessons = [...selectedLessons].sort((a, b) => {
+        const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
+        if (uDiff !== 0) return uDiff;
+        const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
+        if (lDiff !== 0) return lDiff;
+        const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
+        if (uCmp !== 0) return uCmp;
+        return (a.lesson || "").localeCompare(b.lesson || "", "ar");
+      });
+
+      for (const item of orderedSelectedLessons) {
         const key = `${item.unit}:::${item.lesson}`;
         const alloc = lessonAllocations[key] || { mcq: 0, tf: 0, essay: 0 };
         if (selectedQuestionTypes.includes("MCQ") && alloc.mcq > 0) {

@@ -58,6 +58,17 @@ router.get("/admin/learning/question-bank", requireAdmin, async (req, res, next)
     if (difficulty && difficulty !== "all") conditions.push(eq(questionBankTable.difficulty, difficulty));
 
     const questions = await (conditions.length ? query.where(and(...conditions)) : query).orderBy(desc(questionBankTable.createdAt));
+    questions.sort((a, b) => {
+      const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
+      if (uDiff !== 0) return uDiff;
+      const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
+      if (lDiff !== 0) return lDiff;
+      const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
+      if (uCmp !== 0) return uCmp;
+      const lCmp = (a.lesson || "").localeCompare(b.lesson || "", "ar");
+      if (lCmp !== 0) return lCmp;
+      return (b.id || 0) - (a.id || 0);
+    });
     res.json(questions);
   } catch (error) {
     next(error);
@@ -884,6 +895,20 @@ router.get("/admin/learning/test-bank/questions", requireAdmin, async (req, res,
         return prompt.includes(search) || opts.includes(search) || ans.includes(search);
       });
     }
+
+    allRows.sort((a, b) => {
+      const uDiff = parseUnitSortOrder(a.unit || "") - parseUnitSortOrder(b.unit || "");
+      if (uDiff !== 0) return uDiff;
+      const lDiff = parseLessonSortOrder(a.lesson || "") - parseLessonSortOrder(b.lesson || "");
+      if (lDiff !== 0) return lDiff;
+      const uCmp = (a.unit || "").localeCompare(b.unit || "", "ar");
+      if (uCmp !== 0) return uCmp;
+      const lCmp = (a.lesson || "").localeCompare(b.lesson || "", "ar");
+      if (lCmp !== 0) return lCmp;
+      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return bTime - aTime;
+    });
 
     res.json(allRows);
   } catch (error) {
