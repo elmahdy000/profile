@@ -796,13 +796,15 @@ router.get("/admin/learning/test-bank/questions", requireAdmin, async (req, res,
     const isTrueFalse = type === "TRUE_FALSE" || type === "TF" || type === "TRUEFALSE";
     const isMcq = type === "MCQ" || type === "MULTIPLE_CHOICE";
     const isEssay = type === "ESSAY" || type === "ESSAYS";
+    const isMatching = type === "MATCHING" || type === "MATCH";
+    const includeMatching = req.query.includeMatching === "1" || req.query.includeMatching === "true";
 
-    const shouldFetchMcq = !type || type === "ALL" || isMcq || isTrueFalse;
+    const shouldFetchMcq = !type || type === "ALL" || isMcq || isTrueFalse || isMatching;
     const shouldFetchEssay = !type || type === "ALL" || isEssay;
 
     const fetchTasks: Promise<any[]>[] = [];
 
-    // 1. Fetch MCQs
+    // 1. Fetch MCQs (matching questions are Games-only unless explicitly requested!)
     if (shouldFetchMcq) {
       const mcqConds = [];
       if (stage && stage !== "all") mcqConds.push(eq(questionBankTable.stage, stage));
@@ -810,10 +812,14 @@ router.get("/admin/learning/test-bank/questions", requireAdmin, async (req, res,
       if (lesson && lesson !== "all") mcqConds.push(eq(questionBankTable.lesson, lesson));
       if (difficulty && difficulty !== "all") mcqConds.push(eq(questionBankTable.difficulty, difficulty));
 
-      if (isTrueFalse) {
+      if (isMatching) {
+        mcqConds.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') = 'matching'`);
+      } else if (isTrueFalse) {
         mcqConds.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') = 'true_false'`);
       } else if (isMcq) {
-        mcqConds.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') <> 'true_false'`);
+        mcqConds.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') NOT IN ('true_false', 'matching', 'match')`);
+      } else if (!includeMatching) {
+        mcqConds.push(sql`COALESCE(${questionBankTable.question}->>'questionType', 'mcq') NOT IN ('matching', 'match')`);
       }
 
       let q = db.select().from(questionBankTable);
