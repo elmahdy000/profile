@@ -104,7 +104,7 @@ interface NormalizedQuestion {
 }
 
 interface MemoSettings {
-  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "custom";
+  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "booklet" | "custom";
   fitMode: "fill" | "contain" | "cover";
   topMm: number; // For page 1
   continuationTopMm: number; // For page 2+
@@ -329,6 +329,36 @@ interface ThemeConfig {
 
 const getThemeConfig = (style: MemoSettings["templateStyle"]): ThemeConfig => {
   switch (style) {
+    case "booklet":
+      return {
+        accentColor: "#0f2952",
+        secondaryAccent: "#1e3a8a",
+        softTint: "#f1f5f9",
+        cardBorderColor: "#cbd5e1",
+        cardBorderRight: "2px solid #0f2952",
+        numBadgeBg: "#0f2952",
+        numBadgeColor: "#ffffff",
+        numBadgeBorder: "1px solid #0f2952",
+        headerBorder: "2px solid #0f2952",
+        headerTopAccent: "#0f2952",
+        badgeBg: "#0f2952",
+        badgeColor: "#ffffff",
+        badgeBorder: "1px solid #0f2952",
+        sealBg: "#ffffff",
+        sealBorder: "1px solid #0f2952",
+        sealShadow: "none",
+        crestBg: "#f1f5f9",
+        crestBorder: "1px solid #0f2952",
+        crestColor: "#0f2952",
+        drTextColor: "#0f2952",
+        drSubTextColor: "#1e3a8a",
+        drPillBg: "#f1f5f9",
+        drPillColor: "#0f2952",
+        drPillBorder: "1px solid #cbd5e1",
+        pageNumberBg: "#f1f5f9",
+        pageNumberColor: "#0f2952",
+        pageNumberBorder: "1px solid #cbd5e1",
+      };
     case "exam":
       return {
         accentColor: "#0f172a",
@@ -1031,7 +1061,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const studentStripHtml = useMemo(() => {
     const theme = getThemeConfig(settings.templateStyle);
     const isRtl = settings.contentDir === "rtl";
-    if (settings.templateStyle === "exam") {
+    if (settings.templateStyle === "exam" || settings.templateStyle === "booklet") {
       return `<div style="border-bottom:1px solid ${theme.cardBorderColor};padding:1.2mm 0 2mm;display:grid;grid-template-columns:1.5fr 1fr 1fr 0.9fr;gap:2.5mm;font-size:8.5pt;color:#0f172a;margin-bottom:3.2mm;font-weight:600;">
         <div>${isRtl ? "الاسم:" : "Name:"} <span style="display:inline-block;width:28mm;border-bottom:1px dotted #64748b;"></span></div>
         <div>${isRtl ? "المجموعة:" : "Group:"} <span style="display:inline-block;width:18mm;border-bottom:1px dotted #64748b;"></span></div>
@@ -1106,8 +1136,12 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     const densityConfig = getDensityMetrics(settings.density);
 
+    const isBooklet = settings.templateStyle === "booklet";
+
     const sectionBannerHtml = sectionHeader
-      ? `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(sectionHeader)}</div>`
+      ? isBooklet
+        ? `<div style="margin-top:2.2mm;margin-bottom:${Math.max(1.2, densityConfig.qGap - 0.3)}mm;padding:1.4mm 3mm;background:#0f2952;border-radius:1.4mm;font-size:0.95em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;display:flex;align-items:center;justify-content:space-between;"><span>${escapeMemoHtml(sectionHeader)}</span><span style="font-size:0.78em;font-weight:600;color:#e2e8f0;">${settings.contentDir === "rtl" ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</span></div>`
+        : `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;">${escapeMemoHtml(sectionHeader)}</div>`
       : "";
 
     if (q.type === "TEXT") {
@@ -1138,21 +1172,42 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           : "grid-template-columns: 1fr;";
 
     const optionsHtml = opts.length
-      ? `<div style="display:grid;${colStyle}gap:${densityConfig.gap};margin-top:1.4mm;width:100%;direction:${stmtDir};">
-          ${opts
-        .map((o, i) => {
-          const cleanOptText = String(o.text || "").trim();
-          const letter = stmtIsArabic
-            ? (ARABIC_LETTERS[i] ?? i + 1)
-            : (ENGLISH_LETTERS[i] ?? String.fromCharCode(65 + i));
-          return `
-            <div style="display:flex;gap:1.4mm;align-items:baseline;break-inside:avoid;direction:${stmtDir};text-align:${stmtAlign};width:100%;">
-              <span style="font:700 0.92em Tahoma,Arial,sans-serif;color:${theme.accentColor};flex-shrink:0;">${letter})</span>
-              <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.48;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanOptText)}</span>
-            </div>`;
-        })
-        .join("")}
-        </div>`
+      ? isBooklet && q.type === "TRUE_FALSE"
+        ? `<div style="margin-top:0.9mm;font-size:0.84em;color:#475569;direction:${stmtDir};text-align:${stmtAlign};display:flex;align-items:center;justify-content:space-between;gap:2mm;">
+            ${!settings.showAnswers ? `<span style="white-space:nowrap;">${stmtIsArabic ? "التصحيح / التبرير:" : "Reason:"}</span><span style="flex:1;border-bottom:0.75px dotted #94a3b8;height:3.2mm;"></span>` : ""}
+            <span style="font-weight:700;color:#0f2952;white-space:nowrap;">( &nbsp;&nbsp;&nbsp; )</span>
+          </div>`
+        : isBooklet && q.type === "MCQ"
+          ? `<div style="display:grid;${colStyle}border:0.75px solid #cbd5e1;border-radius:0.8mm;overflow:hidden;margin-top:1mm;width:100%;direction:${stmtDir};background:#ffffff;">
+              ${opts
+                .map((o, i) => {
+                  const cleanOptText = String(o.text || "").trim();
+                  const letter = stmtIsArabic
+                    ? (ARABIC_LETTERS[i] ?? i + 1)
+                    : (ENGLISH_LETTERS[i] ?? String.fromCharCode(65 + i));
+                  return `
+                    <div style="display:flex;gap:1.3mm;align-items:baseline;break-inside:avoid;direction:${stmtDir};text-align:${stmtAlign};width:100%;padding:0.85mm 2mm;border:0.4px solid #e2e8f0;box-sizing:border-box;">
+                      <span style="font:700 0.9em Tahoma,Arial,sans-serif;color:#0f2952;flex-shrink:0;">${letter})</span>
+                      <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:500;line-height:1.35;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanOptText)}</span>
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+          : `<div style="display:grid;${colStyle}gap:${densityConfig.gap};margin-top:1.4mm;width:100%;direction:${stmtDir};">
+              ${opts
+                .map((o, i) => {
+                  const cleanOptText = String(o.text || "").trim();
+                  const letter = stmtIsArabic
+                    ? (ARABIC_LETTERS[i] ?? i + 1)
+                    : (ENGLISH_LETTERS[i] ?? String.fromCharCode(65 + i));
+                  return `
+                    <div style="display:flex;gap:1.4mm;align-items:baseline;break-inside:avoid;direction:${stmtDir};text-align:${stmtAlign};width:100%;">
+                      <span style="font:700 0.92em Tahoma,Arial,sans-serif;color:${theme.accentColor};flex-shrink:0;">${letter})</span>
+                      <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.48;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanOptText)}</span>
+                    </div>`;
+                })
+                .join("")}
+            </div>`
       : "";
 
     const effectiveEssayLines = q.customEssayLines ?? settings.essayLines ?? 4;
@@ -1413,13 +1468,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const p1HeaderMeasuredH = useMemo(() => {
     if (!settings.headerEnabled) return 0;
     const badgeText =
-      settings.templateStyle === "exam"
-        ? "ورقة اختبار رسمي"
-        : settings.templateStyle === "tech"
-          ? "بنك الأسئلة والتقييمات"
-          : settings.templateStyle === "emerald"
-            ? "التقييم الشامل والتدريبات"
-            : "مذكرة تدريبات وبنك أسئلة";
+      settings.templateStyle === "booklet"
+        ? "بوكلت اختبار مضغوط"
+        : settings.templateStyle === "exam"
+          ? "ورقة اختبار رسمي"
+          : settings.templateStyle === "tech"
+            ? "بنك الأسئلة والتقييمات"
+            : settings.templateStyle === "emerald"
+              ? "التقييم الشامل والتدريبات"
+              : "مذكرة تدريبات وبنك أسئلة";
     const cleanTitle = escapeMemoHtml(sanitizeMemoText(settings.headerText));
     const cleanSub = escapeMemoHtml(sanitizeMemoText(settings.subHeaderText));
 
@@ -2425,13 +2482,15 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
         const isTwoCol = settings.layoutColumns === 2;
         const isRtlDoc = settings.contentDir === "rtl";
         const badgeText =
-          settings.templateStyle === "exam"
-            ? "ورقة اختبار رسمي"
-            : settings.templateStyle === "tech"
-              ? "بنك الأسئلة والتقييمات"
-              : settings.templateStyle === "emerald"
-                ? "التقييم الشامل والتدريبات"
-                : "مذكرة تدريبات وبنك أسئلة";
+          settings.templateStyle === "booklet"
+            ? "بوكلت اختبار مضغوط"
+            : settings.templateStyle === "exam"
+              ? "ورقة اختبار رسمي"
+              : settings.templateStyle === "tech"
+                ? "بنك الأسئلة والتقييمات"
+                : settings.templateStyle === "emerald"
+                  ? "التقييم الشامل والتدريبات"
+                  : "مذكرة تدريبات وبنك أسئلة";
 
         const firstContentPageIdx = pages.findIndex((p) => p.pageKind !== "cover" && p.pageKind !== "toc");
         const rawWmLogo = (settings.watermarkLogoUrl || "/logo.webp").trim();
@@ -4304,6 +4363,7 @@ ${htmlChunks.join("")}
                   {(
                     [
                       { id: "minimal", label: "بسيط وأنيق" },
+                      { id: "booklet", label: "بوكلت مضغوط" },
                       { id: "exam", label: "اختبار رسمي" },
                       { id: "tech", label: "أزرق هادئ" },
                       { id: "emerald", label: "أخضر أكاديمي" },
@@ -4631,7 +4691,7 @@ ${htmlChunks.join("")}
                         showFooter: true,
                       }))
                     }
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${!settings.studentFields
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${!settings.studentFields && settings.templateStyle !== "booklet"
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-foreground hover:border-primary/50"
                       }`}
@@ -4652,12 +4712,46 @@ ${htmlChunks.join("")}
                         showFooter: true,
                       }))
                     }
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${settings.studentFields
+                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${settings.studentFields && settings.templateStyle !== "booklet"
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-background text-foreground hover:border-primary/50"
                       }`}
                   >
                     وضع ورقة اختبار
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        templateStyle: "booklet",
+                        groupByLesson: false,
+                        numberingStyle: "per_type",
+                        density: "compact",
+                        optionLayout: "two",
+                        essayLines: 3,
+                        fontSize: 9.8,
+                        lineHeight: 1.38,
+                        topMm: 9,
+                        continuationTopMm: 8,
+                        bottomMm: 9,
+                        rightMm: 10,
+                        leftMm: 10,
+                        studentFields: true,
+                        showDocTypeBadge: true,
+                        showTopBrandLine: true,
+                        showMainTitle: true,
+                        showSubHeader: true,
+                        showFooter: true,
+                        _v2Margins: true,
+                      }))
+                    }
+                    className={`col-span-2 rounded-lg border px-2.5 py-2 text-[11px] font-black transition-all cursor-pointer ${settings.templateStyle === "booklet"
+                        ? "border-[#0f2952] bg-[#0f2952] text-white shadow-xs"
+                        : "border-[#0f2952]/35 bg-[#0f2952]/5 text-[#0f2952] dark:text-blue-200 dark:border-blue-400/40 hover:bg-[#0f2952]/10"
+                      }`}
+                  >
+                    بوكلت مضغوط (فصل الاختياري / صح وغلط / المقالي بدون فراغات)
                   </button>
                 </div>
 
@@ -5740,13 +5834,15 @@ ${htmlChunks.join("")}
                 const isTwoCol = settings.layoutColumns === 2;
                 const theme = getThemeConfig(settings.templateStyle);
                 const badgeText =
-                  settings.templateStyle === "exam"
-                    ? "ورقة اختبار رسمي"
-                    : settings.templateStyle === "tech"
-                      ? "بنك الأسئلة والتقييمات"
-                      : settings.templateStyle === "emerald"
-                        ? "التقييم الشامل والتدريبات"
-                        : "مذكرة تدريبات وبنك أسئلة";
+                  settings.templateStyle === "booklet"
+                    ? "بوكلت اختبار مضغوط"
+                    : settings.templateStyle === "exam"
+                      ? "ورقة اختبار رسمي"
+                      : settings.templateStyle === "tech"
+                        ? "بنك الأسئلة والتقييمات"
+                        : settings.templateStyle === "emerald"
+                          ? "التقييم الشامل والتدريبات"
+                          : "مذكرة تدريبات وبنك أسئلة";
 
                 const topPaddingMm = isCoverPage ? 12 : isP1 ? region.top : region.contTop;
 
