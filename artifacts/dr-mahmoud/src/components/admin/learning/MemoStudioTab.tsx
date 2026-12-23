@@ -67,7 +67,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { compareUnitLesson, fisherYatesShuffle, parseLessonSortOrder, parseUnitSortOrder } from "./test-bank/types";
+import { compareUnitLesson, parseLessonSortOrder, parseUnitSortOrder, pickDiverseQuestions } from "./test-bank/types";
 
 interface QuizQuestion {
   id?: string;
@@ -3304,6 +3304,8 @@ ${htmlChunks.join("")}
 
       const fetchedQuestions: any[] = [];
       const seenTexts = new Set<string>();
+      const globalConceptCounts = new Map<string, number>();
+      const globalTokenSets: Array<Set<string>> = [];
       const shortfalls: string[] = [];
 
       // Fetch all requested (lesson × type) batches in parallel to eliminate request waterfall
@@ -3344,25 +3346,30 @@ ${htmlChunks.join("")}
             return detected === task.type;
           });
 
-          const shuffled = fisherYatesShuffle(matching);
-          for (const item of shuffled) {
-            if (pickedForTask >= task.count) break;
-            const qObj = item.question || item;
-            const rawKey = (
-              qObj.statement ||
-              qObj.prompt ||
-              qObj.text ||
-              item.statement ||
-              item.prompt ||
-              ""
-            ).trim();
-            const textKey = normalizeQuestionKey(rawKey);
-            if (textKey && !seenTexts.has(textKey)) {
-              pickedForTask += 1;
-              seenTexts.add(textKey);
-              fetchedQuestions.push(item);
-            }
-          }
+          const picked = pickDiverseQuestions(matching, task.count, {
+            getText: (item) => {
+              const qObj = item.question || item;
+              return (
+                qObj.statement ||
+                qObj.prompt ||
+                qObj.text ||
+                item.statement ||
+                item.prompt ||
+                ""
+              ).trim();
+            },
+            getConcept: (item) => {
+              const qObj = item.question || item;
+              return String(qObj.concept || item.concept || "").trim();
+            },
+            seenTexts,
+            normalizeTextKey: normalizeQuestionKey,
+            globalConceptCounts,
+            globalTokenSets,
+            similarityThreshold: 0.45,
+          });
+          pickedForTask = picked.length;
+          fetchedQuestions.push(...picked);
         }
         if (pickedForTask < task.count) {
           const typeLabel =
