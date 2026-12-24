@@ -65,13 +65,16 @@ function buildMatchSet(scope: LocalGameScope, count = 6): MatchPair[] {
         : KHOLASA_TRICKS_AR.filter((s) => s.materialId === scope);
   const safeSheets = sheets.length > 0 ? sheets : KHOLASA_TRICKS_AR;
   const raw: Array<{ term: string; desc: string }> = [];
-  const seen = new Set<string>();
+  const seenTerms = new Set<string>();
+  const seenDescs = new Set<string>();
   for (const s of safeSheets) {
     for (const t of s.triggers) {
       const term = t.pick.trim();
-      if (!term || seen.has(term)) continue;
-      seen.add(term);
-      raw.push({ term, desc: t.ifSee.trim() });
+      const desc = t.ifSee.trim();
+      if (!term || !desc || seenTerms.has(term) || seenDescs.has(desc)) continue;
+      seenTerms.add(term);
+      seenDescs.add(desc);
+      raw.push({ term, desc });
     }
   }
   return shuffle(raw)
