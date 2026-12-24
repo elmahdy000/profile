@@ -7150,12 +7150,29 @@ router.get("/learning/duels/:id/result", requireStudent, requireDuelsAccess, asy
 });
 
 // ── 10. Phase 4: Teacher / Admin Duels Analytics Dashboard ───────────────────
+const adminAnalyticsCache = new Map<string, { ts: number; data: unknown }>();
+const ADMIN_ANALYTICS_CACHE_TTL_MS = 60_000;
+
 router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
   try {
     const trackFilter = String(req.query.track || "all").trim();
     const subjectFilter = String(req.query.subject || "").trim();
+    const cacheKey = `${trackFilter}::${subjectFilter}`;
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
 
-    const [profiles, progressRows, allDuels, answersWithQb] = await Promise.all([
+    if (!forceRefresh) {
+      const cached = adminAnalyticsCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < ADMIN_ANALYTICS_CACHE_TTL_MS) {
+        res.json(cached.data);
+        return;
+      }
+    }
+
+    const answerConds = [eq(studentsTable.status, "approved")];
+    if (trackFilter !== "all") answerConds.push(eq(duelsTable.track, trackFilter));
+    if (subjectFilter) answerConds.push(eq(duelsTable.subject, subjectFilter));
+
+    const [profiles, progressRows, allDuels, answerSummaryRows, missedAggRows] = await Promise.all([
       db
         .select({
           studentId: duelProfilesTable.studentId,
@@ -7191,22 +7208,52 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
         .from(duelLessonProgressTable)
         .innerJoin(studentsTable, eq(duelLessonProgressTable.studentId, studentsTable.id))
         .where(eq(studentsTable.status, "approved")),
-      db.select().from(duelsTable),
+      // CRITICAL PERF FIX: Never select question_snapshot JSONB blob here!
       db
         .select({
-          questionBankId: duelAnswersTable.questionBankId,
-          isCorrect: duelAnswersTable.isCorrect,
-          duelTrack: duelsTable.track,
-          duelSubject: duelsTable.subject,
-          unit: questionBankTable.unit,
-          lesson: questionBankTable.lesson,
-          question: questionBankTable.question,
+          id: duelsTable.id,
+          mode: duelsTable.mode,
+          status: duelsTable.status,
+          track: duelsTable.track,
+          subject: duelsTable.subject,
+          unit: duelsTable.unit,
+          lesson: duelsTable.lesson,
+          totalQuestions: duelsTable.totalQuestions,
+          challengerId: duelsTable.challengerId,
+          opponentId: duelsTable.opponentId,
+          winnerId: duelsTable.winnerId,
+          createdAt: duelsTable.createdAt,
+          finishedAt: duelsTable.finishedAt,
+        })
+        .from(duelsTable),
+      // Aggregate total/correct answers directly in PostgreSQL instead of pulling every row into Node RAM
+      db
+        .select({
+          totalAnswers: sql<number>`count(*)::int`,
+          correctAnswers: sql<number>`coalesce(sum(case when ${duelAnswersTable.isCorrect} then 1 else 0 end), 0)::int`,
         })
         .from(duelAnswersTable)
         .innerJoin(studentsTable, eq(duelAnswersTable.studentId, studentsTable.id))
         .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
-        .leftJoin(questionBankTable, eq(duelAnswersTable.questionBankId, questionBankTable.id))
-        .where(eq(studentsTable.status, "approved")),
+        .where(and(...answerConds)),
+      // Aggregate top 15 missed questionBankIds in PostgreSQL, then join question_bank for ONLY those 15 rows
+      db
+        .select({
+          questionBankId: duelAnswersTable.questionBankId,
+          totalAttempts: sql<number>`count(*)::int`,
+          wrongCount: sql<number>`coalesce(sum(case when not ${duelAnswersTable.isCorrect} then 1 else 0 end), 0)::int`,
+        })
+        .from(duelAnswersTable)
+        .innerJoin(studentsTable, eq(duelAnswersTable.studentId, studentsTable.id))
+        .innerJoin(duelsTable, eq(duelAnswersTable.duelId, duelsTable.id))
+        .where(and(...answerConds, sql`${duelAnswersTable.questionBankId} IS NOT NULL`))
+        .groupBy(duelAnswersTable.questionBankId)
+        .having(sql`sum(case when not ${duelAnswersTable.isCorrect} then 1 else 0 end) > 0`)
+        .orderBy(
+          sql`sum(case when not ${duelAnswersTable.isCorrect} then 1 else 0 end) desc`,
+          sql`sum(case when not ${duelAnswersTable.isCorrect} then 1 else 0 end)::float / greatest(count(*), 1) desc`,
+        )
+        .limit(15),
     ]);
 
     const matchFilters = (row: { track?: string | null; subject?: string | null }) => {
@@ -7218,9 +7265,6 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
     const filteredProfiles = profiles.filter(matchFilters);
     const filteredProgress = progressRows.filter(matchFilters);
     const filteredDuels = allDuels.filter(matchFilters);
-    const filteredAnswers = answersWithQb.filter((a) =>
-      matchFilters({ track: a.duelTrack, subject: a.duelSubject }),
-    );
 
     const subjects = Array.from(
       new Set([
@@ -7230,8 +7274,8 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
     );
 
     // 1. Summary KPIs
-    const totalAnswers = filteredAnswers.length;
-    const correctAnswers = filteredAnswers.filter((a) => a.isCorrect).length;
+    const totalAnswers = answerSummaryRows[0]?.totalAnswers ?? 0;
+    const correctAnswers = answerSummaryRows[0]?.correctAnswers ?? 0;
     const avgAccuracyPercent =
       totalAnswers > 0 ? Math.round((correctAnswers / totalAnswers) * 100) : 0;
 
@@ -7330,47 +7374,41 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
         severity: (r.duelsPlayed >= 3 || r.bestScore === 0 ? "high" : "medium") as "high" | "medium",
       }));
 
-    // 4. Most-missed questions across duels
-    const qMap = new Map<
-      number,
-      {
-        questionBankId: number;
-        prompt: string;
-        questionType: string;
-        unit: string;
-        lesson: string;
-        wrongCount: number;
-        totalAttempts: number;
-      }
-    >();
+    // 4. Most-missed questions across duels (fetch question JSONB for ONLY the top 15 IDs)
+    const missedIds = missedAggRows
+      .map((r) => r.questionBankId)
+      .filter((id): id is number => typeof id === "number" && id > 0);
+    const missedQbRows =
+      missedIds.length > 0
+        ? await db
+            .select({
+              id: questionBankTable.id,
+              unit: questionBankTable.unit,
+              lesson: questionBankTable.lesson,
+              question: questionBankTable.question,
+            })
+            .from(questionBankTable)
+            .where(inArray(questionBankTable.id, missedIds))
+        : [];
+    const qbById = new Map(missedQbRows.map((q) => [q.id, q]));
 
-    for (const ans of filteredAnswers) {
-      if (!ans.questionBankId) continue;
-      let qBucket = qMap.get(ans.questionBankId);
-      if (!qBucket) {
-        qBucket = {
-          questionBankId: ans.questionBankId,
-          prompt: ans.question?.prompt ?? "سؤال من بنك الأسئلة",
-          questionType: ans.question?.questionType ?? "mcq",
-          unit: ans.unit ?? ans.question?.unit ?? "—",
-          lesson: ans.lesson ?? ans.question?.lesson ?? "—",
-          wrongCount: 0,
-          totalAttempts: 0,
+    const mostMissedQuestions = missedAggRows
+      .filter((r): r is { questionBankId: number; totalAttempts: number; wrongCount: number } =>
+        typeof r.questionBankId === "number",
+      )
+      .map((r) => {
+        const qb = qbById.get(r.questionBankId);
+        return {
+          questionBankId: r.questionBankId,
+          prompt: qb?.question?.prompt ?? "سؤال من بنك الأسئلة",
+          questionType: qb?.question?.questionType ?? "mcq",
+          unit: qb?.unit ?? qb?.question?.unit ?? "—",
+          lesson: qb?.lesson ?? qb?.question?.lesson ?? "—",
+          wrongCount: r.wrongCount,
+          totalAttempts: r.totalAttempts,
+          missRatePercent: Math.round((r.wrongCount / Math.max(1, r.totalAttempts)) * 100),
         };
-        qMap.set(ans.questionBankId, qBucket);
-      }
-      qBucket.totalAttempts += 1;
-      if (!ans.isCorrect) qBucket.wrongCount += 1;
-    }
-
-    const mostMissedQuestions = Array.from(qMap.values())
-      .filter((q) => q.wrongCount > 0)
-      .map((q) => ({
-        ...q,
-        missRatePercent: Math.round((q.wrongCount / Math.max(1, q.totalAttempts)) * 100),
-      }))
-      .sort((a, b) => b.wrongCount - a.wrongCount || b.missRatePercent - a.missRatePercent)
-      .slice(0, 15);
+      });
 
     const duelsPublicEnabled = await getDuelsPublicEnabled();
 
@@ -7596,7 +7634,7 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       };
     });
 
-    res.json({
+    const responsePayload = {
       subjects,
       duelsPublicEnabled,
       summary: {
@@ -7690,7 +7728,10 @@ router.get("/admin/duels/analytics", requireAdmin, async (req, res, next) => {
       lessonUnlocks,
       stuckStudents,
       mostMissedQuestions,
-    });
+    };
+
+    adminAnalyticsCache.set(cacheKey, { ts: Date.now(), data: responsePayload });
+    res.json(responsePayload);
   } catch (err) {
     next(err);
   }
