@@ -226,13 +226,16 @@ async function buildFrozenRoundQuestions(
     return true;
   });
 
-  // Deduplicate by normalized prompt
+  // Deduplicate strictly by both row ID and normalized prompt
+  const seenIds = new Set<number>();
   const seenPrompts = new Set<string>();
   const fresh: typeof eligible = [];
   const reused: typeof eligible = [];
   for (const row of fisherYatesShuffle(eligible)) {
+    if (seenIds.has(row.id)) continue;
     const promptKey = normalizeQuestionPrompt(String(row.question?.prompt || ""));
     if (!promptKey || seenPrompts.has(promptKey)) continue;
+    seenIds.add(row.id);
     seenPrompts.add(promptKey);
     if (excludeIds.has(row.id)) reused.push(row);
     else fresh.push(row);

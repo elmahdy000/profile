@@ -6105,11 +6105,16 @@ export function DuelsTab({
         <button
           type="button"
           onClick={() => setView("tournaments")}
-          className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/40 p-3.5 flex items-center justify-between gap-3 shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+          className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/35 p-3.5 flex items-center justify-between gap-3 shadow-md transition-all active:scale-[0.99] cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-11 w-11 rounded-xl bg-[#F4B740]/20 border border-[#F4B740]/40 grid place-items-center shrink-0">
-              <Trophy className="h-6 w-6 text-[#F4B740]" />
+            <div className="h-12 w-12 rounded-xl bg-[#081128] border border-[#F4B740]/40 overflow-hidden shrink-0 shadow-inner">
+              <img
+                src="/images/tournaments/arena-crest.webp"
+                alt="ساحة الأبطال"
+                className="h-full w-full object-cover"
+                loading="lazy"
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
