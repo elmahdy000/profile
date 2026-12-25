@@ -1,12 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Award,
   Bell,
   BookOpen,
+  Calendar,
+  Check,
   CheckCircle2,
   Clock,
+  Crown,
   HelpCircle,
+  Layers,
   Loader2,
+  Medal,
   Play,
   Plus,
   Send,
@@ -26,8 +35,9 @@ interface TournamentsAdminTabProps {
 interface AdminTournamentRow {
   id: number;
   title: string;
+  description?: string;
   track: string;
-  format: string;
+  format: "classic" | "speed" | "accuracy";
   scopeType: string;
   scopeUnit: string | null;
   scopeLesson: string | null;
@@ -49,6 +59,20 @@ interface ScopeResponse {
     count: number;
     lessons: Array<{ lesson: string; count: number }>;
   }>;
+}
+
+interface HofEntry {
+  id: number;
+  tournamentId: number;
+  tournamentTitle: string;
+  track: string;
+  format: string;
+  championTitle: string;
+  totalParticipants: number;
+  crownedAt: string;
+  champion: { id: number; name: string } | null;
+  runnerUp: { id: number; name: string } | null;
+  thirdPlace: { id: number; name: string } | null;
 }
 
 interface MonitorResponse {
@@ -98,58 +122,129 @@ interface MonitorResponse {
   }>;
 }
 
+type FilterTab = "all" | "active" | "upcoming" | "draft" | "completed" | "hof";
+type WizardStep = 1 | 2 | 3 | 4 | 5;
+
+const MODE_CARDS: Array<{
+  id: "classic" | "speed" | "accuracy";
+  titleAr: string;
+  titleEn: string;
+  desc: string;
+  defaultSec: number;
+  img: string;
+  imgBg: string;
+}> = [
+  {
+    id: "classic",
+    titleAr: "متوازنة",
+    titleEn: "Classic",
+    desc: "توازن مثالي بين الدقة وسرعة الإجابة",
+    defaultSec: 20,
+    img: "/images/tournaments/champions-trophy.webp",
+    imgBg: "bg-[#0B1533]",
+  },
+  {
+    id: "speed",
+    titleAr: "السرعة",
+    titleEn: "Speed",
+    desc: "أعلى نقاط لأسرع إجابة صحيحة",
+    defaultSec: 15,
+    img: "/images/games/icon-sprint.webp",
+    imgBg: "bg-white",
+  },
+  {
+    id: "accuracy",
+    titleAr: "الدقة",
+    titleEn: "Accuracy",
+    desc: "الأولوية لعدد الإجابات الصحيحة",
+    defaultSec: 45,
+    img: "/images/tournaments/arena-crest.webp",
+    imgBg: "bg-[#0B1533]",
+  },
+];
+
+const WIZARD_STEPS: Array<{ id: WizardStep; num: string; title: string }> = [
+  { id: 1, num: "01", title: "البيانات الأساسية" },
+  { id: 2, num: "02", title: "المحتوى الدراسي" },
+  { id: 3, num: "03", title: "نظام المنافسة" },
+  { id: 4, num: "04", title: "المواعيد والجوائز" },
+  { id: 5, num: "05", title: "المراجعة والنشر" },
+];
+
 const FORMAT_AR: Record<string, string> = {
   classic: "متوازنة",
   speed: "السرعة",
   accuracy: "الدقة",
 };
 
-const SCOPE_AR: Record<string, string> = {
-  all: "المنهج كله",
-  unit: "وحدة كاملة",
-  lesson: "درس محدد",
-};
-
-const STATUS_AR: Record<string, { label: string; cls: string }> = {
+const STATUS_META: Record<
+  string,
+  { label: string; cls: string; progress: number }
+> = {
   draft: {
     label: "مسودة",
-    cls: "bg-slate-500/12 text-slate-700 dark:text-slate-300 border border-slate-500/20",
+    cls: "bg-slate-100 text-slate-700 border border-slate-200",
+    progress: 12,
   },
   registration_open: {
-    label: "تسجيل مفتوح",
-    cls: "bg-[#16A36A]/12 text-[#16A36A] border border-[#16A36A]/25",
+    label: "التسجيل مفتوح",
+    cls: "bg-[#10B981]/10 text-[#059669] border border-[#10B981]/25",
+    progress: 30,
   },
   registration_closed: {
-    label: "تسجيل مغلق",
-    cls: "bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/25",
+    label: "بانتظار التصفيات",
+    cls: "bg-[#F5B800]/15 text-amber-800 border border-[#F5B800]/35",
+    progress: 45,
   },
   qualifiers: {
-    label: "التصفيات",
-    cls: "bg-[#FF7816]/12 text-[#FF7816] border border-[#FF7816]/25",
+    label: "جولة التصفيات",
+    cls: "bg-[#2563EB]/10 text-[#2563EB] border border-[#2563EB]/25",
+    progress: 62,
   },
   knockout: {
     label: "خروج المغلوب",
-    cls: "bg-[#1746E8]/12 text-[#1746E8] border border-[#1746E8]/25",
+    cls: "bg-[#0B1533] text-[#F5B800] border border-[#0B1533]",
+    progress: 82,
   },
   completed: {
     label: "مكتملة",
-    cls: "bg-[#F4B740]/20 text-amber-800 dark:text-amber-300 border border-[#F4B740]/40",
+    cls: "bg-[#F5B800]/20 text-amber-900 border border-[#F5B800]/45",
+    progress: 100,
   },
   cancelled: {
     label: "ملغاة",
-    cls: "bg-[#DC3545]/12 text-[#DC3545] border border-[#DC3545]/25",
+    cls: "bg-red-50 text-red-700 border border-red-200",
+    progress: 0,
   },
 };
+
+function formatCountdownShort(iso: string): string {
+  const diff = new Date(iso).getTime() - Date.now();
+  if (diff <= 0) return "انتهى الوقت";
+  const hrs = Math.floor(diff / 3_600_000);
+  const mins = Math.floor((diff % 3_600_000) / 60_000);
+  if (hrs >= 24) {
+    const d = Math.floor(hrs / 24);
+    return `${d} يوم · ${hrs % 24} س`;
+  }
+  return `${hrs} س · ${mins} د`;
+}
 
 export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const { toast } = useToast();
   const [list, setList] = useState<AdminTournamentRow[]>([]);
+  const [hof, setHof] = useState<HofEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [filterTab, setFilterTab] = useState<FilterTab>("all");
 
-  // Create Form State
+  // Wizard Mode (when open, "بطولة جديدة" button hides!)
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [step, setStep] = useState<WizardStep>(1);
+
+  // Wizard Form Fields
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [track, setTrack] = useState<"ar" | "en">("ar");
   const [format, setFormat] = useState<"classic" | "speed" | "accuracy">("classic");
   const [scopeType, setScopeType] = useState<"all" | "unit" | "lesson">("all");
@@ -162,6 +257,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [questionsPerRound, setQuestionsPerRound] = useState(10);
   const [perQuestionSec, setPerQuestionSec] = useState(20);
   const [roundWindowHours, setRoundWindowHours] = useState(24);
+  const [thirdPlaceEnabled, setThirdPlaceEnabled] = useState(true);
   const [rewardTitle, setRewardTitle] = useState("بطل الأسبوع");
   const [regHours, setRegHours] = useState(24);
   const [creating, setCreating] = useState(false);
@@ -174,8 +270,14 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi<{ tournaments: AdminTournamentRow[] }>("/api/admin/tournaments");
-      setList(res.tournaments || []);
+      const [tRes, hRes] = await Promise.all([
+        adminApi<{ tournaments: AdminTournamentRow[] }>("/api/admin/tournaments"),
+        adminApi<{ entries: HofEntry[] }>("/api/admin/tournaments/hall-of-fame").catch(() => ({
+          entries: [],
+        })),
+      ]);
+      setList(tRes.tournaments || []);
+      setHof(hRes.entries || []);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -190,9 +292,9 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     void load();
   }, [load]);
 
-  // Load real curriculum scopes when create drawer is open or track changes
+  // Fetch real curriculum scopes when wizard opens or track changes
   useEffect(() => {
-    if (!showCreate) return;
+    if (!wizardOpen) return;
     let cancelled = false;
     setLoadingScopes(true);
     adminApi<ScopeResponse>(`/api/admin/tournaments/scopes?track=${track}`)
@@ -211,7 +313,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [showCreate, track, adminApi]);
+  }, [wizardOpen, track, adminApi]);
 
   const selectedUnitObj = scopes?.units.find((u) => u.unit === scopeUnit);
   const availableQuestions =
@@ -221,60 +323,137 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
         ? (selectedUnitObj?.count ?? 0)
         : (selectedUnitObj?.lessons.find((l) => l.lesson === scopeLesson)?.count ?? 0);
 
-  const handleCreate = async () => {
+  // Executive KPIs computed from real DB rows
+  const kpis = useMemo(() => {
+    const active = list.filter(
+      (t) =>
+        t.status === "registration_open" ||
+        t.status === "qualifiers" ||
+        t.status === "knockout",
+    ).length;
+    const totalParticipants = list.reduce((sum, t) => sum + (t.registeredCount || 0), 0);
+    const liveKnockout = list.filter(
+      (t) => t.status === "qualifiers" || t.status === "knockout",
+    ).length;
+    const awaitingAction = list.filter(
+      (t) => t.status === "draft" || t.status === "registration_closed",
+    ).length;
+    return { active, totalParticipants, liveKnockout, awaitingAction };
+  }, [list]);
+
+  // Filtered list by active tab
+  const filteredList = useMemo(() => {
+    switch (filterTab) {
+      case "active":
+        return list.filter(
+          (t) => t.status === "qualifiers" || t.status === "knockout",
+        );
+      case "upcoming":
+        return list.filter(
+          (t) =>
+            t.status === "registration_open" || t.status === "registration_closed",
+        );
+      case "draft":
+        return list.filter((t) => t.status === "draft");
+      case "completed":
+        return list.filter(
+          (t) => t.status === "completed" || t.status === "cancelled",
+        );
+      default:
+        return list;
+    }
+  }, [list, filterTab]);
+
+  const resetWizard = () => {
+    setTitle("");
+    setDescription("");
+    setTrack("ar");
+    setFormat("classic");
+    setScopeType("all");
+    setScopeUnit("");
+    setScopeLesson("");
+    setBracketSize(16);
+    setQuestionsPerRound(10);
+    setPerQuestionSec(20);
+    setRoundWindowHours(24);
+    setThirdPlaceEnabled(true);
+    setRewardTitle("بطل الأسبوع");
+    setRegHours(24);
+    setStep(1);
+    setWizardOpen(false);
+  };
+
+  const canAdvanceFromStep = (s: WizardStep): boolean => {
+    if (s === 1) return Boolean(title.trim());
+    if (s === 2) {
+      if (scopeType === "unit" && !scopeUnit) return false;
+      if (scopeType === "lesson" && (!scopeUnit || !scopeLesson)) return false;
+      if (availableQuestions !== null && availableQuestions < questionsPerRound) return false;
+      return true;
+    }
+    return true;
+  };
+
+  const handleCreate = async (publishNow: boolean) => {
     if (!title.trim()) {
       toast({ variant: "destructive", description: "أدخل اسم البطولة أولاً." });
-      return;
-    }
-    if (scopeType === "unit" && !scopeUnit) {
-      toast({ variant: "destructive", description: "اختر الوحدة المطلوبة أولاً." });
-      return;
-    }
-    if (scopeType === "lesson" && (!scopeUnit || !scopeLesson)) {
-      toast({ variant: "destructive", description: "اختر الوحدة والدرس المطلوبين أولاً." });
+      setStep(1);
       return;
     }
     if (availableQuestions !== null && availableQuestions < questionsPerRound) {
       toast({
         variant: "destructive",
-        description: `عدد الأسئلة المتاحة في هذا النطاق (${availableQuestions}) أقل من المطلوب للجولة (${questionsPerRound}).`,
+        description: `الأسئلة المتاحة (${availableQuestions}) أقل من المطلوب (${questionsPerRound}).`,
       });
+      setStep(2);
       return;
+    }
+    if (publishNow) {
+      const ok = window.confirm(
+        "سيتم نشر البطولة الآن وإرسال إشعار فوري للطلاب المؤهلين. هل أنت متأكد؟",
+      );
+      if (!ok) return;
     }
     setCreating(true);
     try {
       const now = Date.now();
-      await adminApi("/api/admin/tournaments", {
-        method: "POST",
-        body: JSON.stringify({
-          title: title.trim(),
-          track,
-          format,
-          bracketSize,
-          scopeType,
-          scopeUnit: scopeType === "all" ? null : scopeUnit,
-          scopeLesson: scopeType === "lesson" ? scopeLesson : null,
-          questionsPerRound,
-          perQuestionSec,
-          roundWindowHours,
-          rewardTitle: rewardTitle.trim() || "بطل البطولة",
-          registrationOpensAt: new Date(now).toISOString(),
-          registrationClosesAt: new Date(now + regHours * 3_600_000).toISOString(),
-          startsAt: new Date(now + regHours * 3_600_000).toISOString(),
-          thirdPlaceEnabled: true,
-        }),
-      });
-      toast({ title: "تم إنشاء البطولة كمسودة" });
-      setTitle("");
-      setScopeType("all");
-      setScopeUnit("");
-      setScopeLesson("");
-      setShowCreate(false);
+      const created = await adminApi<{ id?: number; tournament?: { id: number } }>(
+        "/api/admin/tournaments",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            title: title.trim(),
+            description: description.trim(),
+            track,
+            format,
+            bracketSize,
+            scopeType,
+            scopeUnit: scopeType === "all" ? null : scopeUnit,
+            scopeLesson: scopeType === "lesson" ? scopeLesson : null,
+            questionsPerRound,
+            perQuestionSec,
+            roundWindowHours,
+            rewardTitle: rewardTitle.trim() || "بطل البطولة",
+            registrationOpensAt: new Date(now).toISOString(),
+            registrationClosesAt: new Date(now + regHours * 3_600_000).toISOString(),
+            startsAt: new Date(now + regHours * 3_600_000).toISOString(),
+            thirdPlaceEnabled,
+          }),
+        },
+      );
+      const newId = created?.tournament?.id ?? created?.id;
+      if (publishNow && newId) {
+        await adminApi(`/api/admin/tournaments/${newId}/publish`, { method: "POST" });
+        toast({ title: "تم إنشاء البطولة ونشرها للطلاب بنجاح" });
+      } else {
+        toast({ title: "تم حفظ البطولة كمسودة بنجاح" });
+      }
+      resetWizard();
       await load();
     } catch (err) {
       toast({
         variant: "destructive",
-        description: err instanceof Error ? err.message : "تعذّر الإنشاء",
+        description: err instanceof Error ? err.message : "تعذّر حفظ البطولة",
       });
     } finally {
       setCreating(false);
@@ -287,17 +466,18 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     okMsg: string,
   ) => {
     if (action === "cancel") {
-      const ok = window.confirm("هل أنت متأكد من إلغاء هذه البطولة؟ لا يمكن التراجع عن الإلغاء.");
-      if (!ok) return;
+      if (!window.confirm("هل أنت متأكد من إلغاء هذه البطولة؟ لا يمكن التراجع.")) return;
+    }
+    if (action === "publish") {
+      if (!window.confirm("سيتم فتح التسجيل وإرسال إشعار فوري لجميع الطلاب المؤهلين. متأكد؟"))
+        return;
     }
     setBusyId(id);
     try {
       await adminApi(`/api/admin/tournaments/${id}/${action}`, { method: "POST" });
       toast({ title: okMsg });
       await load();
-      if (monitorData?.tournament.id === id) {
-        void openMonitor(id);
-      }
+      if (monitorData?.tournament.id === id) void openMonitor(id);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -316,7 +496,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     } catch (err) {
       toast({
         variant: "destructive",
-        description: err instanceof Error ? err.message : "تعذّر تحميل بيانات المتابعة",
+        description: err instanceof Error ? err.message : "تعذّر تحميل المتابعة الحية",
       });
     } finally {
       setMonitorLoading(false);
@@ -346,248 +526,856 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     }
   };
 
-  return (
-    <div className="space-y-4" dir="rtl">
-      {/* Header Card */}
-      <div className="rounded-2xl border border-[#F4B740]/25 bg-[#0B1736] text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-md">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-12 w-12 rounded-xl bg-[#081128] border border-[#F4B740]/35 overflow-hidden shrink-0 shadow-inner">
-            <img
-              src="/images/tournaments/arena-crest.webp"
-              alt="ساحة الأبطال"
-              className="h-full w-full object-cover"
-            />
+  const previewScopeLabel =
+    scopeType === "lesson"
+      ? scopeLesson || "اختر الدرس"
+      : scopeType === "unit"
+        ? scopeUnit || "اختر الوحدة"
+        : "المنهج الكامل";
+
+  const activeModeMeta = MODE_CARDS.find((m) => m.id === format) || MODE_CARDS[0];
+
+  // ── 5-STEP CREATION WIZARD + LIVE PREVIEW (65% / 35%) ───────────────────
+  if (wizardOpen) {
+    return (
+      <div
+        className="space-y-5 font-['Alexandria',sans-serif]"
+        dir="rtl"
+      >
+        {/* Clean Wizard Top Header (NO duplicate "بطولة جديدة" button!) */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 overflow-hidden shrink-0">
+              <img
+                src="/images/tournaments/arena-crest.webp"
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-black text-[#172033]">
+                إنشاء بطولة جديدة
+              </h2>
+              <p className="text-xs font-medium text-slate-500">
+                اضبط الإعدادات في 5 خطوات واضحة وشاهد شكل البطولة لحظياً عند الطالب
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-black text-white">
-              إدارة البطولات — ساحة الأبطال
-            </h2>
-            <p className="text-xs font-medium text-slate-300">
-              إنشاء بطولات على درس أو وحدة أو المنهج كله، متابعة حية للطلاب، وتذكير المتأخرين بضغطة
-            </p>
+          <Button
+            variant="outline"
+            onClick={resetWizard}
+            className="rounded-xl border-slate-200 text-[#172033] font-bold gap-1.5 cursor-pointer"
+          >
+            <ArrowRight className="h-4 w-4" /> العودة للبطولات
+          </Button>
+        </div>
+
+        {/* Stepper Bar */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-2 sm:p-2.5 shadow-xs overflow-x-auto">
+          <div className="flex items-center gap-1.5 min-w-[540px]">
+            {WIZARD_STEPS.map((ws) => {
+              const isCurrent = step === ws.id;
+              const isDone = step > ws.id;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => setStep(ws.id)}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    isCurrent
+                      ? "bg-[#2563EB] text-white shadow-sm"
+                      : isDone
+                        ? "bg-[#10B981]/10 text-[#059669]"
+                        : "text-slate-500 hover:bg-[#F5F7FB]"
+                  }`}
+                >
+                  <span
+                    className={`h-5 w-5 rounded-full text-[10px] font-black grid place-items-center tabular-nums shrink-0 ${
+                      isCurrent
+                        ? "bg-white/20 text-white"
+                        : isDone
+                          ? "bg-[#10B981] text-white"
+                          : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {isDone ? <Check className="h-3 w-3" /> : ws.num}
+                  </span>
+                  <span>{ws.title}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {/* Split Layout: 65% Form / 35% Sticky Live Student Preview */}
+        <div className="grid grid-cols-1 xl:grid-cols-[1.85fr_1fr] gap-5 items-start">
+          {/* RIGHT: 65% Step Content */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 shadow-xs space-y-6">
+            {/* STEP 1 — Basic Info & Visual 3D Mode Cards */}
+            {step === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-base font-black text-[#172033]">
+                    01 — البيانات الأساسية
+                  </h3>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">
+                    حدد اسم البطولة والمسار الدراسي ونظام التنافس
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      اسم البطولة
+                    </label>
+                    <input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="مثال: بطولة الوحدة الثانية — أبطال البرمجة"
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      وصف مختصر (اختياري)
+                    </label>
+                    <input
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="جملة تحفيزية تظهر للطلاب داخل بطاقة البطولة"
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-xs font-bold text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      المسار الدراسي
+                    </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          { id: "ar", label: "مدارس عربي", sub: "بنك الأسئلة العربي" },
+                          { id: "en", label: "مدارس لغات (EN)", sub: "بنك الأسئلة الإنجليزي" },
+                        ] as const
+                      ).map((tr) => (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          onClick={() => setTrack(tr.id)}
+                          className={`p-3 rounded-xl border-2 text-right transition-all cursor-pointer ${
+                            track === tr.id
+                              ? "border-[#2563EB] bg-[#2563EB]/5"
+                              : "border-slate-200 bg-[#F5F7FB] hover:border-slate-300"
+                          }`}
+                        >
+                          <div className="text-sm font-black text-[#172033]">{tr.label}</div>
+                          <div className="text-[11px] font-medium text-slate-500 mt-0.5">
+                            {tr.sub}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Visual Mode Selection Cards */}
+                <div className="space-y-2.5">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    نوع البطولة
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {MODE_CARDS.map((mc) => {
+                      const active = format === mc.id;
+                      return (
+                        <button
+                          key={mc.id}
+                          type="button"
+                          onClick={() => {
+                            setFormat(mc.id);
+                            setPerQuestionSec(mc.defaultSec);
+                          }}
+                          className={`rounded-2xl border-2 p-4 text-center space-y-2.5 transition-all cursor-pointer ${
+                            active
+                              ? "border-[#2563EB] bg-[#2563EB]/5 shadow-sm -translate-y-0.5"
+                              : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <div
+                            className={`h-16 w-16 mx-auto rounded-2xl overflow-hidden border ${
+                              active ? "border-[#2563EB]/40" : "border-slate-200"
+                            } ${mc.imgBg} shadow-xs`}
+                          >
+                            <img
+                              src={mc.img}
+                              alt={mc.titleAr}
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div>
+                            <div className="text-sm font-black text-[#172033]">
+                              {mc.titleAr}
+                            </div>
+                            <div className="text-[10px] font-bold text-[#2563EB] uppercase tracking-wider mt-0.5">
+                              {mc.titleEn}
+                            </div>
+                            <p className="text-[11px] font-medium text-slate-500 mt-1 leading-snug">
+                              {mc.desc}
+                            </p>
+                          </div>
+                          <div className="text-[11px] font-black text-[#0B1533] bg-[#F5F7FB] rounded-full py-1 px-2.5 inline-block tabular-nums">
+                            {mc.defaultSec} ث / سؤال
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2 — Curriculum Scope */}
+            {step === 2 && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-black text-[#172033]">
+                      02 — المحتوى الدراسي
+                    </h3>
+                    <p className="text-xs font-medium text-slate-500 mt-0.5">
+                      اختر هل البطولة على درس محدد أو وحدة كاملة أو المنهج كله
+                    </p>
+                  </div>
+                  <div className="text-xs font-black tabular-nums">
+                    {loadingScopes ? (
+                      <span className="inline-flex items-center gap-1 text-slate-500">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> جاري الفحص...
+                      </span>
+                    ) : availableQuestions !== null ? (
+                      <span
+                        className={`px-3 py-1 rounded-full border ${
+                          availableQuestions >= questionsPerRound
+                            ? "bg-[#10B981]/10 text-[#059669] border-[#10B981]/25"
+                            : "bg-red-50 text-red-700 border-red-200"
+                        }`}
+                      >
+                        المتاح: {availableQuestions} سؤال فريد
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Scope Cards */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      { id: "all", label: "المنهج كله", icon: Layers },
+                      { id: "unit", label: "وحدة كاملة", icon: BookOpen },
+                      { id: "lesson", label: "درس محدد", icon: ShieldCheck },
+                    ] as const
+                  ).map((sc) => {
+                    const Icon = sc.icon;
+                    const active = scopeType === sc.id;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => {
+                          setScopeType(sc.id);
+                          if (sc.id === "all") {
+                            setScopeUnit("");
+                            setScopeLesson("");
+                          }
+                        }}
+                        className={`rounded-2xl border-2 p-3.5 flex flex-col items-center gap-2 transition-all cursor-pointer ${
+                          active
+                            ? "border-[#2563EB] bg-[#2563EB]/5 text-[#2563EB]"
+                            : "border-slate-200 bg-[#F5F7FB] text-slate-600 hover:border-slate-300"
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" />
+                        <span className="text-xs font-black">{sc.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(scopeType === "unit" || scopeType === "lesson") && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      اختر الوحدة
+                    </label>
+                    <select
+                      value={scopeUnit}
+                      onChange={(e) => {
+                        setScopeUnit(e.target.value);
+                        setScopeLesson("");
+                      }}
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033]"
+                    >
+                      <option value="">-- اختر الوحدة --</option>
+                      {(scopes?.units || []).map((u) => (
+                        <option key={u.unit} value={u.unit}>
+                          {u.unit} ({u.count} سؤال فريد)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {scopeType === "lesson" && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      اختر الدرس
+                    </label>
+                    <select
+                      value={scopeLesson}
+                      onChange={(e) => setScopeLesson(e.target.value)}
+                      disabled={!scopeUnit}
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033] disabled:opacity-50"
+                    >
+                      <option value="">-- اختر الدرس --</option>
+                      {(selectedUnitObj?.lessons || []).map((l) => (
+                        <option key={l.lesson} value={l.lesson}>
+                          {l.lesson} ({l.count} سؤال فريد)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      عدد الأسئلة في كل جولة
+                    </label>
+                    <span className="text-sm font-black text-[#2563EB] tabular-nums">
+                      {questionsPerRound} سؤال
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-2">
+                    {[5, 10, 15, 20, 25].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => setQuestionsPerRound(cnt)}
+                        className={`h-10 rounded-xl border font-black text-xs tabular-nums transition-all cursor-pointer ${
+                          questionsPerRound === cnt
+                            ? "border-[#2563EB] bg-[#2563EB] text-white"
+                            : "border-slate-200 bg-[#F5F7FB] text-[#172033] hover:border-slate-300"
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    يتم اختيار الأسئلة تلقائياً بدون تكرار داخل الجولة أو بين الجولات المتتالية.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3 — Competition Rules */}
+            {step === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-base font-black text-[#172033]">
+                    03 — نظام المنافسة
+                  </h3>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">
+                    حدد حجم الشجرة الإقصائية، زمن كل سؤال، ومدة كل دور
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    حجم الشجرة الإقصائية
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {([8, 16] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setBracketSize(sz)}
+                        className={`rounded-2xl border-2 p-4 text-right transition-all cursor-pointer ${
+                          bracketSize === sz
+                            ? "border-[#2563EB] bg-[#2563EB]/5"
+                            : "border-slate-200 bg-[#F5F7FB] hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="text-lg font-black text-[#172033] tabular-nums">
+                          {sz} متأهل
+                        </div>
+                        <div className="text-[11px] font-medium text-slate-500 mt-0.5">
+                          {sz === 8
+                            ? "ربع النهائي ← نصف النهائي ← النهائي"
+                            : "دور الـ 16 ← ربع ← نصف ← النهائي"}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    زمن الإجابة لكل سؤال
+                  </label>
+                  <div className="grid grid-cols-5 gap-2">
+                    {[15, 20, 30, 45, 60].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setPerQuestionSec(sec)}
+                        className={`h-10 rounded-xl border font-black text-xs tabular-nums transition-all cursor-pointer ${
+                          perQuestionSec === sec
+                            ? "border-[#2563EB] bg-[#2563EB] text-white"
+                            : "border-slate-200 bg-[#F5F7FB] text-[#172033] hover:border-slate-300"
+                        }`}
+                      >
+                        {sec} ث
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#172033]">
+                      مدة كل دور (ساعات)
+                    </label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={72}
+                      value={roundWindowHours}
+                      onChange={(e) => setRoundWindowHours(Number(e.target.value))}
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033] tabular-nums"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F5F7FB] px-4 h-11 sm:mt-6">
+                    <span className="text-xs font-bold text-[#172033]">
+                      مباراة المركز الثالث
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setThirdPlaceEnabled((v) => !v)}
+                      className={`h-6 w-11 rounded-full transition-colors p-0.5 cursor-pointer ${
+                        thirdPlaceEnabled ? "bg-[#10B981]" : "bg-slate-300"
+                      }`}
+                    >
+                      <div
+                        className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                          thirdPlaceEnabled ? "-translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4 — Schedule & Rewards */}
+            {step === 4 && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-base font-black text-[#172033]">
+                    04 — المواعيد والجوائز
+                  </h3>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">
+                    حدد مدة فتح التسجيل ولقب/جائزة بطل البطولة
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    مدة فتح التسجيل
+                  </label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { h: 12, label: "12 ساعة" },
+                      { h: 24, label: "يوم واحد" },
+                      { h: 48, label: "يومين" },
+                      { h: 72, label: "3 أيام" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.h}
+                        type="button"
+                        onClick={() => setRegHours(opt.h)}
+                        className={`h-11 rounded-xl border text-xs font-black transition-all cursor-pointer ${
+                          regHours === opt.h
+                            ? "border-[#2563EB] bg-[#2563EB] text-white"
+                            : "border-slate-200 bg-[#F5F7FB] text-[#172033]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    لقب / جائزة البطل
+                  </label>
+                  <input
+                    value={rewardTitle}
+                    onChange={(e) => setRewardTitle(e.target.value)}
+                    placeholder="مثال: بطل الأسبوع + شهادة تقدير"
+                    className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033]"
+                  />
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-[#F5F7FB] p-4 flex items-center gap-3">
+                  <Calendar className="h-5 w-5 text-[#2563EB] shrink-0" />
+                  <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                    عند النشر، يُفتح التسجيل فوراً لمدة{" "}
+                    <strong className="text-[#172033]">{regHours} ساعة</strong>، وبعدها
+                    تبدأ التصفيات والأدوار الإقصائية بمدة{" "}
+                    <strong className="text-[#172033]">{roundWindowHours} ساعة</strong>{" "}
+                    لكل جولة.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5 — Review & Publish */}
+            {step === 5 && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="text-base font-black text-[#172033]">
+                    05 — المراجعة والنشر
+                  </h3>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">
+                    راجع كل الإعدادات قبل الحفظ كمسودة أو النشر للطلاب
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {[
+                    {
+                      ok: Boolean(title.trim()),
+                      label: "اسم البطولة",
+                      val: title.trim() || "غير محدد",
+                    },
+                    {
+                      ok: true,
+                      label: "المسار والنظام",
+                      val: `${track === "en" ? "مدارس لغات (EN)" : "مدارس عربي"} · ${activeModeMeta.titleAr} (${activeModeMeta.titleEn})`,
+                    },
+                    {
+                      ok:
+                        availableQuestions === null ||
+                        availableQuestions >= questionsPerRound,
+                      label: "نطاق الأسئلة وتوفرها",
+                      val: `${previewScopeLabel} — ${questionsPerRound} سؤال (متاح ${availableQuestions ?? "..."})`,
+                    },
+                    {
+                      ok: true,
+                      label: "الشجرة والوقت",
+                      val: `${bracketSize} متأهل · ${perQuestionSec} ث/سؤال · ${roundWindowHours} س/دور`,
+                    },
+                    {
+                      ok: true,
+                      label: "الجائزة ومدة التسجيل",
+                      val: `${rewardTitle || "بطل البطولة"} · تسجيل مفتوح ${regHours} ساعة`,
+                    },
+                  ].map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200 bg-[#F5F7FB] px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="inline-flex items-center gap-2 font-bold text-slate-600">
+                        {row.ok ? (
+                          <CheckCircle2 className="h-4 w-4 text-[#10B981] shrink-0" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+                        )}
+                        {row.label}
+                      </span>
+                      <span className="font-black text-[#172033] truncate">{row.val}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                  <Button
+                    disabled={creating}
+                    variant="outline"
+                    onClick={() => void handleCreate(false)}
+                    className="h-12 rounded-xl border-slate-300 text-[#172033] font-black cursor-pointer"
+                  >
+                    {creating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "حفظ كمسودة (بدون إعلان)"
+                    )}
+                  </Button>
+                  <Button
+                    disabled={creating}
+                    onClick={() => void handleCreate(true)}
+                    className="h-12 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-black gap-2 shadow-sm cursor-pointer"
+                  >
+                    {creating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" />
+                        حفظ ونشر للطلاب الآن
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Wizard Footer Navigation */}
+            <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+              <Button
+                variant="outline"
+                disabled={step === 1}
+                onClick={() => setStep((s) => Math.max(1, s - 1) as WizardStep)}
+                className="rounded-xl border-slate-200 font-bold gap-1.5 cursor-pointer"
+              >
+                <ArrowRight className="h-4 w-4" /> السابق
+              </Button>
+              <span className="text-xs font-bold text-slate-400 tabular-nums">
+                خطوة {step} من 5
+              </span>
+              {step < 5 ? (
+                <Button
+                  disabled={!canAdvanceFromStep(step)}
+                  onClick={() => setStep((s) => Math.min(5, s + 1) as WizardStep)}
+                  className="rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-1.5 px-6 cursor-pointer"
+                >
+                  التالي <ArrowLeft className="h-4 w-4" />
+                </Button>
+              ) : (
+                <span className="w-20" />
+              )}
+            </div>
+          </div>
+
+          {/* LEFT: 35% Sticky Live Student Preview */}
+          <div className="xl:sticky xl:top-6 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-black text-[#172033]">
+                معاينة حية عند الطالب
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#10B981]">
+                <span className="h-2 w-2 rounded-full bg-[#10B981] animate-pulse" />
+                تتحدث تلقائياً
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 text-white p-5 space-y-4 shadow-xl">
+              {/* Trophy + Badge */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F5B800]/15 border border-[#F5B800]/35 text-[#F5B800] text-[10px] font-black">
+                    {activeModeMeta.titleAr} · {activeModeMeta.titleEn}
+                  </span>
+                  <h4 className="text-base font-black text-white leading-snug break-words">
+                    {title.trim() || "اسم البطولة يظهر هنا"}
+                  </h4>
+                  <p className="text-[11px] text-slate-300 font-medium truncate">
+                    {previewScopeLabel}
+                  </p>
+                </div>
+                <div className="h-16 w-16 rounded-2xl bg-[#081028] border border-[#F5B800]/35 overflow-hidden shrink-0 shadow-md">
+                  <img
+                    src="/images/tournaments/champions-trophy.webp"
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </div>
+
+              {/* Countdown */}
+              <div className="rounded-xl bg-white/8 border border-white/10 px-3.5 py-2.5 flex items-center justify-between text-xs tabular-nums">
+                <span className="text-slate-300 font-bold flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#F5B800]" />
+                  يُغلق التسجيل خلال
+                </span>
+                <span className="font-black text-[#F5B800]">{regHours} ساعة</span>
+              </div>
+
+              {/* Specs Grid */}
+              <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                <div className="rounded-xl bg-white/6 p-2.5">
+                  <div className="text-[10px] text-slate-400 font-bold">المتأهلون</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {bracketSize}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/6 p-2.5">
+                  <div className="text-[10px] text-slate-400 font-bold">الأسئلة</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {questionsPerRound}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/6 p-2.5">
+                  <div className="text-[10px] text-slate-400 font-bold">الوقت</div>
+                  <div className="text-sm font-black text-white mt-0.5">
+                    {perQuestionSec}ث
+                  </div>
+                </div>
+              </div>
+
+              {/* Reward Chip */}
+              <div className="flex items-center gap-2 text-xs font-bold text-[#F5B800]">
+                <Medal className="h-4 w-4 shrink-0" />
+                <span className="truncate">{rewardTitle.trim() || "بطل البطولة"}</span>
+              </div>
+
+              {/* CTA Preview */}
+              <div className="w-full h-10 rounded-xl bg-[#2563EB] text-white text-xs font-black grid place-items-center shadow-sm">
+                سجّل الآن في البطولة
+              </div>
+
+              {/* Mini Bracket Tree Preview */}
+              <div className="border-t border-white/10 pt-3.5 space-y-2">
+                <div className="text-[10px] font-bold text-slate-400">
+                  معاينة مصغرة لشجرة المواجهات ({bracketSize})
+                </div>
+                <div className="grid grid-cols-3 gap-2 items-center">
+                  <div className="space-y-1.5">
+                    {Array.from({ length: bracketSize === 16 ? 4 : 2 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-2.5 rounded-full bg-white/15 border border-white/10"
+                      />
+                    ))}
+                  </div>
+                  <div className="space-y-3">
+                    {Array.from({ length: bracketSize === 16 ? 2 : 1 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="h-2.5 rounded-full bg-[#2563EB]/60 border border-[#2563EB]"
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-center">
+                    <div className="h-6 w-full rounded-lg bg-[#F5B800]/25 border border-[#F5B800]/60 grid place-items-center">
+                      <Crown className="h-3.5 w-3.5 text-[#F5B800]" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── MAIN EXECUTIVE DASHBOARD ─────────────────────────────────────────────
+  return (
+    <div className="space-y-5 font-['Alexandria',sans-serif]" dir="rtl">
+      {/* Top Executive Title Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black text-[#172033]">
+            إدارة البطولات — ساحة الأبطال
+          </h2>
+          <p className="text-xs font-medium text-slate-500 mt-0.5">
+            نظرة تنفيذية شاملة على البطولات النشطة والمشاركين وقاعة الأبطال
+          </p>
+        </div>
         <Button
-          onClick={() => setShowCreate((v) => !v)}
-          className="bg-[#1746E8] hover:bg-[#1238c2] text-white font-black rounded-xl gap-1.5 shadow-sm cursor-pointer"
+          onClick={() => setWizardOpen(true)}
+          className="h-10 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-2 shadow-sm cursor-pointer"
         >
           <Plus className="h-4 w-4" /> بطولة جديدة
         </Button>
       </div>
 
-      {/* Create Form with Real Curriculum Scope Picker */}
-      {showCreate && (
-        <div className="rounded-2xl border border-[#1746E8]/30 bg-card p-4 sm:p-5 space-y-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-            <div className="flex items-center gap-2 text-sm font-black text-foreground">
-              <ShieldCheck className="h-4 w-4 text-[#1746E8]" />
-              بيانات البطولة الجديدة
-            </div>
-            <div className="text-xs font-black tabular-nums">
-              {loadingScopes ? (
-                <span className="inline-flex items-center gap-1 text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> جاري حساب الأسئلة...
-                </span>
-              ) : availableQuestions !== null ? (
-                <span
-                  className={`px-2.5 py-1 rounded-full border ${
-                    availableQuestions >= questionsPerRound
-                      ? "bg-[#16A36A]/10 text-[#16A36A] border-[#16A36A]/25"
-                      : "bg-[#DC3545]/10 text-[#DC3545] border-[#DC3545]/25"
-                  }`}
-                >
-                  المتاح في النطاق: {availableQuestions} سؤال فريد
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="sm:col-span-2 space-y-1">
-              <label className="text-xs font-extrabold text-foreground">اسم البطولة</label>
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="مثال: بطولة الوحدة الثانية — عربي"
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#1746E8]/30"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">المسار</label>
-              <select
-                value={track}
-                onChange={(e) => setTrack(e.target.value as "ar" | "en")}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-              >
-                <option value="ar">مدارس عربي</option>
-                <option value="en">مدارس لغات (EN)</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">نوع البطولة</label>
-              <select
-                value={format}
-                onChange={(e) => {
-                  const f = e.target.value as "classic" | "speed" | "accuracy";
-                  setFormat(f);
-                  setPerQuestionSec(f === "speed" ? 15 : f === "accuracy" ? 45 : 20);
-                }}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-              >
-                <option value="classic">متوازنة (كلاسيك)</option>
-                <option value="speed">السرعة</option>
-                <option value="accuracy">الدقة</option>
-              </select>
-            </div>
-
-            {/* Scope Selector */}
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">نطاق الأسئلة</label>
-              <select
-                value={scopeType}
-                onChange={(e) => {
-                  const v = e.target.value as "all" | "unit" | "lesson";
-                  setScopeType(v);
-                  if (v === "all") {
-                    setScopeUnit("");
-                    setScopeLesson("");
-                  }
-                }}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-              >
-                <option value="all">المنهج كله</option>
-                <option value="unit">وحدة كاملة</option>
-                <option value="lesson">درس محدد</option>
-              </select>
-            </div>
-
-            {(scopeType === "unit" || scopeType === "lesson") && (
-              <div className="space-y-1">
-                <label className="text-xs font-extrabold text-foreground">الوحدة</label>
-                <select
-                  value={scopeUnit}
-                  onChange={(e) => {
-                    setScopeUnit(e.target.value);
-                    setScopeLesson("");
-                  }}
-                  className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-                >
-                  <option value="">اختر الوحدة...</option>
-                  {(scopes?.units || []).map((u) => (
-                    <option key={u.unit} value={u.unit}>
-                      {u.unit} ({u.count} سؤال)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {scopeType === "lesson" && (
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-xs font-extrabold text-foreground">الدرس</label>
-                <select
-                  value={scopeLesson}
-                  onChange={(e) => setScopeLesson(e.target.value)}
-                  disabled={!scopeUnit}
-                  className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold disabled:opacity-50"
-                >
-                  <option value="">اختر الدرس...</option>
-                  {(selectedUnitObj?.lessons || []).map((l) => (
-                    <option key={l.lesson} value={l.lesson}>
-                      {l.lesson} ({l.count} سؤال)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">حجم الشجرة</label>
-              <select
-                value={bracketSize}
-                onChange={(e) => setBracketSize(Number(e.target.value) as 8 | 16)}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-              >
-                <option value={8}>8 متأهلين</option>
-                <option value={16}>16 متأهل</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">أسئلة كل جولة</label>
-              <input
-                type="number"
-                min={5}
-                max={25}
-                value={questionsPerRound}
-                onChange={(e) => setQuestionsPerRound(Number(e.target.value))}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold tabular-nums"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">ثواني لكل سؤال</label>
-              <input
-                type="number"
-                min={15}
-                max={60}
-                value={perQuestionSec}
-                onChange={(e) => setPerQuestionSec(Number(e.target.value))}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold tabular-nums"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">مدة التسجيل (ساعات)</label>
-              <input
-                type="number"
-                min={1}
-                max={168}
-                value={regHours}
-                onChange={(e) => setRegHours(Number(e.target.value))}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold tabular-nums"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-foreground">مدة كل دور (ساعات)</label>
-              <input
-                type="number"
-                min={2}
-                max={72}
-                value={roundWindowHours}
-                onChange={(e) => setRoundWindowHours(Number(e.target.value))}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold tabular-nums"
-              />
-            </div>
-            <div className="sm:col-span-2 space-y-1">
-              <label className="text-xs font-extrabold text-foreground">لقب / جائزة البطل</label>
-              <input
-                value={rewardTitle}
-                onChange={(e) => setRewardTitle(e.target.value)}
-                className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => setShowCreate(false)} className="rounded-xl cursor-pointer">
-              إلغاء
-            </Button>
-            <Button
-              disabled={creating}
-              onClick={() => void handleCreate()}
-              className="bg-[#16A36A] hover:bg-[#128a58] text-white font-black rounded-xl cursor-pointer"
+      {/* 4 Executive KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {[
+          {
+            label: "البطولات النشطة",
+            val: kpis.active,
+            icon: Trophy,
+            accent: "text-[#2563EB] bg-[#2563EB]/10",
+          },
+          {
+            label: "إجمالي المشاركين",
+            val: kpis.totalParticipants.toLocaleString("en-US"),
+            icon: Users,
+            accent: "text-[#10B981] bg-[#10B981]/10",
+          },
+          {
+            label: "المباريات الجارية",
+            val: kpis.liveKnockout,
+            icon: Activity,
+            accent: "text-[#0B1533] bg-[#F5B800]/20",
+          },
+          {
+            label: "بانتظار التدخل",
+            val: kpis.awaitingAction,
+            icon: AlertCircle,
+            accent: "text-amber-700 bg-amber-100",
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center justify-between gap-3 shadow-xs"
             >
-              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : "حفظ كمسودة"}
-            </Button>
-          </div>
-        </div>
-      )}
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-500 truncate">
+                  {card.label}
+                </div>
+                <div className="text-2xl font-black text-[#172033] tabular-nums mt-1">
+                  {card.val}
+                </div>
+              </div>
+              <div
+                className={`h-11 w-11 rounded-2xl grid place-items-center shrink-0 ${card.accent}`}
+              >
+                <Icon className="h-5 w-5" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
-      {/* Live Monitor Panel */}
+      {/* Clear Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs">
+        {(
+          [
+            { id: "all", label: "جميع البطولات" },
+            { id: "active", label: "الجارية" },
+            { id: "upcoming", label: "القادمة" },
+            { id: "draft", label: "المسودات" },
+            { id: "completed", label: "المكتملة" },
+            { id: "hof", label: "قاعة الأبطال" },
+          ] as Array<{ id: FilterTab; label: string }>
+        ).map((ft) => (
+          <button
+            key={ft.id}
+            type="button"
+            onClick={() => setFilterTab(ft.id)}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              filterTab === ft.id
+                ? ft.id === "hof"
+                  ? "bg-[#0B1533] text-[#F5B800] shadow-xs"
+                  : "bg-[#2563EB] text-white shadow-xs"
+                : "text-slate-600 hover:bg-[#F5F7FB]"
+            }`}
+          >
+            {ft.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Live Monitor Drawer Panel */}
       {(monitorLoading || monitorData) && (
-        <div className="rounded-2xl border border-[#1746E8]/35 bg-card p-4 sm:p-5 space-y-4 shadow-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div className="rounded-2xl border border-[#2563EB]/30 bg-white p-5 space-y-4 shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2 min-w-0">
-              <Activity className="h-4 w-4 text-[#1746E8] shrink-0" />
-              <h3 className="text-sm font-black truncate">
+              <Activity className="h-4 w-4 text-[#2563EB] shrink-0" />
+              <h3 className="text-sm font-black text-[#172033] truncate">
                 المتابعة الحية: {monitorData?.tournament.title ?? "..."}
               </h3>
             </div>
@@ -599,7 +1387,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     size="sm"
                     disabled={reminding}
                     onClick={() => void handleRemind(monitorData.tournament.id)}
-                    className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                    className="bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black rounded-xl gap-1.5 cursor-pointer"
                   >
                     {reminding ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -622,208 +1410,280 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
 
           {monitorLoading && !monitorData ? (
             <div className="py-8 grid place-items-center">
-              <Loader2 className="h-6 w-6 animate-spin text-[#1746E8]" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
             </div>
           ) : monitorData ? (
             <div className="space-y-4">
-              {/* KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="rounded-xl bg-muted/50 border border-border p-3">
-                  <div className="text-[11px] font-bold text-muted-foreground">إجمالي المسجلين</div>
-                  <div className="text-xl font-black text-foreground tabular-nums mt-0.5">
+                <div className="rounded-xl bg-[#F5F7FB] border border-slate-200 p-3">
+                  <div className="text-[11px] font-bold text-slate-500">المسجلون</div>
+                  <div className="text-xl font-black text-[#172033] tabular-nums">
                     {monitorData.stats.registeredCount}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#1746E8]/8 border border-[#1746E8]/20 p-3">
-                  <div className="text-[11px] font-bold text-[#1746E8]">بدأوا التصفيات</div>
-                  <div className="text-xl font-black text-[#1746E8] tabular-nums mt-0.5">
+                <div className="rounded-xl bg-[#2563EB]/8 border border-[#2563EB]/20 p-3">
+                  <div className="text-[11px] font-bold text-[#2563EB]">بدأوا</div>
+                  <div className="text-xl font-black text-[#2563EB] tabular-nums">
                     {monitorData.stats.startedCount}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#16A36A]/8 border border-[#16A36A]/20 p-3">
-                  <div className="text-[11px] font-bold text-[#16A36A]">أتموا التسليم</div>
-                  <div className="text-xl font-black text-[#16A36A] tabular-nums mt-0.5">
+                <div className="rounded-xl bg-[#10B981]/8 border border-[#10B981]/20 p-3">
+                  <div className="text-[11px] font-bold text-[#059669]">أتموا الحل</div>
+                  <div className="text-xl font-black text-[#059669] tabular-nums">
                     {monitorData.stats.completedCount}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FF7816]/8 border border-[#FF7816]/20 p-3">
-                  <div className="text-[11px] font-bold text-[#FF7816]">لم يبدأوا بعد</div>
-                  <div className="text-xl font-black text-[#FF7816] tabular-nums mt-0.5">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
+                  <div className="text-[11px] font-bold text-amber-800">لم يبدأوا</div>
+                  <div className="text-xl font-black text-amber-800 tabular-nums">
                     {monitorData.stats.notStartedCount}
                   </div>
                 </div>
               </div>
 
-              {/* Active Knockout Matches if applicable */}
-              {monitorData.activeMatches.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-black text-foreground">
-                    مواجهات الجولة الحالية ({monitorData.activeRound?.roundNameAr})
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {monitorData.activeMatches.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl border border-border bg-background p-3 space-y-1.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground">
-                          <span>مباراة #{m.matchOrder + 1}</span>
-                          <span>{m.status}</span>
-                        </div>
-                        {[m.player1, m.player2].map((p, idx) => (
-                          <div key={idx} className="flex items-center justify-between gap-2">
-                            <span className="font-bold truncate">{p?.name ?? "BYE"}</span>
-                            {p ? (
-                              p.played ? (
-                                <span className="inline-flex items-center gap-1 text-[#16A36A] font-black tabular-nums">
-                                  <CheckCircle2 className="h-3 w-3" /> {p.score} ن
-                                </span>
-                              ) : (
-                                <span className="text-[#FF7816] font-bold">لم يلعب</span>
-                              )
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
+              <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                {monitorData.participants.length === 0 ? (
+                  <div className="p-5 text-center text-xs font-bold text-slate-400">
+                    لا يوجد مسجلون حتى الآن.
                   </div>
-                </div>
-              )}
-
-              {/* Participants Table */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-black text-foreground">
-                  قائمة المسجلين ({monitorData.participants.length})
-                </h4>
-                <div className="max-h-64 overflow-y-auto rounded-xl border border-border divide-y divide-border">
-                  {monitorData.participants.length === 0 ? (
-                    <div className="p-5 text-center text-xs font-bold text-muted-foreground">
-                      لا يوجد مسجلون حتى الآن.
-                    </div>
-                  ) : (
-                    monitorData.participants.map((p) => (
-                      <div
-                        key={p.studentId}
-                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {p.seed && (
-                            <span className="text-[10px] font-black text-muted-foreground tabular-nums">
-                              #{p.seed}
-                            </span>
-                          )}
-                          <span className="font-bold truncate">{p.name}</span>
-                          {p.qualified && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#16A36A]/12 text-[#16A36A] text-[10px] font-black">
-                              متأهل
-                            </span>
-                          )}
-                        </div>
-                        <div className="shrink-0 font-bold tabular-nums">
-                          {p.qualifierCompleted ? (
-                            <span className="text-[#16A36A]">{p.qualifierScore} ن</span>
-                          ) : p.qualifierStarted ? (
-                            <span className="text-[#1746E8]">قيد الحل</span>
-                          ) : (
-                            <span className="text-muted-foreground">لم يبدأ</span>
-                          )}
-                        </div>
+                ) : (
+                  monitorData.participants.map((p) => (
+                    <div
+                      key={p.studentId}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {p.seed && (
+                          <span className="text-[10px] font-black text-slate-400 tabular-nums">
+                            #{p.seed}
+                          </span>
+                        )}
+                        <span className="font-bold text-[#172033] truncate">{p.name}</span>
+                        {p.qualified && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#10B981]/10 text-[#059669] text-[10px] font-black">
+                            متأهل
+                          </span>
+                        )}
                       </div>
-                    ))
-                  )}
-                </div>
+                      <span className="shrink-0 font-black tabular-nums">
+                        {p.qualifierCompleted ? (
+                          <span className="text-[#059669]">{p.qualifierScore} ن</span>
+                        ) : p.qualifierStarted ? (
+                          <span className="text-[#2563EB]">قيد الحل</span>
+                        ) : (
+                          <span className="text-slate-400">لم يبدأ</span>
+                        )}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           ) : null}
         </div>
       )}
 
-      {/* Tournaments List */}
-      {loading ? (
+      {/* Hall of Fame Admin View */}
+      {filterTab === "hof" ? (
+        hof.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center space-y-3">
+            <div className="h-20 w-20 mx-auto rounded-2xl bg-[#0B1533] border border-[#F5B800]/35 overflow-hidden shadow-md">
+              <img
+                src="/images/tournaments/champions-trophy.webp"
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <p className="text-sm font-black text-[#172033]">
+              قاعة الأبطال في انتظار أول بطل متوّج
+            </p>
+            <p className="text-xs font-medium text-slate-500">
+              عند انتهاء أي بطولة ستظهر أسماء الأبطال الثلاثة هنا تلقائياً
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {hof.map((entry) => (
+              <div
+                key={entry.id}
+                className="rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 text-white p-5 space-y-4 shadow-md"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F5B800]">
+                      <Crown className="h-3.5 w-3.5" /> {entry.championTitle}
+                    </div>
+                    <h3 className="text-base font-black truncate mt-0.5">
+                      {entry.tournamentTitle}
+                    </h3>
+                  </div>
+                  <div className="h-12 w-12 rounded-xl bg-[#081028] border border-[#F5B800]/35 overflow-hidden shrink-0">
+                    <img
+                      src="/images/tournaments/champions-trophy.webp"
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-white/8 p-2.5">
+                    <Medal className="h-4 w-4 mx-auto text-slate-300 mb-1" />
+                    <div className="text-[10px] text-slate-300">الوصيف</div>
+                    <div className="text-xs font-black truncate mt-0.5">
+                      {entry.runnerUp?.name ?? "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#F5B800]/20 border border-[#F5B800]/45 p-2.5">
+                    <Crown className="h-4 w-4 mx-auto text-[#F5B800] mb-1" />
+                    <div className="text-[10px] text-[#F5B800]">البطل</div>
+                    <div className="text-xs font-black truncate mt-0.5">
+                      {entry.champion?.name ?? "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/8 p-2.5">
+                    <Award className="h-4 w-4 mx-auto text-amber-400 mb-1" />
+                    <div className="text-[10px] text-slate-300">الثالث</div>
+                    <div className="text-xs font-black truncate mt-0.5">
+                      {entry.thirdPlace?.name ?? "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : loading ? (
         <div className="py-12 grid place-items-center">
-          <Loader2 className="h-6 w-6 animate-spin text-[#1746E8]" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
         </div>
-      ) : list.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center space-y-2.5">
-          <div className="h-16 w-16 mx-auto rounded-2xl bg-[#0B1736] border border-[#F4B740]/30 overflow-hidden shadow-md">
+      ) : filteredList.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center space-y-3">
+          <div className="h-16 w-16 mx-auto rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 overflow-hidden shadow-md">
             <img
               src="/images/tournaments/arena-crest.webp"
               alt=""
               className="h-full w-full object-cover"
             />
           </div>
-          <p className="text-sm font-black text-foreground">لا توجد بطولات مسجلة بعد</p>
-          <p className="text-xs font-semibold text-muted-foreground">
-            اضغط «بطولة جديدة» لإنشاء أول بطولة دورية للمنصة
+          <p className="text-sm font-black text-[#172033]">
+            لا توجد بطولات في هذا التبويب
+          </p>
+          <p className="text-xs font-medium text-slate-500">
+            اضغط «بطولة جديدة» لإنشاء بطولة احترافية في 5 خطوات
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {list.map((t) => {
-            const st = STATUS_AR[t.status] || { label: t.status, cls: "bg-muted text-foreground" };
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredList.map((t) => {
+            const st = STATUS_META[t.status] || {
+              label: t.status,
+              cls: "bg-slate-100 text-slate-700",
+              progress: 0,
+            };
             const isBusy = busyId === t.id;
             const scopeDesc =
               t.scopeType === "lesson"
                 ? t.scopeLesson || "درس محدد"
                 : t.scopeType === "unit"
                   ? t.scopeUnit || "وحدة كاملة"
-                  : SCOPE_AR.all;
+                  : "المنهج كله";
+
             return (
               <div
                 key={t.id}
-                className="rounded-2xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs hover:border-[#1746E8]/40 transition-colors"
+                className="rounded-2xl bg-white border border-slate-200 hover:border-[#2563EB]/50 p-5 space-y-4 shadow-xs transition-all"
               >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${st.cls}`}>
-                      {st.label}
-                    </span>
-                    <span className="text-[11px] font-bold text-muted-foreground">
-                      {t.track === "en" ? "لغات (EN)" : "عربي"} · {FORMAT_AR[t.format] ?? t.format} ·{" "}
-                      {t.bracketSize} متأهل
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-black text-foreground truncate">{t.title}</h3>
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-muted-foreground tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <BookOpen className="h-3.5 w-3.5 text-[#1746E8]" /> {scopeDesc}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5 text-[#1746E8]" /> {t.registeredCount} مسجّل
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <HelpCircle className="h-3.5 w-3.5 text-[#16A36A]" /> {t.questionsPerRound}{" "}
-                      سؤال
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 text-[#FF7816]" /> {t.perQuestionSec} ث/سؤال
-                    </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="h-14 w-14 rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 overflow-hidden shrink-0 shadow-xs">
+                      <img
+                        src="/images/tournaments/champions-trophy.webp"
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${st.cls}`}
+                        >
+                          {st.label}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-500">
+                          {t.track === "en" ? "لغات" : "عربي"} ·{" "}
+                          {FORMAT_AR[t.format] ?? t.format}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-black text-[#172033] truncate">
+                        {t.title}
+                      </h3>
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+
+                {/* Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums">
+                    <span>نسبة التقدم</span>
+                    <span>{st.progress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-[#2563EB] transition-all duration-300"
+                      style={{ width: `${st.progress}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Specs Row */}
+                <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-600 tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <BookOpen className="h-3.5 w-3.5 text-[#2563EB]" /> {scopeDesc}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Users className="h-3.5 w-3.5 text-[#10B981]" />{" "}
+                    {t.registeredCount} مشارك
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <HelpCircle className="h-3.5 w-3.5 text-slate-400" />{" "}
+                    {t.questionsPerRound} سؤال
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 text-[#F5B800]" />{" "}
+                    {t.status === "registration_open"
+                      ? formatCountdownShort(t.registrationClosesAt)
+                      : `${t.perQuestionSec} ث`}
+                  </span>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => void openMonitor(t.id)}
-                    className="rounded-xl gap-1.5 border-[#1746E8]/30 text-[#1746E8] hover:bg-[#1746E8]/5 font-bold cursor-pointer"
+                    className="rounded-xl border-slate-200 text-[#172033] hover:bg-[#F5F7FB] font-bold gap-1.5 cursor-pointer"
                   >
-                    <Activity className="h-3.5 w-3.5" /> متابعة
+                    <Activity className="h-3.5 w-3.5 text-[#2563EB]" /> متابعة
                   </Button>
                   {t.status === "draft" && (
                     <Button
                       size="sm"
                       disabled={isBusy}
                       onClick={() =>
-                        void runAction(t.id, "publish", "تم نشر البطولة وإرسال إشعار للطلاب")
+                        void runAction(
+                          t.id,
+                          "publish",
+                          "تم نشر البطولة وإرسال إشعار للطلاب",
+                        )
                       }
-                      className="bg-[#16A36A] hover:bg-[#128a58] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                      className="bg-[#10B981] hover:bg-[#059669] text-white font-black rounded-xl gap-1.5 cursor-pointer"
                     >
-                      <Send className="h-3.5 w-3.5" /> نشر وفتح التسجيل
+                      <Send className="h-3.5 w-3.5" /> نشر
                     </Button>
                   )}
-                  {(t.status === "registration_open" || t.status === "registration_closed") && (
+                  {(t.status === "registration_open" ||
+                    t.status === "registration_closed") && (
                     <Button
                       size="sm"
                       disabled={isBusy}
@@ -834,7 +1694,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                           "بدأت التصفيات وتم إشعار المسجلين",
                         )
                       }
-                      className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                      className="bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black rounded-xl gap-1.5 cursor-pointer"
                     >
                       <Play className="h-3.5 w-3.5" /> بدء التصفيات
                     </Button>
@@ -850,9 +1710,9 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                           "تم إغلاق الدور وتوليد المرحلة التالية",
                         )
                       }
-                      className="bg-[#1746E8] hover:bg-[#1238c2] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                      className="bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black rounded-xl gap-1.5 cursor-pointer"
                     >
-                      <Trophy className="h-3.5 w-3.5" /> إغلاق الدور والتالي
+                      <Trophy className="h-3.5 w-3.5" /> الدور التالي
                     </Button>
                   )}
                   {t.status !== "completed" && t.status !== "cancelled" && (
@@ -861,7 +1721,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                       variant="outline"
                       disabled={isBusy}
                       onClick={() => void runAction(t.id, "cancel", "تم إلغاء البطولة")}
-                      className="rounded-xl text-[#DC3545] border-[#DC3545]/30 hover:bg-[#DC3545]/5 gap-1.5 cursor-pointer"
+                      className="rounded-xl text-red-600 border-red-200 hover:bg-red-50 gap-1 ms-auto cursor-pointer"
                     >
                       <XCircle className="h-3.5 w-3.5" /> إلغاء
                     </Button>

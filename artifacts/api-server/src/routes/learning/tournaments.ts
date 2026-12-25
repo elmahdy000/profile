@@ -1353,6 +1353,50 @@ router.get("/admin/tournaments/scopes", requireAdmin, async (req, res, next) => 
   }
 });
 
+// GET /api/admin/tournaments/hall-of-fame (All tracks, static route BEFORE /:id!)
+router.get("/admin/tournaments/hall-of-fame", requireAdmin, async (_req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const entries = await db
+      .select()
+      .from(tournamentHallOfFameTable)
+      .orderBy(desc(tournamentHallOfFameTable.crownedAt))
+      .limit(50);
+    const ids = Array.from(
+      new Set(
+        entries.flatMap((e) =>
+          [e.championId, e.runnerUpId, e.thirdPlaceId].filter((v): v is number => v !== null),
+        ),
+      ),
+    );
+    const studentRows =
+      ids.length > 0
+        ? await db
+            .select({ id: studentsTable.id, name: studentsTable.name })
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, ids))
+        : [];
+    const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+    res.json({
+      entries: entries.map((e) => ({
+        id: e.id,
+        tournamentId: e.tournamentId,
+        tournamentTitle: e.tournamentTitle,
+        track: e.track,
+        format: e.format,
+        championTitle: e.championTitle,
+        totalParticipants: e.totalParticipants,
+        crownedAt: e.crownedAt,
+        champion: e.championId ? { id: e.championId, name: nameMap.get(e.championId) ?? `#${e.championId}` } : null,
+        runnerUp: e.runnerUpId ? { id: e.runnerUpId, name: nameMap.get(e.runnerUpId) ?? `#${e.runnerUpId}` } : null,
+        thirdPlace: e.thirdPlaceId ? { id: e.thirdPlaceId, name: nameMap.get(e.thirdPlaceId) ?? `#${e.thirdPlaceId}` } : null,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/admin/tournaments
 router.get("/admin/tournaments", requireAdmin, async (_req, res, next) => {
   try {

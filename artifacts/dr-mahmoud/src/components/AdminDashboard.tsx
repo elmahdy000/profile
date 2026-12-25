@@ -2053,19 +2053,19 @@ export default function AdminDashboard() {
         <div className="w-full max-w-[1400px] mx-auto">
 
             {/* Top Desktop Executive Header */}
-            <div className="no-print hidden lg:flex items-center justify-between gap-4 mb-6 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-black text-sm shadow-xs">
+            <div className="no-print hidden lg:flex items-center justify-between gap-3 mb-6 bg-white dark:bg-[#11192e] px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#0B1533] text-[#F5B800] border border-[#F5B800]/30 flex items-center justify-center font-black text-sm shadow-xs shrink-0">
                   د.م
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-black text-slate-900">منصة د. محمود المهدي</h2>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> السيرفر نشط
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <h2 className="text-sm font-black text-[#172033] dark:text-white whitespace-nowrap">منصة د. محمود المهدي</h2>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#10B981]/10 text-[#10B981] border border-[#10B981]/25 shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" /> نشط
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">لوحة التحكم المركزية وإدارة المنظومة التعليمية</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">لوحة التحكم المركزية</p>
                 </div>
               </div>
 
@@ -2073,86 +2073,78 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setIsCommandPaletteOpen(true)}
-                className="flex items-center justify-between gap-3 px-3.5 py-2 w-72 xl:w-88 rounded-xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200/80 text-slate-500 hover:text-slate-800 transition-all text-xs cursor-pointer group shadow-2xs"
+                className="flex items-center justify-between gap-2 px-3 h-9 w-56 xl:w-72 rounded-xl bg-[#F5F7FB] dark:bg-slate-800/70 hover:bg-slate-100 border border-slate-200/80 dark:border-slate-700 text-slate-500 hover:text-slate-800 transition-all text-xs cursor-pointer group shrink-0"
                 title="افتح البحث السريع أو اضغط Ctrl+K"
               >
-                <div className="flex items-center gap-2">
-                  <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 transition-colors" />
-                  <span className="truncate">بحث شامل في المنصة والأقسام...</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#2563EB] shrink-0" />
+                  <span className="truncate">بحث سريع...</span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 text-slate-500 rounded shadow-2xs">Ctrl</kbd>
-                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 text-slate-500 rounded shadow-2xs">K</kbd>
-                </div>
+                <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-500 rounded shrink-0">Ctrl+K</kbd>
               </button>
 
-              {/* Action shortcuts */}
-              <div className="flex items-center gap-1.5">
-                {/* 1. Express Instant Exam Modal */}
+              {/* Action shortcuts — uniform h-9 calm executive styling */}
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsExpressExamOpen(true)}
-                  className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 border border-amber-500/80 text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                  title="إنشاء ونشر امتحان سريع من بنك الأسئلة في ثوانٍ"
+                  className="h-9 px-3 rounded-xl bg-[#F5B800] hover:bg-[#e5ac00] text-[#0B1533] text-xs font-black transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
+                  title="إنشاء امتحان سريع"
                 >
-                  <Zap className="w-3.5 h-3.5 text-slate-950 fill-slate-950" />
+                  <Zap className="w-3.5 h-3.5" />
                   <span>امتحان سريع</span>
                 </button>
 
-                {/* 2. QR Attendance */}
                 <button
                   type="button"
                   onClick={() => {
                     handleCommandPaletteNavigate("learning", "attendance");
                   }}
-                  className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200/80 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                  title="كشكول حضور الطلاب بالسنتر"
+                  className="h-9 px-2.5 rounded-xl bg-[#F5F7FB] hover:bg-slate-200/70 text-[#172033] border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title="حضور السنتر"
                 >
-                  <QrCode className="w-3.5 h-3.5 text-blue-600" />
-                  <span>حضور السنتر</span>
+                  <QrCode className="w-3.5 h-3.5 text-[#2563EB]" />
+                  <span>الحضور</span>
                 </button>
 
-                {/* 3. A4 Studio */}
                 <button
                   type="button"
                   onClick={() => {
                     handleCommandPaletteNavigate("learning", "memo-studio");
                   }}
-                  className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200/80 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                  title="استوديو المذكرات وطباعة A4"
+                  className="h-9 px-2.5 rounded-xl bg-[#F5F7FB] hover:bg-slate-200/70 text-[#172033] border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title="طباعة A4"
                 >
-                  <Printer className="w-3.5 h-3.5 text-indigo-600" />
+                  <Printer className="w-3.5 h-3.5 text-[#2563EB]" />
                   <span>طباعة A4</span>
                 </button>
 
-                {/* 4. Students Quick Tab */}
                 <button
                   type="button"
                   onClick={() => {
                     handleCommandPaletteNavigate("learning", "students");
                   }}
-                  className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200/80 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  className="h-9 px-2.5 rounded-xl bg-[#F5F7FB] hover:bg-slate-200/70 text-[#172033] border border-slate-200 text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   title="إدارة وتفعيل الطلاب"
                 >
-                  <Users className="w-3.5 h-3.5 text-emerald-600" />
+                  <Users className="w-3.5 h-3.5 text-[#10B981]" />
                   <span>الطلاب</span>
                 </button>
 
-                {/* 5. Champions Arena — Tournaments Quick Button */}
                 <button
                   type="button"
                   onClick={() => {
                     setDuelsInitialSubView("tournaments");
                     handleTabChange("duels-analytics");
                   }}
-                  className={`px-3 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer border shadow-xs ${
+                  className={`h-9 px-3 rounded-xl text-xs font-black transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border ${
                     activeTab === "duels-analytics" && duelsInitialSubView === "tournaments"
-                      ? "bg-[#0B1736] text-[#F4B740] border-[#F4B740]/60 ring-2 ring-[#F4B740]/25"
-                      : "bg-[#0B1736] hover:bg-[#10214a] text-[#F4B740] border-[#F4B740]/35"
+                      ? "bg-[#0B1533] text-[#F5B800] border-[#F5B800]/60 shadow-xs"
+                      : "bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] border-[#0B1533]"
                   }`}
                   title="ساحة الأبطال — إدارة البطولات الدورية"
                 >
-                  <Trophy className="w-3.5 h-3.5 text-[#F4B740]" />
+                  <Trophy className="w-3.5 h-3.5 text-[#F5B800]" />
                   <span>البطولات</span>
                 </button>
 
@@ -2160,15 +2152,15 @@ export default function AdminDashboard() {
                   <button
                     type="button"
                     onClick={() => handleTabChange("ai-agent")}
-                    className={`px-3 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer border ${
+                    className={`h-9 px-2.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border ${
                       activeTab === "ai-agent"
-                        ? "bg-slate-900 text-white border-slate-900 shadow-xs"
-                        : "bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-200/80 shadow-2xs"
+                        ? "bg-[#2563EB] text-white border-[#2563EB]"
+                        : "bg-[#F5F7FB] hover:bg-slate-200/70 text-[#172033] border-slate-200"
                     }`}
-                    title="الوكيل الذكي ومراقب المنصة + بوت تليجرام"
+                    title="الوكيل الذكي ومراقب المنصة"
                   >
-                    <Bot className={`w-3.5 h-3.5 ${activeTab === "ai-agent" ? "text-blue-300" : "text-sky-600"}`} />
-                    <span>الوكيل الذكي</span>
+                    <Bot className={`w-3.5 h-3.5 ${activeTab === "ai-agent" ? "text-white" : "text-[#2563EB]"}`} />
+                    <span className="hidden xl:inline">الوكيل الذكي</span>
                   </button>
                 )}
 
