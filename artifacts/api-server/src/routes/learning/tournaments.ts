@@ -37,6 +37,13 @@ import {
 
 const router: IRouter = Router();
 
+// Prevent browser/proxy 304 caching on live tournament routes
+router.use(["/learning/tournaments", "/admin/tournaments"], (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  next();
+});
+
 // ── Idempotent Schema Initialization (Promise-Memoized — Zero Race) ─────────
 
 let tablesReady = false;
@@ -821,14 +828,19 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
         }
         const activeIds = new Set(activeRounds.map((r) => r.id));
         const rMatches = matches.filter((m) => activeIds.has(m.roundId));
+        const byeMatches = rMatches.filter((m) => m.winReason === "bye");
+        const realMatches = rMatches.filter((m) => m.winReason !== "bye");
         return {
           roundCode: primary.roundCode,
           roundNameAr: getRoundDisplayNameAr(primary.roundCode as TournamentRoundCode),
           opensAt: primary.opensAt,
           closesAt: primary.closesAt,
-          totalCount: rMatches.length,
-          startedCount: rMatches.filter((m) => Boolean(m.player1StartedAt) || Boolean(m.player2StartedAt) || m.status !== "pending").length,
-          completedCount: rMatches.filter((m) => m.status === "completed" || m.status === "void").length,
+          totalCount: realMatches.length > 0 ? realMatches.length : rMatches.length,
+          startedCount: realMatches.filter((m) => Boolean(m.player1StartedAt) || Boolean(m.player2StartedAt) || m.status !== "pending").length,
+          completedCount: realMatches.length > 0
+            ? realMatches.filter((m) => m.status === "completed" || m.status === "void").length
+            : rMatches.filter((m) => m.status === "completed" || m.status === "void").length,
+          byeCount: byeMatches.length,
           isBreak: primary.opensAt.getTime() > Date.now(),
         };
       })(),

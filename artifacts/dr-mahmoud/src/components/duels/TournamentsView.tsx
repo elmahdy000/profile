@@ -105,6 +105,7 @@ interface DetailResponse {
     totalCount: number;
     startedCount: number;
     completedCount: number;
+    byeCount?: number;
     isBreak: boolean;
   } | null;
   rounds: Array<{
@@ -270,18 +271,27 @@ function StartCountdown({
   compact = false,
   doneLabel = "البطولة بتبدأ دلوقتي...",
   accent = "gold",
+  onZero,
 }: {
   targetIso: string;
   compact?: boolean;
   doneLabel?: string;
   accent?: "gold" | "blue" | "orange";
+  onZero?: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const firedZeroRef = useRef<string>("");
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
   const diff = Math.max(0, new Date(targetIso).getTime() - now);
+  useEffect(() => {
+    if (diff === 0 && onZero && firedZeroRef.current !== targetIso) {
+      firedZeroRef.current = targetIso;
+      onZero();
+    }
+  }, [diff, onZero, targetIso]);
   const total = Math.floor(diff / 1000);
   const d = Math.floor(total / 86400);
   const h = Math.floor((total % 86400) / 3600);
@@ -449,40 +459,41 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
-  // Silent live refresh (no spinner, no flicker) while the student is just browsing
+  // Silent live refresh (3s realtime, zero flicker) while browsing
   const lastActiveRoundRef = useRef<string>("");
+  const silentRefresh = useCallback(async () => {
+    if (document.hidden) return;
+    try {
+      const ts = Date.now();
+      const listRes = await studentApi<{ tournaments: TournamentSummary[] }>(
+        `/api/learning/tournaments?_t=${ts}`,
+      );
+      setTournaments(listRes.tournaments || []);
+      if (selectedId) {
+        const res = await studentApi<DetailResponse>(
+          `/api/learning/tournaments/${selectedId}?_t=${ts}`,
+        );
+        setDetail(res);
+        const activeCode =
+          res.rounds.find((r) => r.status === "active" && r.roundCode === "final")?.roundCode ??
+          res.rounds.find((r) => r.status === "active")?.roundCode ??
+          "";
+        const roundKey = activeCode ? `${selectedId}:${activeCode}` : "";
+        if (roundKey && roundKey !== lastActiveRoundRef.current) {
+          lastActiveRoundRef.current = roundKey;
+          setDetailRoundTab(activeCode);
+        }
+      }
+    } catch {
+      // ignore transient errors; next tick retries
+    }
+  }, [selectedId]);
+
   useEffect(() => {
     if (attempt || review || vsMatch) return;
-    let stopped = false;
-    const tick = async () => {
-      if (stopped || document.hidden) return;
-      try {
-        const listRes = await studentApi<{ tournaments: TournamentSummary[] }>("/api/learning/tournaments");
-        if (stopped) return;
-        setTournaments(listRes.tournaments || []);
-        if (selectedId) {
-          const res = await studentApi<DetailResponse>(`/api/learning/tournaments/${selectedId}`);
-          if (stopped) return;
-          setDetail(res);
-          const activeCode = res.rounds.find((r) => r.status === "active" && r.roundCode === "final")?.roundCode
-            ?? res.rounds.find((r) => r.status === "active")?.roundCode
-            ?? "";
-          const roundKey = activeCode ? `${selectedId}:${activeCode}` : "";
-          if (roundKey && roundKey !== lastActiveRoundRef.current) {
-            lastActiveRoundRef.current = roundKey;
-            setDetailRoundTab(activeCode);
-          }
-        }
-      } catch {
-        // ignore transient network errors; next tick retries
-      }
-    };
-    const id = window.setInterval(() => void tick(), 6000);
-    return () => {
-      stopped = true;
-      window.clearInterval(id);
-    };
-  }, [attempt, review, vsMatch, selectedId]);
+    const id = window.setInterval(() => void silentRefresh(), 3000);
+    return () => window.clearInterval(id);
+  }, [attempt, review, vsMatch, silentRefresh]);
 
   useEffect(() => {
     if (!attempt) return;
@@ -997,6 +1008,19 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     const myMatch = detail.matches.find(
       (m) => m.isMyMatch && m.status !== "completed" && m.status !== "void" && !m.myPlayed,
     );
+    const myByeInActiveRound = detail.matches.find(
+      (m) =>
+        m.isMyMatch &&
+        m.winReason === "bye" &&
+        m.roundCode === detail.roundProgress?.roundCode,
+    );
+    const myDoneMatchInActiveRound = detail.matches.find(
+      (m) =>
+        m.isMyMatch &&
+        m.winReason !== "bye" &&
+        m.myPlayed &&
+        m.roundCode === detail.roundProgress?.roundCode,
+    );
     const roundMatches = detail.matches.filter((m) => m.roundCode === detailRoundTab);
     const qualifiersRound = detail.rounds.find((r) => r.roundCode === "qualifiers");
     const canReviewQualifiers =
@@ -1027,9 +1051,17 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           >
             <ArrowRight className="h-4 w-4" /> كل البطولات
           </Button>
-          <span className={`px-3 py-1 rounded-full text-xs font-extrabold ${st.cls}`}>
-            {st.label}
-          </span>
+          <div className="flex items-center gap-2">
+            {(t.status === "registration_open" || t.status === "qualifiers" || t.status === "knockout") && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#16A36A]/10 text-[#16A36A] border border-[#16A36A]/25 text-[11px] font-black">
+                <span className="h-2 w-2 rounded-full bg-[#16A36A] animate-pulse" />
+                تحديث لحظي
+              </span>
+            )}
+            <span className={`px-3 py-1 rounded-full text-xs font-extrabold ${st.cls}`}>
+              {st.label}
+            </span>
+          </div>
         </div>
 
         {/* Sculpted Hero Card */}
@@ -1087,7 +1119,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                     <div className="text-[11px] font-black text-slate-300">
                       فاضل على بداية البطولة ({formatExactCairoTime(t.startsAt)})
                     </div>
-                    <StartCountdown targetIso={t.startsAt} />
+                    <StartCountdown targetIso={t.startsAt} onZero={() => void silentRefresh()} />
                     <div className="text-[11px] font-medium text-slate-300">
                       بين كل جولة والتانية استراحة دقيقة واحدة، والجولة بتقفل أول ما الكل يخلص أو لما وقتها يخلص.
                     </div>
@@ -1108,6 +1140,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                       targetIso={rp.opensAt}
                       doneLabel={`بتفتح ${rp.roundNameAr} دلوقتي...`}
                       accent="orange"
+                      onZero={() => void silentRefresh()}
                     />
                     {myMatch && myOpponentName ? (
                       <div className="text-xs font-bold text-white">
@@ -1130,13 +1163,16 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                       <span className="text-[11px] font-black text-[#F4B740] tabular-nums">
                         {rp.roundCode === "qualifiers"
                           ? `خلّصوا: ${rp.completedCount} / ${rp.totalCount}`
-                          : `مباريات خلصت: ${rp.completedCount} / ${rp.totalCount}`}
+                          : rp.byeCount && rp.byeCount > 0
+                            ? `مباريات خلصت: ${rp.completedCount} / ${rp.totalCount} · ${rp.byeCount} BYE`
+                            : `مباريات خلصت: ${rp.completedCount} / ${rp.totalCount}`}
                       </span>
                     </div>
                     <StartCountdown
                       targetIso={rp.closesAt}
                       doneLabel="بنقفل الجولة ونجهّز اللي بعدها..."
                       accent="blue"
+                      onZero={() => void silentRefresh()}
                     />
                     <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
@@ -1215,11 +1251,46 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                     )}
                   </Button>
                 )}
-                {!myMatch && detail.myRegistration?.eliminatedRound && t.status === "knockout" && (
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-slate-200 text-xs font-bold">
-                    <AlertCircle className="h-4 w-4 text-[#F4B740]" /> خرجت بشرف — تقدر تتابع النتائج لايف وتراجع أخطاءك
-                  </span>
+                {!myMatch && myByeInActiveRound && t.status === "knockout" && (
+                  <div className="w-full rounded-2xl bg-[#F4B740]/15 border border-[#F4B740]/45 px-4 py-3 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-[#F4B740] font-black">
+                      <Crown className="h-4 w-4 shrink-0" />
+                      مبروك! تأهلت مباشرة للدور اللي جاي (BYE)
+                    </div>
+                    <p className="text-slate-100 font-medium leading-relaxed">
+                      ترتيبك في التصفيات من الأوائل، فعدّيت {myByeInActiveRound.roundNameAr} من غير مباراة. أول ما باقي المباريات تخلص، هتفتح لك استراحة دقيقة واحدة وبعدها مواجهتك القادمة تلقائي!
+                    </p>
+                  </div>
                 )}
+                {!myMatch && !myByeInActiveRound && myDoneMatchInActiveRound && t.status === "knockout" && (
+                  <div className="w-full rounded-2xl bg-[#16A36A]/15 border border-[#16A36A]/40 px-4 py-3 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 text-[#4ADE80] font-black">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      خلّصت مواجهتك في {myDoneMatchInActiveRound.roundNameAr} بنجاح!
+                    </div>
+                    <p className="text-slate-100 font-medium leading-relaxed">
+                      نتيجتك محفوظة — مستنيين خصمك أو باقي مباريات الجولة تخلص، والصفحة بتتحدث لحظياً لوحدها من غير refresh.
+                    </p>
+                  </div>
+                )}
+                {!myMatch &&
+                  !myByeInActiveRound &&
+                  !myDoneMatchInActiveRound &&
+                  !detail.myRegistration &&
+                  (t.status === "qualifiers" || t.status === "knockout") && (
+                    <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-slate-200 text-xs font-bold">
+                      <Users className="h-4 w-4 text-[#F4B740]" /> أنت بتتابع البطولة (مش مسجّل) — التحديث شغال لحظياً
+                    </span>
+                  )}
+                {!myMatch &&
+                  !myByeInActiveRound &&
+                  !myDoneMatchInActiveRound &&
+                  detail.myRegistration?.eliminatedRound &&
+                  t.status === "knockout" && (
+                    <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-slate-200 text-xs font-bold">
+                      <AlertCircle className="h-4 w-4 text-[#F4B740]" /> خرجت بشرف — تقدر تتابع النتائج لايف وتراجع أخطاءك
+                    </span>
+                  )}
                 {canReviewQualifiers && (
                   <Button
                     disabled={loadingReview}
