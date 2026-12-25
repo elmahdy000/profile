@@ -326,6 +326,18 @@ function checkSoloStartRateLimit(studentId: number): boolean {
   return true;
 }
 
+const ALLOWED_PER_QUESTION_SEC = [15, 20, 25, 30, 45, 60] as const;
+
+function parsePerQuestionSec(raw: unknown, fallback = 25): number {
+  const n = Number(raw);
+  return (ALLOWED_PER_QUESTION_SEC as readonly number[]).includes(n) ? n : fallback;
+}
+
+function getParticipantPerQuestionSec(orderMap: { roomMeta?: { perQuestionSec?: number } } | null | undefined, fallback = 25): number {
+  const n = Number(orderMap?.roomMeta?.perQuestionSec);
+  return (ALLOWED_PER_QUESTION_SEC as readonly number[]).includes(n) ? n : fallback;
+}
+
 function getCairoWeekKey(date = new Date()): string {
   const dayKey = getCairoDayKey(date); // YYYY-MM-DD
   const [y, m, d] = dayKey.split("-").map(Number);
@@ -2049,6 +2061,7 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
       : [];
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const perQuestionSec = parsePerQuestionSec(req.body?.perQuestionSec, 25);
 
     const hasMultiScope = selectedUnits.length > 0 || selectedLessons.length > 0;
     if (!hasMultiScope && (!unit || !lesson)) {
@@ -2088,7 +2101,7 @@ router.post("/learning/duels/room/create", requireStudent, requireDuelsAccess, a
 
     const roomCode = allocateRoomCode(duel.id, expiresAt.getTime());
     const hostOrderMap = buildOrderMap(questions);
-    hostOrderMap.roomMeta = { roomCode, scopeLabel: lessonLabel };
+    hostOrderMap.roomMeta = { roomCode, scopeLabel: lessonLabel, perQuestionSec };
 
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
@@ -2314,11 +2327,24 @@ router.post("/learning/duels/room/join", requireStudent, requireDuelsAccess, asy
     if (rawCode.length === 4) privateLiveRooms.delete(rawCode);
     roomHostLastSeen.delete(duel.id);
 
+    // Copy host's chosen perQuestionSec so both players share the exact same timer
+    const [hostPartRow] = await db
+      .select({ orderMap: duelParticipantsTable.orderMap })
+      .from(duelParticipantsTable)
+      .where(and(eq(duelParticipantsTable.duelId, duel.id), eq(duelParticipantsTable.studentId, duel.challengerId)))
+      .limit(1);
+    const roomPerQuestionSec = getParticipantPerQuestionSec(hostPartRow?.orderMap, 25);
+    const oppOrderMap = buildOrderMap(duel.questionSnapshot);
+    oppOrderMap.roomMeta = {
+      ...(hostPartRow?.orderMap?.roomMeta ?? {}),
+      perQuestionSec: roomPerQuestionSec,
+    };
+
     // Insert joining student & start both players' question clock at exact synchronized matchStartsAt
     await db.insert(duelParticipantsTable).values({
       duelId: duel.id,
       studentId: student.id,
-      orderMap: buildOrderMap(duel.questionSnapshot),
+      orderMap: oppOrderMap,
       questionStartedAt: matchStartsAt,
     });
 
@@ -2632,8 +2658,7 @@ router.post("/learning/duels/group/create", requireStudent, requireDuelsAccess, 
 
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
-    const rawSec = Number(req.body?.perQuestionSec);
-    const perQuestionSec = [15, 20, 30].includes(rawSec) ? rawSec : 20;
+    const perQuestionSec = parsePerQuestionSec(req.body?.perQuestionSec, 20);
     const rawMax = Number(req.body?.maxPlayers);
     const maxPlayers = Number.isFinite(rawMax) ? Math.max(3, Math.min(40, Math.round(rawMax))) : 30;
 
@@ -3679,6 +3704,7 @@ router.post("/learning/duels/room/schedule", requireStudent, requireDuelsAccess,
     const friendStudentId = Number(req.body?.friendStudentId) || 0;
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const perQuestionSec = parsePerQuestionSec(req.body?.perQuestionSec, 25);
 
     if (!unit || !lesson) {
       res.status(400).json({ error: "اختار الوحدة والدرس الأول." });
@@ -3979,6 +4005,7 @@ router.post("/learning/duels/challenge", requireStudent, requireDuelsAccess, asy
     // Unlimited friendly matches allowed; competitive points are smartly capped after 3 completed matches/day vs same opponent.
     const questionCount = parseRequestedQuestionCount(req.body?.questionCount, DUEL_QUESTION_COUNT);
     const questionFilter = parseQuestionFilter(req.body?.questionFilter);
+    const perQuestionSec = parsePerQuestionSec(req.body?.perQuestionSec, 25);
     const questions = await selectDuelQuestions(student, subject, unit, lesson, questionCount, questionFilter);
     if (questions.length < 3) {
       res.status(400).json({
@@ -6273,7 +6300,10 @@ router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req
       lesson: duel.lesson,
       totalQuestions: duel.totalQuestions,
       soloTimeLimitMs: duel.mode === "solo_trial" ? duel.totalQuestions * SOLO_TRIAL_MS_PER_QUESTION : null,
-      liveQuestionTimeSec: duel.mode === "live_1v1" ? Math.round(LIVE_1V1_PER_QUESTION_MS / 1000) : null,
+      liveQuestionTimeSec:
+        duel.mode === "live_1v1"
+          ? getParticipantPerQuestionSec(meRow.participant.orderMap, Math.round(LIVE_1V1_PER_QUESTION_MS / 1000))
+          : null,
       graceEndsAt:
         duel.mode === "live_1v1" &&
         duel.status === "active" &&
@@ -6787,7 +6817,8 @@ router.post("/learning/duels/:id/timeout-question", requireStudent, requireDuels
     const now = new Date();
     const startMs = participant.questionStartedAt?.getTime() ?? duel.startedAt?.getTime() ?? now.getTime();
     const elapsedMs = now.getTime() - startMs;
-    if (elapsedMs < LIVE_1V1_PER_QUESTION_MS - 2000) {
+    const perQuestionMs = getParticipantPerQuestionSec(participant.orderMap, Math.round(LIVE_1V1_PER_QUESTION_MS / 1000)) * 1000;
+    if (elapsedMs < perQuestionMs - 2000) {
       res.status(425).json({ error: "الوقت لم ينتهِ بعد." });
       return;
     }

@@ -302,7 +302,7 @@ export function DuelsTab({
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [roomBuilderOpen, setRoomBuilderOpen] = useState<boolean>(false);
   const [roomBuilderMode, setRoomBuilderMode] = useState<"1v1" | "group">("1v1");
-  const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 30>(20);
+  const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 25 | 30 | 45 | 60>(20);
   const [activeGroupDuelId, setActiveGroupDuelId] = useState<number | null>(null);
   const [activeGroupFromHistory, setActiveGroupFromHistory] = useState<boolean>(false);
   const isActivelyInGame = view === "arena" || (activeGroupDuelId !== null && !activeGroupFromHistory);
@@ -1361,6 +1361,7 @@ export function DuelsTab({
           lesson: target.lesson,
           questionCount: selectedQuestionCount,
           questionFilter: selectedQuestionFilter,
+          perQuestionSec: groupPerQuestionSec,
         }),
       });
       setActiveRoom({ duelId: res.duelId, roomCode: res.roomCode });
@@ -1540,6 +1541,7 @@ export function DuelsTab({
               selectedLessons: roomSelectedLessons,
               questionCount: selectedQuestionCount,
               questionFilter: selectedQuestionFilter,
+              perQuestionSec: groupPerQuestionSec,
             }),
           },
         );
@@ -2568,30 +2570,28 @@ export function DuelsTab({
               ))}
             </div>
           </div>
-          {roomBuilderMode === "group" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
-              <span className="text-xs font-extrabold flex items-center gap-1">
-                <Timer className="h-3.5 w-3.5 text-violet-600" />
-                وقت كل سؤال:
-              </span>
-              <div className="flex items-center gap-1.5">
-                {([15, 20, 30] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => setGroupPerQuestionSec(sec)}
-                    className={`h-7 px-2.5 rounded-lg text-xs font-extrabold tabular-nums ${
-                      groupPerQuestionSec === sec
-                        ? "bg-violet-600 text-white"
-                        : "bg-card border border-border/70 text-muted-foreground"
-                    }`}
-                  >
-                    {sec} ثانية
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+            <span className="text-xs font-extrabold flex items-center gap-1">
+              <Timer className="h-3.5 w-3.5 text-violet-600" />
+              وقت كل سؤال:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([15, 20, 25, 30, 45, 60] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setGroupPerQuestionSec(sec)}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-extrabold tabular-nums cursor-pointer ${
+                    groupPerQuestionSec === sec
+                      ? "bg-violet-600 text-white"
+                      : "bg-card border border-border/70 text-muted-foreground hover:border-violet-300"
+                  }`}
+                >
+                  {sec} ث
+                </button>
+              ))}
             </div>
-          )}
+          </div>
         </div>
 
         <Button
