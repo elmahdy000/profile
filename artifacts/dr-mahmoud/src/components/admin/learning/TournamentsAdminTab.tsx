@@ -253,7 +253,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [scopes, setScopes] = useState<ScopeResponse | null>(null);
   const [loadingScopes, setLoadingScopes] = useState(false);
 
-  const [bracketSize, setBracketSize] = useState<8 | 16>(16);
+  const [bracketSize, setBracketSize] = useState<8 | 16 | 32>(16);
   const [questionsPerRound, setQuestionsPerRound] = useState(10);
   const [perQuestionSec, setPerQuestionSec] = useState(20);
   const [roundWindowHours, setRoundWindowHours] = useState(24);
@@ -386,6 +386,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const canAdvanceFromStep = (s: WizardStep): boolean => {
     if (s === 1) return Boolean(title.trim());
     if (s === 2) {
+      if (loadingScopes) return false;
       if (scopeType === "unit" && !scopeUnit) return false;
       if (scopeType === "lesson" && (!scopeUnit || !scopeLesson)) return false;
       if (availableQuestions !== null && availableQuestions < questionsPerRound) return false;
@@ -888,10 +889,10 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
 
                 <div className="space-y-2">
                   <label className="text-xs font-extrabold text-[#172033]">
-                    حجم الشجرة الإقصائية
+                    حجم الشجرة الإقصائية القصوى
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    {([8, 16] as const).map((sz) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {([8, 16, 32] as const).map((sz) => (
                       <button
                         key={sz}
                         type="button"
@@ -907,12 +908,17 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                         </div>
                         <div className="text-[11px] font-medium text-slate-500 mt-0.5">
                           {sz === 8
-                            ? "ربع النهائي ← نصف النهائي ← النهائي"
-                            : "دور الـ 16 ← ربع ← نصف ← النهائي"}
+                            ? "ربع ← نصف ← النهائي"
+                            : sz === 16
+                              ? "دور 16 ← ربع ← نصف ← النهائي"
+                              : "دور 32 ← 16 ← ربع ← نصف ← النهائي"}
                         </div>
                       </button>
                     ))}
                   </div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    إذا شارك عدد أقل من الطلاب، تتقلص الشجرة تلقائياً لأقرب دور فعلي بدون أدوار وهمية.
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -947,7 +953,11 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                       min={2}
                       max={72}
                       value={roundWindowHours}
-                      onChange={(e) => setRoundWindowHours(Number(e.target.value))}
+                      onChange={(e) =>
+                        setRoundWindowHours(
+                          Math.max(2, Math.min(72, Number(e.target.value) || 24)),
+                        )
+                      }
                       className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033] tabular-nums"
                     />
                   </div>

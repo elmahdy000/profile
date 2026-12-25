@@ -23,7 +23,14 @@ export type TournamentStatus =
   | "knockout"
   | "completed"
   | "cancelled";
-export type TournamentRoundCode = "qualifiers" | "r16" | "qf" | "sf" | "third_place" | "final";
+export type TournamentRoundCode =
+  | "qualifiers"
+  | "r32"
+  | "r16"
+  | "qf"
+  | "sf"
+  | "third_place"
+  | "final";
 export type TournamentRoundStatus = "pending" | "active" | "completed" | "cancelled";
 export type TournamentMatchStatus = "pending" | "active" | "completed" | "void" | "cancelled";
 export type TournamentWinReason =
@@ -96,6 +103,7 @@ export const tournamentRegistrationsTable = pgTable(
     registeredAt: timestamp("registered_at").notNull().defaultNow(),
     // Qualifier attempt state (server-authoritative)
     qualifierStartedAt: timestamp("qualifier_started_at"),
+    qualifierQuestionStartedAt: timestamp("qualifier_question_started_at"),
     qualifierCompletedAt: timestamp("qualifier_completed_at"),
     qualifierQuestionOrder: jsonb("qualifier_question_order").$type<number[]>(),
     qualifierOptionOrders: jsonb("qualifier_option_orders").$type<number[][]>(),
@@ -159,6 +167,7 @@ export const tournamentMatchesTable = pgTable(
     player2Id: integer("player2_id").references(() => studentsTable.id, { onDelete: "set null" }),
     // Player 1 server-authoritative attempt
     player1StartedAt: timestamp("player1_started_at"),
+    player1QuestionStartedAt: timestamp("player1_question_started_at"),
     player1PlayedAt: timestamp("player1_played_at"),
     player1QuestionOrder: jsonb("player1_question_order").$type<number[]>(),
     player1OptionOrders: jsonb("player1_option_orders").$type<number[][]>(),
@@ -168,6 +177,7 @@ export const tournamentMatchesTable = pgTable(
     player1TimeMs: integer("player1_time_ms").notNull().default(0),
     // Player 2 server-authoritative attempt
     player2StartedAt: timestamp("player2_started_at"),
+    player2QuestionStartedAt: timestamp("player2_question_started_at"),
     player2PlayedAt: timestamp("player2_played_at"),
     player2QuestionOrder: jsonb("player2_question_order").$type<number[]>(),
     player2OptionOrders: jsonb("player2_option_orders").$type<number[][]>(),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -143,6 +143,8 @@ interface ActiveAttempt {
   roundNameAr: string;
   format: string;
   perQuestionSec: number;
+  remainingSec?: number;
+  finished?: boolean;
   closesAt: string;
   totalQuestions: number;
   answeredCount: number;
@@ -289,6 +291,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
   const [cursor, setCursor] = useState(0);
   const [secLeft, setSecLeft] = useState(20);
   const [submitting, setSubmitting] = useState(false);
+  const timeoutFiredKeyRef = useRef<string>("");
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -344,7 +347,6 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
 
   useEffect(() => {
     if (!attempt) return;
-    setSecLeft(attempt.perQuestionSec);
     const t = window.setInterval(() => {
       setSecLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
@@ -376,11 +378,21 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           ? `/api/learning/tournaments/${id}/play-qualifier`
           : `/api/learning/tournaments/matches/${id}/play`;
       const res = await studentApi<ActiveAttempt>(url, { method: "POST" });
-      const firstUnanswered = res.questions.findIndex((q) => !q.answered);
       setVsMatch(null);
+      if (res.finished) {
+        toast({
+          title: "انتهت محاولتك وتم تسليم الإجابات",
+          description: "انتهى وقت آخر سؤال مفتوح أثناء الانقطاع.",
+        });
+        await loadDetail(res.tournamentId);
+        await loadList();
+        return;
+      }
+      const firstUnanswered = res.questions.findIndex((q) => !q.answered);
+      timeoutFiredKeyRef.current = "";
       setAttempt(res);
       setCursor(firstUnanswered >= 0 ? firstUnanswered : 0);
-      setSecLeft(res.perQuestionSec);
+      setSecLeft(res.remainingSec ?? res.perQuestionSec);
     } catch (err) {
       toast({
         variant: "destructive",
@@ -416,50 +428,74 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     }
   };
 
-  const handleAnswer = async (optIdx: number) => {
-    if (!attempt || submitting) return;
-    const q = attempt.questions[cursor];
-    if (!q) return;
-    setSubmitting(true);
-    try {
-      const url =
-        attempt.contextType === "qualifier"
-          ? `/api/learning/tournaments/${attempt.tournamentId}/answer-qualifier`
-          : `/api/learning/tournaments/matches/${attempt.matchId}/answer`;
-      const res = await studentApi<{
-        accepted: boolean;
-        finished: boolean;
-        score: number;
-        answeredCount: number;
-      }>(url, {
-        method: "POST",
-        body: JSON.stringify({ displayIndex: q.displayIndex, selectedOptionIndex: optIdx }),
-      });
-
-      if (res.finished) {
-        toast({
-          title: "تم تسليم إجاباتك بنجاح",
-          description: "سيتم إعلان النتائج وفتح تقرير الأخطاء فور انتهاء الجولة.",
+  const handleAnswer = useCallback(
+    async (optIdx: number) => {
+      if (!attempt || submitting) return;
+      const q = attempt.questions[cursor];
+      if (!q) return;
+      setSubmitting(true);
+      try {
+        const url =
+          attempt.contextType === "qualifier"
+            ? `/api/learning/tournaments/${attempt.tournamentId}/answer-qualifier`
+            : `/api/learning/tournaments/matches/${attempt.matchId}/answer`;
+        const res = await studentApi<{
+          accepted: boolean;
+          timedOut?: boolean;
+          finished: boolean;
+          score: number;
+          answeredCount: number;
+          nextCursor?: number;
+          remainingSec?: number;
+          questions?: AttemptQuestion[];
+        }>(url, {
+          method: "POST",
+          body: JSON.stringify({ displayIndex: q.displayIndex, selectedOptionIndex: optIdx }),
         });
-        const tid = attempt.tournamentId;
-        setAttempt(null);
-        await loadDetail(tid);
-        await loadList();
-      } else {
-        setAttempt((prev) =>
-          prev ? { ...prev, score: res.score, answeredCount: res.answeredCount } : null,
-        );
-        setCursor((c) => c + 1);
+
+        if (res.finished) {
+          toast({
+            title: "تم تسليم إجاباتك بنجاح",
+            description: "سيتم إعلان النتائج وفتح تقرير الأخطاء فور انتهاء الجولة.",
+          });
+          const tid = attempt.tournamentId;
+          setAttempt(null);
+          await loadDetail(tid);
+          await loadList();
+        } else {
+          setAttempt((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  score: res.score,
+                  answeredCount: res.answeredCount,
+                  questions: res.questions ?? prev.questions,
+                }
+              : null,
+          );
+          setCursor((c) => res.nextCursor ?? c + 1);
+          setSecLeft(res.remainingSec ?? attempt.perQuestionSec);
+        }
+      } catch (err) {
+        toast({
+          variant: "destructive",
+          description: err instanceof Error ? err.message : "تعذّر تسجيل الإجابة",
+        });
+      } finally {
+        setSubmitting(false);
       }
-    } catch (err) {
-      toast({
-        variant: "destructive",
-        description: err instanceof Error ? err.message : "تعذّر تسجيل الإجابة",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    },
+    [attempt, cursor, submitting, loadDetail, loadList, toast],
+  );
+
+  // Auto-advance immediately when per-question timer reaches 0 (single-fire per question!)
+  useEffect(() => {
+    if (!attempt || submitting || secLeft > 0) return;
+    const key = `${attempt.contextType}-${attempt.matchId ?? attempt.tournamentId}-${cursor}`;
+    if (timeoutFiredKeyRef.current === key) return;
+    timeoutFiredKeyRef.current = key;
+    void handleAnswer(-1);
+  }, [attempt, submitting, secLeft, cursor, handleAnswer]);
 
   // ── 1. POST-ROUND EDUCATIONAL REVIEW REPORT ──────────────────────────────
   if (review) {
