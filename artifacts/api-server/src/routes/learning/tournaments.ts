@@ -511,6 +511,7 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
           qualifierScore: tournamentRegistrationsTable.qualifierScore,
           qualifierCorrectCount: tournamentRegistrationsTable.qualifierCorrectCount,
           qualifierTotalQuestions: tournamentRegistrationsTable.qualifierTotalQuestions,
+          qualifierAnsweredCount: sql<number>`jsonb_array_length(${tournamentRegistrationsTable.qualifierAnswers})`,
           qualifierTimeMs: tournamentRegistrationsTable.qualifierTimeMs,
           qualifierCompletedAt: tournamentRegistrationsTable.qualifierCompletedAt,
           seed: tournamentRegistrationsTable.seed,
@@ -554,7 +555,7 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
         ...r,
         effectiveTimeMs: computeEffectiveTimeMs(
           r.qualifierTimeMs,
-          r.qualifierTotalQuestions,
+          Number(r.qualifierAnsweredCount ?? r.qualifierTotalQuestions),
           t.questionsPerRound,
           t.perQuestionSec,
         ),
@@ -1650,7 +1651,10 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
       .from(tournamentRoundsTable)
       .where(eq(tournamentRoundsTable.tournamentId, t.id))
       .orderBy(asc(tournamentRoundsTable.roundOrder));
-    const activeRound = rounds.find((r) => r.status === "active");
+    // Prefer 'final' when both 'final' and 'third_place' are active in parallel
+    const activeRound =
+      rounds.find((r) => r.status === "active" && r.roundCode === "final") ??
+      rounds.find((r) => r.status === "active");
     if (!activeRound) {
       res.status(400).json({ error: "لا توجد جولة نشطة لإغلاقها." });
       return;
@@ -1993,6 +1997,15 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
           winReason: isBye ? "bye" : null,
           status: isBye ? "completed" : "pending",
         });
+        if (!isBye) {
+          const thirdPlayers = [l1, l2].filter((x): x is number => x !== null);
+          await notifyStudentsIdempotent(
+            thirdPlayers,
+            `مباراة تحديد المركز الثالث — ${t.title}`,
+            `مواجهتك لتحديد المركز الثالث جاهزة الآن في ساحة الأبطال! لديك ${t.roundWindowHours} ساعة.`,
+            "info",
+          );
+        }
       }
     }
 
@@ -2056,12 +2069,16 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
     const startedCount = regs.filter((r) => Boolean(r.qualifierStartedAt)).length;
     const completedCount = regs.filter((r) => Boolean(r.qualifierCompletedAt)).length;
     const notStartedCount = Math.max(0, regs.length - startedCount);
-    const activeRound = rounds.find((r) => r.status === "active") ?? null;
+    const activeRounds = rounds.filter((r) => r.status === "active");
+    const activeRound =
+      activeRounds.find((r) => r.roundCode === "final") ?? activeRounds[0] ?? null;
+    const activeRoundIds = new Set(activeRounds.map((r) => r.id));
 
-    const activeMatches = activeRound
-      ? matches
-          .filter((m) => m.roundId === activeRound.id)
-          .map((m) => ({
+    const activeMatches =
+      activeRoundIds.size > 0
+        ? matches
+            .filter((m) => activeRoundIds.has(m.roundId))
+            .map((m) => ({
             id: m.id,
             matchOrder: m.matchOrder,
             status: m.status,
@@ -2146,7 +2163,9 @@ router.post("/admin/tournaments/:id/remind", requireAdmin, async (req, res, next
       .select()
       .from(tournamentRoundsTable)
       .where(eq(tournamentRoundsTable.tournamentId, t.id));
-    const activeRound = rounds.find((r) => r.status === "active");
+    const activeRounds = rounds.filter((r) => r.status === "active");
+    const activeRound =
+      activeRounds.find((r) => r.roundCode === "final") ?? activeRounds[0];
     if (!activeRound) {
       res.status(400).json({ error: "لا توجد جولة نشطة حالياً." });
       return;
@@ -2160,10 +2179,11 @@ router.post("/admin/tournaments/:id/remind", requireAdmin, async (req, res, next
         .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
       pendingStudentIds = regs.filter((r) => !r.qualifierCompletedAt).map((r) => r.studentId);
     } else {
+      const activeIds = activeRounds.map((r) => r.id);
       const matches = await db
         .select()
         .from(tournamentMatchesTable)
-        .where(eq(tournamentMatchesTable.roundId, activeRound.id));
+        .where(inArray(tournamentMatchesTable.roundId, activeIds));
       for (const m of matches) {
         if (m.status === "completed" || m.status === "void") continue;
         if (m.player1Id && !m.player1PlayedAt) pendingStudentIds.push(m.player1Id);

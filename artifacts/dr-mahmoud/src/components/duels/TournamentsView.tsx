@@ -315,8 +315,14 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
       try {
         const res = await studentApi<DetailResponse>(`/api/learning/tournaments/${id}`);
         setDetail(res);
+        const myActiveMatch = res.matches.find(
+          (m) => m.isMyMatch && m.status !== "completed" && m.status !== "void" && !m.myPlayed,
+        );
         const activeR =
-          res.rounds.find((r) => r.status === "active") || res.rounds[res.rounds.length - 1];
+          (myActiveMatch && res.rounds.find((r) => r.roundCode === myActiveMatch.roundCode)) ||
+          res.rounds.find((r) => r.status === "active" && r.roundCode === "final") ||
+          res.rounds.find((r) => r.status === "active") ||
+          res.rounds[res.rounds.length - 1];
         if (activeR) setDetailRoundTab(activeR.roundCode);
       } catch (err) {
         toast({

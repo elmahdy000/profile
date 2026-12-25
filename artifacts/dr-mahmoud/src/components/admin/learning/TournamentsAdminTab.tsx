@@ -539,7 +539,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   if (wizardOpen) {
     return (
       <div
-        className="space-y-5 font-['Alexandria',sans-serif]"
+        className="space-y-5 font-['Alexandria',sans-serif] text-[#172033]"
         dir="rtl"
       >
         {/* Clean Wizard Top Header (NO duplicate "بطولة جديدة" button!) */}
@@ -1157,7 +1157,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
           {/* LEFT: 35% Sticky Live Student Preview */}
           <div className="xl:sticky xl:top-6 space-y-3">
             <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-black text-[#172033]">
+              <span className="text-xs font-black text-[#172033] dark:text-white">
                 معاينة حية عند الطالب
               </span>
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#10B981]">
@@ -1269,14 +1269,14 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
 
   // ── MAIN EXECUTIVE DASHBOARD ─────────────────────────────────────────────
   return (
-    <div className="space-y-5 font-['Alexandria',sans-serif]" dir="rtl">
+    <div className="space-y-5 font-['Alexandria',sans-serif] text-[#172033]" dir="rtl">
       {/* Top Executive Title Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-black text-[#172033]">
+          <h2 className="text-xl font-black text-[#172033] dark:text-white">
             إدارة البطولات — ساحة الأبطال
           </h2>
-          <p className="text-xs font-medium text-slate-500 mt-0.5">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
             نظرة تنفيذية شاملة على البطولات النشطة والمشاركين وقاعة الأبطال
           </p>
         </div>
