@@ -351,6 +351,7 @@ export function DuelsTab({
       isOnline: boolean;
       inActiveChallenge?: boolean;
       activeChallengeLabel?: string | null;
+      spectatableDuelId?: number | null;
       waitingUnit?: string | null;
       waitingLesson?: string | null;
     }>
@@ -362,6 +363,19 @@ export function DuelsTab({
       unit: string;
       lesson: string;
       totalQuestions: number;
+      winnerId?: number | null;
+      spectatorCount: number;
+      player1: { id: number; name: string; currentIndex: number; score: number };
+      player2: { id: number; name: string; currentIndex: number; score: number };
+    }>
+  >([]);
+  const [recent1v1Matches, setRecent1v1Matches] = useState<
+    Array<{
+      duelId: number;
+      unit: string;
+      lesson: string;
+      totalQuestions: number;
+      winnerId?: number | null;
       spectatorCount: number;
       player1: { id: number; name: string; currentIndex: number; score: number };
       player2: { id: number; name: string; currentIndex: number; score: number };
@@ -381,6 +395,7 @@ export function DuelsTab({
       isOnline: boolean;
       inActiveChallenge?: boolean;
       activeChallengeLabel?: string | null;
+      spectatableDuelId?: number | null;
       waitingUnit?: string | null;
       waitingLesson?: string | null;
     }>
@@ -708,35 +723,46 @@ export function DuelsTab({
     [toast],
   );
 
-  // Poll active 1v1 challenges (NEVER group_battle!) so students can spectate live 1v1 duels
+  // Poll active + recent 24h 1v1 challenges (NEVER group_battle!) on both Map & Lobby screens
+  const fetchLive1v1Matches = useCallback(async () => {
+    try {
+      const res = await studentApi<{
+        matches: Array<{
+          duelId: number;
+          unit: string;
+          lesson: string;
+          totalQuestions: number;
+          winnerId?: number | null;
+          spectatorCount: number;
+          player1: { id: number; name: string; currentIndex: number; score: number };
+          player2: { id: number; name: string; currentIndex: number; score: number };
+        }>;
+        recentMatches?: Array<{
+          duelId: number;
+          unit: string;
+          lesson: string;
+          totalQuestions: number;
+          winnerId?: number | null;
+          spectatorCount: number;
+          player1: { id: number; name: string; currentIndex: number; score: number };
+          player2: { id: number; name: string; currentIndex: number; score: number };
+        }>;
+      }>("/api/learning/duels/live-matches");
+      setLive1v1Matches(res.matches || []);
+      setRecent1v1Matches(res.recentMatches || []);
+    } catch {
+      // silent background poll
+    }
+  }, []);
+
   useEffect(() => {
-    if (view !== "map") return;
-    let cancelled = false;
-    const fetchLive1v1 = async () => {
-      try {
-        const res = await studentApi<{
-          matches: Array<{
-            duelId: number;
-            unit: string;
-            lesson: string;
-            totalQuestions: number;
-            spectatorCount: number;
-            player1: { id: number; name: string; currentIndex: number; score: number };
-            player2: { id: number; name: string; currentIndex: number; score: number };
-          }>;
-        }>("/api/learning/duels/live-matches");
-        if (!cancelled) setLive1v1Matches(res.matches || []);
-      } catch {
-        // silent background poll
-      }
-    };
-    void fetchLive1v1();
-    const timer = window.setInterval(() => void fetchLive1v1(), 10_000);
+    if (view !== "map" && view !== "lobby") return;
+    void fetchLive1v1Matches();
+    const timer = window.setInterval(() => void fetchLive1v1Matches(), 6_000);
     return () => {
-      cancelled = true;
       window.clearInterval(timer);
     };
-  }, [view]);
+  }, [view, fetchLive1v1Matches]);
 
   const handleWsEvent = useCallback(
     (evt: IncomingDuelEvent) => {
@@ -4936,35 +4962,45 @@ export function DuelsTab({
                       )}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    disabled={
-                      !opp.canChallenge ||
-                      opp.inActiveChallenge ||
-                      challengingId === opp.studentId ||
-                      outgoingChallenges.some((c) => c.opponentId === opp.studentId)
-                    }
-                    onClick={() => void handleChallengeOpponent(opp.studentId)}
-                    className={`shrink-0 rounded-xl font-bold px-3.5 ${
-                      opp.inActiveChallenge
-                        ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 border border-amber-300/70"
-                        : outgoingChallenges.some((c) => c.opponentId === opp.studentId)
-                          ? "bg-amber-500 hover:bg-amber-500 text-white"
-                          : "bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
-                    }`}
-                  >
-                    {challengingId === opp.studentId ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : opp.inActiveChallenge ? (
-                      "في تحدي الآن"
-                    ) : outgoingChallenges.some((c) => c.opponentId === opp.studentId) ? (
-                      "تم الإرسال ✓"
-                    ) : opp.canChallenge ? (
-                      "تحدّ الآن"
-                    ) : (
-                      "غير متاح"
-                    )}
-                  </Button>
+                  {opp.inActiveChallenge && opp.spectatableDuelId ? (
+                    <Button
+                      size="sm"
+                      onClick={() => setSpectateDuelId(opp.spectatableDuelId!)}
+                      className="shrink-0 rounded-xl bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black px-3.5 cursor-pointer"
+                    >
+                      اتفرج لايف
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={
+                        !opp.canChallenge ||
+                        opp.inActiveChallenge ||
+                        challengingId === opp.studentId ||
+                        outgoingChallenges.some((c) => c.opponentId === opp.studentId)
+                      }
+                      onClick={() => void handleChallengeOpponent(opp.studentId)}
+                      className={`shrink-0 rounded-xl font-bold px-3.5 ${
+                        opp.inActiveChallenge
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 border border-amber-300/70"
+                          : outgoingChallenges.some((c) => c.opponentId === opp.studentId)
+                            ? "bg-amber-500 hover:bg-amber-500 text-white"
+                            : "bg-[#2563EB] hover:bg-[#1D4ED8] text-white"
+                      }`}
+                    >
+                      {challengingId === opp.studentId ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : opp.inActiveChallenge ? (
+                        "في تحدي الآن"
+                      ) : outgoingChallenges.some((c) => c.opponentId === opp.studentId) ? (
+                        "تم الإرسال ✓"
+                      ) : opp.canChallenge ? (
+                        "تحدّ الآن"
+                      ) : (
+                        "غير متاح"
+                      )}
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
@@ -4972,6 +5008,11 @@ export function DuelsTab({
         </div>
         </motion.div>
         )}
+        <LiveSpectatorModal
+          endpoint={spectateDuelId ? `/api/learning/duels/${spectateDuelId}/spectate` : null}
+          fetcher={(url) => studentApi(url)}
+          onClose={() => setSpectateDuelId(null)}
+        />
       </div>
     );
   }
@@ -5956,7 +5997,15 @@ export function DuelsTab({
                             </div>
                           </div>
 
-                          {busyNow ? (
+                          {busyNow && peer.spectatableDuelId ? (
+                            <Button
+                              size="sm"
+                              onClick={() => setSpectateDuelId(peer.spectatableDuelId!)}
+                              className="shrink-0 h-8 rounded-xl bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black text-[11px] px-3 cursor-pointer"
+                            >
+                              اتفرج لايف
+                            </Button>
+                          ) : busyNow ? (
                             <span className="shrink-0 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 px-2.5 py-1 text-[10.5px] font-black">
                               مشغول
                             </span>
@@ -6013,6 +6062,99 @@ export function DuelsTab({
             </>
           );
         })()}
+      </div>
+
+      {/* Always-Visible Classmate 1v1 Spectator Radar (right at the top!) */}
+      <div className="rounded-2xl border border-[#2563EB]/30 bg-card p-4 space-y-3 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                live1v1Matches.length > 0 ? "bg-red-500 animate-pulse" : "bg-emerald-500"
+              }`}
+            />
+            <h2 className="text-sm font-black text-foreground truncate">
+              مواجهات زمايلك (1 ضد 1) — ساحة المتفرجين
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchLive1v1Matches()}
+            className="text-[11px] font-extrabold text-[#2563EB] hover:underline shrink-0 cursor-pointer"
+          >
+            تحديث الآن
+          </button>
+        </div>
+
+        {live1v1Matches.length > 0 ? (
+          <div className="space-y-2">
+            {live1v1Matches.slice(0, 5).map((m) => (
+              <div
+                key={m.duelId}
+                className="rounded-xl bg-red-500/5 border border-red-500/25 px-3 py-2.5 flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-foreground truncate">
+                    <span className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[9px] font-black shrink-0">
+                      مباشر
+                    </span>
+                    <span className="truncate">
+                      {m.player1.name} <span className="text-[#2563EB]">ضد</span> {m.player2.name}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] font-semibold text-muted-foreground truncate tabular-nums mt-0.5">
+                    {m.lesson} · النتيجة الآن {m.player1.score} — {m.player2.score}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setSpectateDuelId(m.duelId)}
+                  className="h-8 px-3 rounded-xl bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] text-[11px] font-black shrink-0 cursor-pointer"
+                >
+                  ادخل اتفرج
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl bg-muted/40 border border-dashed border-border px-3 py-2.5 text-xs font-semibold text-muted-foreground">
+            مفيش مواجهة (1 ضد 1) شغالة في الثانية دي — أول ما اتنين من زمايلك يبدأوا تحدي هتظهرلك هنا فوراً بزر «ادخل اتفرج»!
+          </div>
+        )}
+
+        {recent1v1Matches.length > 0 && (
+          <div className="space-y-1.5 pt-1 border-t border-border/60">
+            <div className="text-[11px] font-extrabold text-muted-foreground">
+              آخر مواجهات زمايلك (1 ضد 1) اليوم:
+            </div>
+            <div className="space-y-1.5">
+              {recent1v1Matches.slice(0, 4).map((m) => (
+                <div
+                  key={m.duelId}
+                  className="rounded-xl bg-muted/30 border border-border/70 px-3 py-2 flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-foreground truncate">
+                      {m.player1.name} <span className="text-[#2563EB] mx-0.5">ضد</span>{" "}
+                      {m.player2.name}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-muted-foreground truncate tabular-nums">
+                      {m.lesson} · انتهت {m.player1.score} — {m.player2.score}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSpectateDuelId(m.duelId)}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-extrabold shrink-0 cursor-pointer"
+                  >
+                    عرض المواجهة
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Stitch Hero 1v1 Live Duel Card */}
@@ -6173,47 +6315,6 @@ export function DuelsTab({
           </div>
           <ChevronLeft className="h-5 w-5 text-[#F4B740] shrink-0" />
         </button>
-
-        {/* Live 1v1 Spectator Strip (Regular 1v1 challenges ONLY — never group battles!) */}
-        {live1v1Matches.length > 0 && (
-          <div className="rounded-2xl border border-[#2563EB]/30 bg-card p-3.5 space-y-2.5 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-black text-foreground">
-                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-                تحديات 1 ضد 1 جارية الآن — ادخل متفرج
-              </span>
-              <span className="text-[10px] font-bold text-muted-foreground tabular-nums">
-                {live1v1Matches.length} مواجهة حية
-              </span>
-            </div>
-            <div className="space-y-2">
-              {live1v1Matches.slice(0, 4).map((m) => (
-                <div
-                  key={m.duelId}
-                  className="rounded-xl bg-muted/40 border border-border/80 px-3 py-2.5 flex items-center justify-between gap-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-foreground truncate">
-                      {m.player1.name}{" "}
-                      <span className="text-[#2563EB] mx-1">ضد</span>{" "}
-                      {m.player2.name}
-                    </div>
-                    <div className="text-[10px] font-semibold text-muted-foreground truncate tabular-nums">
-                      {m.lesson} · النتيجة {m.player1.score} — {m.player2.score}
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => setSpectateDuelId(m.duelId)}
-                    className="h-8 px-3 rounded-xl bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] text-[11px] font-black shrink-0 cursor-pointer"
-                  >
-                    مشاهدة لايف
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* 2x2 Quick Modes Grid */}
         {nextActiveLesson && (

@@ -115,6 +115,7 @@ export interface LobbyOpponent {
   canChallenge: boolean;
   inActiveChallenge?: boolean;
   activeChallengeLabel?: string | null;
+  spectatableDuelId?: number | null;
   isDemoOpponent: boolean;
   joinedAt: string;
 }
