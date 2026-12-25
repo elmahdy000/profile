@@ -280,8 +280,13 @@ router.get("/learning/duels/config", requireStudent, async (_req, res, next) => 
   }
 });
 
-// In-memory rate limiter for answer submissions (anti-cheat)
+// In-memory rate limiter for answer submissions (anti-cheat / anti-bot)
 const answerRateState = new Map<number, { lastAt: number; windowStart: number; count: number }>();
+const soloStartRateState = new Map<number, { windowStart: number; count: number }>();
+
+const MIN_ANSWER_INTERVAL_MS = 450;
+const MAX_ANSWERS_PER_MIN = 30;
+const MAX_SOLO_STARTS_PER_MIN = 6;
 
 function checkAnswerRateLimit(studentId: number): { allowed: boolean; retryAfterMs?: number } {
   const now = Date.now();
@@ -290,8 +295,8 @@ function checkAnswerRateLimit(studentId: number): { allowed: boolean; retryAfter
     answerRateState.set(studentId, { lastAt: now, windowStart: now, count: 1 });
     return { allowed: true };
   }
-  if (now - state.lastAt < 180) {
-    return { allowed: false, retryAfterMs: 180 - (now - state.lastAt) };
+  if (now - state.lastAt < MIN_ANSWER_INTERVAL_MS) {
+    return { allowed: false, retryAfterMs: MIN_ANSWER_INTERVAL_MS - (now - state.lastAt) };
   }
   if (now - state.windowStart > 60_000) {
     state.windowStart = now;
@@ -299,12 +304,26 @@ function checkAnswerRateLimit(studentId: number): { allowed: boolean; retryAfter
     state.lastAt = now;
     return { allowed: true };
   }
-  if (state.count >= 60) {
+  if (state.count >= MAX_ANSWERS_PER_MIN) {
     return { allowed: false, retryAfterMs: 60_000 - (now - state.windowStart) };
   }
   state.count += 1;
   state.lastAt = now;
   return { allowed: true };
+}
+
+function checkSoloStartRateLimit(studentId: number): boolean {
+  const now = Date.now();
+  const state = soloStartRateState.get(studentId);
+  if (!state || now - state.windowStart > 60_000) {
+    soloStartRateState.set(studentId, { windowStart: now, count: 1 });
+    return true;
+  }
+  if (state.count >= MAX_SOLO_STARTS_PER_MIN) {
+    return false;
+  }
+  state.count += 1;
+  return true;
 }
 
 function getCairoWeekKey(date = new Date()): string {
@@ -4544,6 +4563,10 @@ function getScopedLabels(track: "ar" | "en", scope: SoloGameScope, unit: string,
 router.post("/learning/duels/survival", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
+    if (!checkSoloStartRateLimit(student.id)) {
+      res.status(429).json({ error: "بدأت جولات كثيرة بسرعة — انتظر لحظة وجرّب تاني." });
+      return;
+    }
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const scope = parseSoloGameScope(req.body?.scope);
@@ -4645,6 +4668,10 @@ function resolveSprintTiming(
 router.post("/learning/duels/sprint60", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
+    if (!checkSoloStartRateLimit(student.id)) {
+      res.status(429).json({ error: "بدأت جولات كثيرة بسرعة — انتظر لحظة وجرّب تاني." });
+      return;
+    }
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const scope = parseSoloGameScope(req.body?.scope);
@@ -4838,6 +4865,10 @@ router.post("/learning/duels/:id/finish-early", requireStudent, requireDuelsAcce
 router.post("/learning/duels/millionaire", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
+    if (!checkSoloStartRateLimit(student.id)) {
+      res.status(429).json({ error: "بدأت جولات كثيرة بسرعة — انتظر لحظة وجرّب تاني." });
+      return;
+    }
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const scope = parseSoloGameScope(req.body?.scope);
@@ -5207,6 +5238,10 @@ router.post("/learning/duels/daily/start", requireStudent, requireDuelsAccess, a
 router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;
+    if (!checkSoloStartRateLimit(student.id)) {
+      res.status(429).json({ error: "بدأت جولات كثيرة بسرعة — انتظر لحظة وجرّب تاني." });
+      return;
+    }
     const track = getStudentTrack(student);
     const subject = normalizeSubjectForTrack(String(req.body?.subject || ""), track);
     const unit = String(req.body?.unit || "").trim();
@@ -8358,6 +8393,9 @@ const duelCleanupTimer = setInterval(() => {
   }
   for (const [studentId, state] of answerRateState.entries()) {
     if (now - state.lastAt > 5 * 60_000) answerRateState.delete(studentId);
+  }
+  for (const [studentId, state] of soloStartRateState.entries()) {
+    if (now - state.windowStart > 5 * 60_000) soloStartRateState.delete(studentId);
   }
   for (const [key, entry] of guestEndpointRate.entries()) {
     if (entry.resetAt <= now) guestEndpointRate.delete(key);
