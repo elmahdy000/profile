@@ -405,7 +405,7 @@ async function notifyStudentsIdempotent(
   studentIds: number[],
   title: string,
   message: string,
-  type = "info",
+  type = "duel",
 ): Promise<void> {
   const uniqueIds = Array.from(new Set(studentIds.filter((id) => Number.isInteger(id) && id > 0)));
   if (uniqueIds.length === 0) return;

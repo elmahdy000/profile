@@ -287,6 +287,8 @@ export function getNotificationTarget(notification: { title: string; message: st
   if (
     type.startsWith("duel") ||
     type === "challenge" ||
+    titleMsg.includes("ساحة الأبطال") ||
+    titleMsg.includes("بطولة") ||
     titleMsg.includes("تحدي") ||
     titleMsg.includes("تحدى") ||
     titleMsg.includes("يتحداك") ||
@@ -2604,7 +2606,7 @@ export function StudentPlatform() {
                                   <strong className="block text-[12.5px] font-extrabold text-foreground leading-snug break-words">
                                     <bdi>{notification.title}</bdi>
                                   </strong>
-                                  <span className="block text-[11.5px] leading-5 text-muted-foreground break-words">
+                                  <span className="block text-[11.5px] leading-5 text-muted-foreground break-words whitespace-pre-line">
                                     <bdi>{notification.message}</bdi>
                                   </span>
                                   <span className="pt-1 flex items-center justify-between gap-2">
