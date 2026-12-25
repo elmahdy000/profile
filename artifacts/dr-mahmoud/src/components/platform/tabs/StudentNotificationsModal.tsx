@@ -9,6 +9,7 @@ import {
   CreditCard,
   MapPin,
   Sparkles,
+  Trophy,
   ArrowLeft,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,16 @@ interface StudentNotificationsModalProps {
 function getNotificationStyle(type?: string | null, title?: string) {
   const t = (type || "").toLowerCase();
   const ttl = (title || "").toLowerCase();
+  if (t === "tournament_guide" || ttl.includes("ساحة الأبطال") || ttl.includes("كأس التفوق")) {
+    return {
+      icon: Trophy,
+      badge: "كأس التفوق — ساحة الأبطال",
+      color: "bg-[#F4B740]/20 text-[#F4B740] border-[#F4B740]/45",
+      actionLabel: "افتح ساحة الأبطال دلوقتي",
+      targetTab: "duels",
+      isTrophyHero: true,
+    };
+  }
   if (t === "next_session" || t === "next-session" || ttl.includes("الحصة الجاية") || ttl.includes("الحصه الجايه")) {
     return {
       icon: CalendarDays,
@@ -159,6 +170,71 @@ export function StudentNotificationsModal({
             const Icon = meta.icon;
             const timeInfo = formatExamDayAndTime(item.createdAt);
             const isBusy = busyId === item.id || busyId === "all";
+            const isTrophyHero = "isTrophyHero" in meta && Boolean(meta.isTrophyHero);
+
+            if (isTrophyHero) {
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-3xl border-2 border-[#F4B740]/55 bg-[#0B1736] text-white p-4 sm:p-5 shadow-xl space-y-3.5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4B740]/20 border border-[#F4B740]/45 px-2.5 py-0.5 text-[10px] font-black text-[#F4B740]">
+                        <Trophy className="h-3 w-3 shrink-0" />
+                        {meta.badge}
+                      </span>
+                      <h4 className="text-base font-black text-white leading-snug">
+                        {item.title}
+                      </h4>
+                      {timeInfo && (
+                        <span className="block text-[10px] font-bold text-slate-300">
+                          {timeInfo.fullLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="h-20 w-20 rounded-2xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0 shadow-lg">
+                      <img
+                        src="/images/tournaments/champions-trophy.webp"
+                        alt="كأس التفوق"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/8 border border-white/15 p-3.5 text-xs sm:text-[13px] font-semibold text-slate-100 leading-relaxed whitespace-pre-line">
+                    {item.message}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+                    {meta.actionLabel && meta.targetTab && onNavigateTab && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => void handleAckOne(item, meta.targetTab)}
+                        className="h-10 px-4 rounded-xl bg-[#FF7816] hover:bg-[#e5680f] text-white text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-md"
+                      >
+                        <Trophy className="h-4 w-4" />
+                        <span>{meta.actionLabel}</span>
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() => void handleAckOne(item)}
+                      className="h-10 px-4 rounded-xl border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-black cursor-pointer flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A]" />
+                      <span>فهمت ✓</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div
@@ -186,7 +262,7 @@ export function StudentNotificationsModal({
                   )}
                 </div>
 
-                <p className="text-xs sm:text-[13px] font-semibold text-foreground/90 leading-relaxed bg-muted/30 rounded-xl p-3 border border-border/60">
+                <p className="text-xs sm:text-[13px] font-semibold text-foreground/90 leading-relaxed bg-muted/30 rounded-xl p-3 border border-border/60 whitespace-pre-line">
                   {item.message}
                 </p>
 
