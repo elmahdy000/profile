@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Crown,
@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   Swords,
   X,
-  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -57,46 +56,76 @@ function isEnglishPrompt(s: string): boolean {
   return /[A-Za-z]{4,}/.test(s) && !/[\u0600-\u06FF]{3,}/.test(s);
 }
 
+function isTerminalMatchStatus(status?: string | null): boolean {
+  return status === "completed" || status === "void" || status === "cancelled" || status === "expired";
+}
+
 export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectatorModalProps) {
   const [data, setData] = useState<LiveMatchBroadcast | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!endpoint) return;
+  // Keep latest fetcher & status in refs so parent re-renders NEVER reset data or flash the loader!
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const lastJsonRef = useRef<string>("");
+  const statusRef = useRef<string | null>(null);
+  const inFlightRef = useRef<boolean>(false);
+
+  const load = useCallback(async (targetEndpoint: string, isInitial: boolean) => {
+    if (inFlightRef.current && !isInitial) return;
+    inFlightRef.current = true;
     try {
-      const res = await fetcher<LiveMatchBroadcast>(endpoint);
-      setData(res);
+      const res = await fetcherRef.current<LiveMatchBroadcast>(targetEndpoint);
+      statusRef.current = res.status;
+      const serialized = JSON.stringify(res);
+      // Skip React state update completely if nothing changed since last poll
+      if (serialized !== lastJsonRef.current) {
+        lastJsonRef.current = serialized;
+        setData(res);
+      }
       setErr(null);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "تعذّر تحميل البث المباشر للمباراة");
+      // Only show fatal error screen if we don't already have valid match data on screen
+      if (!lastJsonRef.current) {
+        setErr(e instanceof Error ? e.message : "تعذّر تحميل البث المباشر للمباراة");
+      }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (isInitial) setLoading(false);
     }
-  }, [endpoint, fetcher]);
+  }, []);
 
+  // Reset and poll ONLY when `endpoint` string actually changes
   useEffect(() => {
-    if (!endpoint) return;
+    if (!endpoint) {
+      lastJsonRef.current = "";
+      statusRef.current = null;
+      setData(null);
+      setErr(null);
+      return;
+    }
+
+    lastJsonRef.current = "";
+    statusRef.current = null;
     setLoading(true);
     setData(null);
     setErr(null);
-    void load();
-  }, [endpoint, load]);
+    void load(endpoint, true);
 
-  useEffect(() => {
-    if (!endpoint) return;
-    if (data && (data.status === "completed" || data.status === "void" || data.status === "cancelled")) {
-      return;
-    }
     const timer = window.setInterval(() => {
-      void load();
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [endpoint, data, load]);
+      if (isTerminalMatchStatus(statusRef.current)) return;
+      void load(endpoint, false);
+    }, 2500);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [endpoint, load]);
 
   if (!endpoint) return null;
 
-  const isLive = data?.status === "active" || data?.status === "pending";
+  const isLive = data ? !isTerminalMatchStatus(data.status) : false;
   const en = isEnglishPrompt(data?.featuredQuestion?.prompt || "");
 
   return (
@@ -140,14 +169,14 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
           </Button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-5 min-h-[320px]">
           {loading && !data ? (
-            <div className="py-12 grid place-items-center gap-2 text-slate-300">
+            <div className="py-16 grid place-items-center gap-2 text-slate-300">
               <Loader2 className="h-7 w-7 animate-spin text-[#F5B800]" />
               <span className="text-xs font-bold">جاري الاتصال ببث المباراة...</span>
             </div>
-          ) : err ? (
-            <div className="py-10 text-center space-y-3">
+          ) : err && !data ? (
+            <div className="py-12 text-center space-y-3">
               <p className="text-sm font-bold text-red-400">{err}</p>
               <Button onClick={onClose} variant="outline" className="rounded-xl text-slate-900">
                 إغلاق
@@ -173,8 +202,8 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
                       : 0;
                   const sideEl = (
                     <div
-                      key={idx}
-                      className={`rounded-2xl p-3.5 sm:p-4 space-y-2.5 border transition-all ${
+                      key={p?.id ?? idx}
+                      className={`rounded-2xl p-3.5 sm:p-4 space-y-2.5 border transition-colors duration-300 ${
                         isWin
                           ? "bg-[#10B981]/15 border-[#10B981]/60"
                           : "bg-white/6 border-white/12"
@@ -219,7 +248,7 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
                           {p.dots.map((d, di) => (
                             <span
                               key={di}
-                              className={`h-2 w-2 rounded-full ${
+                              className={`h-2 w-2 rounded-full transition-colors duration-300 ${
                                 d === "correct"
                                   ? "bg-[#10B981]"
                                   : d === "wrong"
@@ -273,7 +302,7 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
                       return (
                         <div
                           key={oi}
-                          className={`rounded-xl px-3 py-2 text-xs font-bold border flex items-center justify-between gap-2 select-none ${
+                          className={`rounded-xl px-3 py-2 text-xs font-bold border flex items-center justify-between gap-2 select-none transition-colors duration-300 ${
                             isCorrectOpt
                               ? "bg-[#10B981]/20 border-[#10B981]/60 text-white"
                               : "bg-white/5 border-white/10 text-slate-200"
