@@ -202,8 +202,68 @@ export function StudentNotificationsModal({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl bg-white/8 border border-white/15 p-3.5 text-xs sm:text-[13px] font-semibold text-slate-100 leading-relaxed whitespace-pre-line">
-                    {item.message}
+                  <div className="space-y-2">
+                    {(() => {
+                      const lines = String(item.message || "")
+                        .split(/\r?\n/)
+                        .map((l) => l.trim())
+                        .filter(Boolean);
+                      const intro = lines[0] ?? "";
+                      const outro =
+                        lines.length > 1 && !/^\d+\./.test(lines[lines.length - 1])
+                          ? lines[lines.length - 1]
+                          : "";
+                      const steps: Array<{ num: string; title: string; body: string }> = [];
+                      for (let i = 1; i < lines.length - (outro ? 1 : 0); i++) {
+                        const m = lines[i].match(/^(\d+)\.\s*(.+)$/);
+                        if (m) {
+                          steps.push({ num: m[1], title: m[2], body: "" });
+                        } else if (steps.length > 0) {
+                          steps[steps.length - 1].body = steps[steps.length - 1].body
+                            ? `${steps[steps.length - 1].body} ${lines[i]}`
+                            : lines[i];
+                        }
+                      }
+                      if (steps.length === 0) {
+                        return (
+                          <div className="rounded-2xl bg-white/8 border border-white/15 p-3.5 text-xs sm:text-[13px] font-semibold text-slate-100 leading-relaxed whitespace-pre-line">
+                            {item.message}
+                          </div>
+                        );
+                      }
+                      return (
+                        <>
+                          {intro && (
+                            <p className="text-xs font-extrabold text-[#F4B740] px-1">
+                              {intro}
+                            </p>
+                          )}
+                          <div className="space-y-1.5">
+                            {steps.map((st) => (
+                              <div
+                                key={st.num}
+                                className="rounded-xl bg-white/8 border border-white/12 px-3 py-2 flex items-start gap-2.5"
+                              >
+                                <span className="h-5 w-5 rounded-full bg-[#F4B740] text-[#0B1736] text-[11px] font-black grid place-items-center shrink-0 mt-0.5 tabular-nums">
+                                  {st.num}
+                                </span>
+                                <div className="min-w-0 flex-1 text-xs leading-relaxed">
+                                  <span className="font-black text-white">{st.title} </span>
+                                  {st.body && (
+                                    <span className="font-medium text-slate-200">{st.body}</span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {outro && (
+                            <div className="rounded-xl bg-[#16A36A]/20 border border-[#16A36A]/40 px-3 py-2 text-xs font-black text-[#4ADE80]">
+                              {outro}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">

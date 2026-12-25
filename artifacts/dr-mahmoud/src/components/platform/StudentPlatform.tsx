@@ -2582,14 +2582,17 @@ export function StudentPlatform() {
                           </div>
                         ) : notifications.map((notification) => {
                           const target = getNotificationTarget(notification);
+                          const isTrophy = notification.type === "tournament_guide";
                           const isDuel = target.tab === "duels";
                           return (
                             <div
                               key={notification.id}
                               className={`group mb-1 flex items-start gap-1.5 rounded-xl border p-3 transition-all ${
-                                isDuel
-                                  ? "bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-800/50 hover:border-emerald-500/50"
-                                  : "bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800/60 hover:border-blue-500/30"
+                                isTrophy
+                                  ? "bg-[#0B1736] text-white border-[#F4B740]/55 hover:border-[#F4B740]"
+                                  : isDuel
+                                    ? "bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/70 dark:border-emerald-800/50 hover:border-emerald-500/50"
+                                    : "bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800/60 hover:border-blue-500/30"
                               }`}
                             >
                               <button
@@ -2597,30 +2600,52 @@ export function StudentPlatform() {
                                 onClick={() => handleNotificationClick(notification)}
                                 className="flex-1 text-right flex items-start gap-2.5 cursor-pointer min-w-0"
                               >
-                                <span
-                                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full animate-pulse ${
-                                    isDuel ? "bg-emerald-500" : "bg-blue-600"
-                                  }`}
-                                />
+                                {isTrophy ? (
+                                  <img
+                                    src="/images/tournaments/champions-trophy.webp"
+                                    alt="كأس التفوق"
+                                    className="h-10 w-10 rounded-xl border border-[#F4B740]/45 object-cover shrink-0"
+                                  />
+                                ) : (
+                                  <span
+                                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full animate-pulse ${
+                                      isDuel ? "bg-emerald-500" : "bg-blue-600"
+                                    }`}
+                                  />
+                                )}
                                 <span className="flex-1 min-w-0 space-y-1">
-                                  <strong className="block text-[12.5px] font-extrabold text-foreground leading-snug break-words">
+                                  <strong
+                                    className={`block text-[12.5px] font-extrabold leading-snug break-words ${
+                                      isTrophy ? "text-[#F4B740]" : "text-foreground"
+                                    }`}
+                                  >
                                     <bdi>{notification.title}</bdi>
                                   </strong>
-                                  <span className="block text-[11.5px] leading-5 text-muted-foreground break-words whitespace-pre-line">
+                                  <span
+                                    className={`block text-[11.5px] leading-5 break-words whitespace-pre-line ${
+                                      isTrophy ? "text-slate-200 line-clamp-3" : "text-muted-foreground"
+                                    }`}
+                                  >
                                     <bdi>{notification.message}</bdi>
                                   </span>
                                   <span className="pt-1 flex items-center justify-between gap-2">
                                     <span
                                       className={`shrink-0 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors ${
-                                        isDuel
-                                          ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 group-hover:bg-emerald-600 group-hover:text-white"
-                                          : "text-blue-600 dark:text-blue-400 bg-blue-500/10 group-hover:bg-blue-600 group-hover:text-white"
+                                        isTrophy
+                                          ? "text-white bg-[#FF7816] group-hover:bg-[#e5680f]"
+                                          : isDuel
+                                            ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 group-hover:bg-emerald-600 group-hover:text-white"
+                                            : "text-blue-600 dark:text-blue-400 bg-blue-500/10 group-hover:bg-blue-600 group-hover:text-white"
                                       }`}
                                     >
-                                      <span>{target.label}</span>
+                                      <span>{isTrophy ? "افتح ساحة الأبطال" : target.label}</span>
                                       <ArrowLeft className="h-2.5 w-2.5" />
                                     </span>
-                                    <span className="text-[10px] text-muted-foreground/75 shrink-0">
+                                    <span
+                                      className={`text-[10px] shrink-0 ${
+                                        isTrophy ? "text-slate-300" : "text-muted-foreground/75"
+                                      }`}
+                                    >
                                       {new Date(notification.createdAt).toLocaleDateString("ar-EG")}
                                     </span>
                                   </span>
@@ -2633,7 +2658,11 @@ export function StudentPlatform() {
                                   e.stopPropagation();
                                   void markNotificationRead(notification);
                                 }}
-                                className="grid h-6 w-6 place-items-center rounded-lg text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-colors shrink-0"
+                                className={`grid h-6 w-6 place-items-center rounded-lg transition-colors shrink-0 ${
+                                  isTrophy
+                                    ? "text-slate-300 hover:text-white hover:bg-white/10"
+                                    : "text-muted-foreground/60 hover:text-foreground hover:bg-muted"
+                                }`}
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
