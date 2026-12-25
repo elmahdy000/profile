@@ -1168,9 +1168,190 @@ router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, asy
   }
 });
 
+// GET /api/learning/tournaments/:id/review?context=qualifier|match&matchId=...
+// Strictly releases answer keys & approved explanations ONLY after the round is closed/completed!
+router.get("/learning/tournaments/:id/review", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const id = Number(req.params.id);
+    const context = String(req.query.context || "qualifier");
+    const matchId = Number(req.query.matchId || 0);
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t) {
+      res.status(404).json({ error: "البطولة غير موجودة." });
+      return;
+    }
+
+    let round: typeof tournamentRoundsTable.$inferSelect | undefined;
+    let answers: TournamentAttemptAnswer[] = [];
+    let score = 0;
+    let correctCount = 0;
+    let timeMs = 0;
+    let roundNameAr = "التصفيات";
+
+    if (context === "match" && Number.isInteger(matchId) && matchId > 0) {
+      const [m] = await db.select().from(tournamentMatchesTable).where(eq(tournamentMatchesTable.id, matchId)).limit(1);
+      if (!m || m.tournamentId !== t.id || (m.player1Id !== student.id && m.player2Id !== student.id)) {
+        res.status(403).json({ error: "غير مسموح بعرض تقرير هذه المباراة." });
+        return;
+      }
+      const [r] = await db.select().from(tournamentRoundsTable).where(eq(tournamentRoundsTable.id, m.roundId)).limit(1);
+      round = r;
+      if (!round || round.status === "active") {
+        res.status(403).json({ error: "التقرير التعليمي يُفتح بعد انتهاء الجولة الرسمية لحماية نزاهة البطولة." });
+        return;
+      }
+      const isP1 = m.player1Id === student.id;
+      answers = (isP1 ? m.player1Answers : m.player2Answers) || [];
+      score = isP1 ? m.player1Score : m.player2Score;
+      correctCount = isP1 ? m.player1CorrectCount : m.player2CorrectCount;
+      timeMs = isP1 ? m.player1TimeMs : m.player2TimeMs;
+      roundNameAr = getRoundDisplayNameAr(round.roundCode as TournamentRoundCode);
+    } else {
+      const [r] = await db
+        .select()
+        .from(tournamentRoundsTable)
+        .where(and(eq(tournamentRoundsTable.tournamentId, t.id), eq(tournamentRoundsTable.roundCode, "qualifiers")))
+        .limit(1);
+      round = r;
+      if (!round || round.status === "active") {
+        res.status(403).json({ error: "التقرير التعليمي يُفتح بعد انتهاء جولة التصفيات لحماية نزاهة البطولة." });
+        return;
+      }
+      const [reg] = await db
+        .select()
+        .from(tournamentRegistrationsTable)
+        .where(and(eq(tournamentRegistrationsTable.tournamentId, t.id), eq(tournamentRegistrationsTable.studentId, student.id)))
+        .limit(1);
+      if (!reg) {
+        res.status(403).json({ error: "أنت غير مسجّل في هذه البطولة." });
+        return;
+      }
+      answers = reg.qualifierAnswers || [];
+      score = reg.qualifierScore;
+      correctCount = reg.qualifierCorrectCount;
+      timeMs = reg.qualifierTimeMs;
+      roundNameAr = "التصفيات";
+    }
+
+    const snapshot = round.questionSnapshot || [];
+    const ansMap = new Map(answers.map((a) => [a.questionIndex, a]));
+    const weakLessonCounts = new Map<string, { unit: string; lesson: string; wrongCount: number; totalCount: number }>();
+
+    const items = snapshot.map((q, idx) => {
+      const a = ansMap.get(idx);
+      const isAnswered = Boolean(a);
+      const isCorrect = Boolean(a?.isCorrect);
+      const lessonKey = `${q.unit}::${q.lesson}`;
+      const stat = weakLessonCounts.get(lessonKey) ?? {
+        unit: q.unit || "",
+        lesson: q.lesson || "درس عام",
+        wrongCount: 0,
+        totalCount: 0,
+      };
+      stat.totalCount += 1;
+      if (!isCorrect) stat.wrongCount += 1;
+      weakLessonCounts.set(lessonKey, stat);
+
+      return {
+        questionIndex: idx,
+        prompt: q.prompt,
+        unit: q.unit || "",
+        lesson: q.lesson || "",
+        options: q.options || [],
+        selectedOptionIndex: isAnswered ? a!.selectedOptionIndex : null,
+        correctIndex: q.correctIndex,
+        isCorrect,
+        isAnswered,
+        explanation: q.explanation ?? null,
+        translation: q.translation ?? null,
+        timeMs: a?.timeMs ?? null,
+      };
+    });
+
+    const totalQuestions = snapshot.length;
+    const incorrectCount = items.filter((i) => i.isAnswered && !i.isCorrect).length;
+    const unansweredCount = items.filter((i) => !i.isAnswered).length;
+    const accuracyPercent = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+    const avgTimeSec = answers.length > 0 ? Math.round((timeMs / answers.length / 1000) * 10) / 10 : 0;
+
+    const weakLessons = Array.from(weakLessonCounts.values())
+      .filter((l) => l.wrongCount > 0)
+      .sort((a, b) => b.wrongCount - a.wrongCount);
+
+    res.json({
+      tournamentTitle: t.title,
+      roundNameAr,
+      summary: {
+        score,
+        correctCount,
+        incorrectCount,
+        unansweredCount,
+        totalQuestions,
+        accuracyPercent,
+        avgTimeSec,
+      },
+      weakLessons,
+      items,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // ADMIN ENDPOINTS
 // ═══════════════════════════════════════════════════════════════════════════
+
+// GET /api/admin/tournaments/scopes?track=ar|en (Static route BEFORE /:id!)
+router.get("/admin/tournaments/scopes", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const track: "ar" | "en" = String(req.query.track || "ar") === "en" ? "en" : "ar";
+    const allRows = await db.select().from(questionBankTable);
+    const seenPrompts = new Set<string>();
+    const unitMap = new Map<string, { unit: string; count: number; lessons: Map<string, number> }>();
+    let totalCount = 0;
+
+    for (const row of allRows) {
+      if (!isRowMatchingTrack(row, track)) continue;
+      const q = row.question as { questionType?: string; prompt?: string; options?: string[] };
+      const qt = String(q?.questionType || "mcq").toLowerCase();
+      if (qt === "matching" || qt === "match" || qt === "essay") continue;
+      if (!q?.prompt || !Array.isArray(q.options) || q.options.length < 2) continue;
+      const pk = normalizeQuestionPrompt(String(q.prompt));
+      if (!pk || seenPrompts.has(pk)) continue;
+      seenPrompts.add(pk);
+
+      totalCount += 1;
+      const unitName = String(row.unit || "").trim() || "بدون وحدة";
+      const lessonName = String(row.lesson || "").trim() || "بدون درس";
+      let u = unitMap.get(unitName);
+      if (!u) {
+        u = { unit: unitName, count: 0, lessons: new Map() };
+        unitMap.set(unitName, u);
+      }
+      u.count += 1;
+      u.lessons.set(lessonName, (u.lessons.get(lessonName) ?? 0) + 1);
+    }
+
+    const units = Array.from(unitMap.values())
+      .map((u) => ({
+        unit: u.unit,
+        count: u.count,
+        lessons: Array.from(u.lessons.entries())
+          .map(([lesson, count]) => ({ lesson, count }))
+          .sort((a, b) => a.lesson.localeCompare(b.lesson, "ar")),
+      }))
+      .sort((a, b) => a.unit.localeCompare(b.unit, "ar"));
+
+    res.json({ track, totalCount, units });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // GET /api/admin/tournaments
 router.get("/admin/tournaments", requireAdmin, async (_req, res, next) => {
@@ -1779,6 +1960,195 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
     );
 
     res.json({ ok: true, nextRound: nextCode, advancingCount: advancingIds.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/admin/tournaments/:id/monitor (Live Admin Monitoring)
+router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t) {
+      res.status(404).json({ error: "البطولة غير موجودة." });
+      return;
+    }
+
+    const [regs, rounds, matches] = await Promise.all([
+      db
+        .select()
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id))
+        .orderBy(asc(tournamentRegistrationsTable.registeredAt)),
+      db
+        .select()
+        .from(tournamentRoundsTable)
+        .where(eq(tournamentRoundsTable.tournamentId, t.id))
+        .orderBy(asc(tournamentRoundsTable.roundOrder)),
+      db
+        .select()
+        .from(tournamentMatchesTable)
+        .where(eq(tournamentMatchesTable.tournamentId, t.id))
+        .orderBy(asc(tournamentMatchesTable.matchOrder)),
+    ]);
+
+    const studentIds = Array.from(
+      new Set([
+        ...regs.map((r) => r.studentId),
+        ...matches.flatMap((m) => [m.player1Id, m.player2Id].filter((v): v is number => v !== null)),
+      ]),
+    );
+    const studentRows =
+      studentIds.length > 0
+        ? await db
+            .select({ id: studentsTable.id, name: studentsTable.name })
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, studentIds))
+        : [];
+    const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+
+    const startedCount = regs.filter((r) => Boolean(r.qualifierStartedAt)).length;
+    const completedCount = regs.filter((r) => Boolean(r.qualifierCompletedAt)).length;
+    const notStartedCount = Math.max(0, regs.length - startedCount);
+    const activeRound = rounds.find((r) => r.status === "active") ?? null;
+
+    const activeMatches = activeRound
+      ? matches
+          .filter((m) => m.roundId === activeRound.id)
+          .map((m) => ({
+            id: m.id,
+            matchOrder: m.matchOrder,
+            status: m.status,
+            winReason: m.winReason,
+            player1: m.player1Id
+              ? {
+                  id: m.player1Id,
+                  name: nameMap.get(m.player1Id) ?? `طالب #${m.player1Id}`,
+                  played: Boolean(m.player1PlayedAt),
+                  score: m.player1Score,
+                }
+              : null,
+            player2: m.player2Id
+              ? {
+                  id: m.player2Id,
+                  name: nameMap.get(m.player2Id) ?? `طالب #${m.player2Id}`,
+                  played: Boolean(m.player2PlayedAt),
+                  score: m.player2Score,
+                }
+              : null,
+          }))
+      : [];
+
+    res.json({
+      tournament: {
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        track: t.track,
+        scopeType: t.scopeType,
+        scopeUnit: t.scopeUnit,
+        scopeLesson: t.scopeLesson,
+        questionsPerRound: t.questionsPerRound,
+        perQuestionSec: t.perQuestionSec,
+      },
+      activeRound: activeRound
+        ? {
+            roundCode: activeRound.roundCode,
+            roundNameAr: getRoundDisplayNameAr(activeRound.roundCode as TournamentRoundCode),
+            opensAt: activeRound.opensAt,
+            closesAt: activeRound.closesAt,
+            questionCount: (activeRound.questionSnapshot || []).length,
+          }
+        : null,
+      stats: {
+        registeredCount: regs.length,
+        startedCount,
+        completedCount,
+        notStartedCount,
+        pendingMatchesCount: activeMatches.filter((m) => m.status !== "completed" && m.status !== "void").length,
+      },
+      participants: regs.map((r) => ({
+        studentId: r.studentId,
+        name: nameMap.get(r.studentId) ?? `طالب #${r.studentId}`,
+        qualifierStarted: Boolean(r.qualifierStartedAt),
+        qualifierCompleted: Boolean(r.qualifierCompletedAt),
+        qualifierScore: r.qualifierScore,
+        qualifierCorrectCount: r.qualifierCorrectCount,
+        seed: r.seed,
+        qualified: r.qualified,
+        eliminatedRound: r.eliminatedRound,
+      })),
+      activeMatches,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/:id/remind (Idempotent reminder to pending students)
+router.post("/admin/tournaments/:id/remind", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || (t.status !== "qualifiers" && t.status !== "knockout")) {
+      res.status(400).json({ error: "التذكير متاح فقط أثناء التصفيات أو أدوار خروج المغلوب." });
+      return;
+    }
+
+    const rounds = await db
+      .select()
+      .from(tournamentRoundsTable)
+      .where(eq(tournamentRoundsTable.tournamentId, t.id));
+    const activeRound = rounds.find((r) => r.status === "active");
+    if (!activeRound) {
+      res.status(400).json({ error: "لا توجد جولة نشطة حالياً." });
+      return;
+    }
+
+    let pendingStudentIds: number[] = [];
+    if (activeRound.roundCode === "qualifiers") {
+      const regs = await db
+        .select()
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+      pendingStudentIds = regs.filter((r) => !r.qualifierCompletedAt).map((r) => r.studentId);
+    } else {
+      const matches = await db
+        .select()
+        .from(tournamentMatchesTable)
+        .where(eq(tournamentMatchesTable.roundId, activeRound.id));
+      for (const m of matches) {
+        if (m.status === "completed" || m.status === "void") continue;
+        if (m.player1Id && !m.player1PlayedAt) pendingStudentIds.push(m.player1Id);
+        if (m.player2Id && !m.player2PlayedAt) pendingStudentIds.push(m.player2Id);
+      }
+    }
+
+    const uniquePending = Array.from(new Set(pendingStudentIds));
+    if (uniquePending.length === 0) {
+      res.json({ ok: true, remindedCount: 0, message: "جميع الطلاب المشاركين أتموا الجولة بالفعل." });
+      return;
+    }
+
+    const roundName = getRoundDisplayNameAr(activeRound.roundCode as TournamentRoundCode);
+    await notifyStudentsIdempotent(
+      uniquePending,
+      `تذكير: لم تُكمل ${roundName} في ${t.title}`,
+      `سارع بالدخول إلى ساحة الأبطال وإتمام محاولتك قبل إغلاق الجولة الرسمية.`,
+      "warning",
+    );
+
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: t.id,
+      actorType: "admin",
+      action: "send_reminder",
+      metadata: { roundCode: activeRound.roundCode, count: uniquePending.length },
+    });
+
+    res.json({ ok: true, remindedCount: uniquePending.length });
   } catch (err) {
     next(err);
   }

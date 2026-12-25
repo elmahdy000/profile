@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertCircle,
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   Clock,
@@ -10,9 +12,11 @@ import {
   Medal,
   Play,
   ShieldCheck,
+  Swords,
   Target,
   Trophy,
   Users,
+  XCircle,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,6 +57,16 @@ interface TournamentSummary {
   } | null;
 }
 
+interface MatchPlayer {
+  id: number;
+  name: string;
+  seed: number | null;
+  played?: boolean;
+  score: number | null;
+  correctCount: number | null;
+  timeMs: number | null;
+}
+
 interface MatchItem {
   id: number;
   roundId: number;
@@ -65,24 +79,8 @@ interface MatchItem {
   closesAt?: string;
   isMyMatch: boolean;
   myPlayed: boolean;
-  player1: {
-    id: number;
-    name: string;
-    seed: number | null;
-    played?: boolean;
-    score: number | null;
-    correctCount: number | null;
-    timeMs: number | null;
-  } | null;
-  player2: {
-    id: number;
-    name: string;
-    seed: number | null;
-    played?: boolean;
-    score: number | null;
-    correctCount: number | null;
-    timeMs: number | null;
-  } | null;
+  player1: MatchPlayer | null;
+  player2: MatchPlayer | null;
 }
 
 interface DetailResponse {
@@ -150,6 +148,35 @@ interface ActiveAttempt {
   answeredCount: number;
   score: number;
   questions: AttemptQuestion[];
+}
+
+interface ReviewResponse {
+  tournamentTitle: string;
+  roundNameAr: string;
+  summary: {
+    score: number;
+    correctCount: number;
+    incorrectCount: number;
+    unansweredCount: number;
+    totalQuestions: number;
+    accuracyPercent: number;
+    avgTimeSec: number;
+  };
+  weakLessons: Array<{ unit: string; lesson: string; wrongCount: number; totalCount: number }>;
+  items: Array<{
+    questionIndex: number;
+    prompt: string;
+    unit: string;
+    lesson: string;
+    options: string[];
+    selectedOptionIndex: number | null;
+    correctIndex: number;
+    isCorrect: boolean;
+    isAnswered: boolean;
+    explanation: string | null;
+    translation: string | null;
+    timeMs: number | null;
+  }>;
 }
 
 interface HofEntry {
@@ -235,6 +262,10 @@ function formatTimeLeft(targetIso: string): string {
   return `${hrs} س · ${mins} د`;
 }
 
+function isEnglishText(s: string): boolean {
+  return /[A-Za-z]{4,}/.test(s) && !/[\u0600-\u06FF]{3,}/.test(s);
+}
+
 export function TournamentsView({ onBack }: TournamentsViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<"list" | "hof">("list");
@@ -245,6 +276,13 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [detailRoundTab, setDetailRoundTab] = useState<string>("qualifiers");
   const [busyAction, setBusyAction] = useState(false);
+
+  // Pre-match Head-to-Head VS screen
+  const [vsMatch, setVsMatch] = useState<MatchItem | null>(null);
+
+  // Post-round Educational Review Report
+  const [review, setReview] = useState<ReviewResponse | null>(null);
+  const [loadingReview, setLoadingReview] = useState(false);
 
   // Active attempt state
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null);
@@ -298,7 +336,6 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
 
-  // Question countdown during active attempt
   useEffect(() => {
     if (!attempt) return;
     setSecLeft(attempt.perQuestionSec);
@@ -334,6 +371,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           : `/api/learning/tournaments/matches/${id}/play`;
       const res = await studentApi<ActiveAttempt>(url, { method: "POST" });
       const firstUnanswered = res.questions.findIndex((q) => !q.answered);
+      setVsMatch(null);
       setAttempt(res);
       setCursor(firstUnanswered >= 0 ? firstUnanswered : 0);
       setSecLeft(res.perQuestionSec);
@@ -344,6 +382,31 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
       });
     } finally {
       setBusyAction(false);
+    }
+  };
+
+  const handleOpenReview = async (
+    tournamentId: number,
+    context: "qualifier" | "match",
+    matchId?: number,
+  ) => {
+    setLoadingReview(true);
+    try {
+      const qs =
+        context === "match" && matchId
+          ? `context=match&matchId=${matchId}`
+          : "context=qualifier";
+      const res = await studentApi<ReviewResponse>(
+        `/api/learning/tournaments/${tournamentId}/review?${qs}`,
+      );
+      setReview(res);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        description: err instanceof Error ? err.message : "التقرير غير متاح حالياً",
+      });
+    } finally {
+      setLoadingReview(false);
     }
   };
 
@@ -370,7 +433,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
       if (res.finished) {
         toast({
           title: "تم تسليم إجاباتك بنجاح",
-          description: "سيتم إعلان النتائج الرسمية بعد انتهاء الجولة.",
+          description: "سيتم إعلان النتائج وفتح تقرير الأخطاء فور انتهاء الجولة.",
         });
         const tid = attempt.tournamentId;
         setAttempt(null);
@@ -392,11 +455,273 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     }
   };
 
-  // ── ACTIVE ATTEMPT VIEW ───────────────────────────────────────────────────
+  // ── 1. POST-ROUND EDUCATIONAL REVIEW REPORT ──────────────────────────────
+  if (review) {
+    return (
+      <div className="max-w-3xl mx-auto p-3 sm:p-4 space-y-4" dir="rtl">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setReview(null)}
+            className="gap-1.5 font-extrabold text-[#1746E8] cursor-pointer"
+          >
+            <ArrowRight className="h-4 w-4" /> العودة للبطولة
+          </Button>
+          <span className="px-3 py-1 rounded-full bg-[#1746E8]/10 text-[#1746E8] text-xs font-black">
+            التقرير التعليمي — {review.roundNameAr}
+          </span>
+        </div>
+
+        {/* Summary KPI Card */}
+        <div className="rounded-3xl bg-[#0B1736] border border-[#F4B740]/30 text-white p-5 space-y-4 shadow-lg">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-[#F4B740]">{review.roundNameAr}</div>
+              <h2 className="text-lg font-black truncate">{review.tournamentTitle}</h2>
+            </div>
+            <div className="h-12 w-12 rounded-xl bg-[#081128] border border-[#F4B740]/35 overflow-hidden shrink-0">
+              <img
+                src="/images/tournaments/arena-crest.webp"
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center tabular-nums">
+            <div className="rounded-xl bg-white/8 border border-white/10 p-3">
+              <div className="text-[10px] text-slate-300 font-bold">النقاط</div>
+              <div className="text-lg font-black text-[#F4B740]">{review.summary.score}</div>
+            </div>
+            <div className="rounded-xl bg-white/8 border border-white/10 p-3">
+              <div className="text-[10px] text-slate-300 font-bold">الدقة</div>
+              <div className="text-lg font-black text-white">
+                {review.summary.accuracyPercent}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/8 border border-white/10 p-3">
+              <div className="text-[10px] text-slate-300 font-bold">صح / غلط</div>
+              <div className="text-lg font-black text-white">
+                <span className="text-[#16A36A]">{review.summary.correctCount}</span>
+                {" / "}
+                <span className="text-[#DC3545]">
+                  {review.summary.incorrectCount + review.summary.unansweredCount}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/8 border border-white/10 p-3">
+              <div className="text-[10px] text-slate-300 font-bold">متوسط الوقت</div>
+              <div className="text-lg font-black text-white">{review.summary.avgTimeSec} ث</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Weak Lessons */}
+        {review.weakLessons.length > 0 && (
+          <div className="rounded-2xl border border-[#FF7816]/30 bg-[#FF7816]/5 p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-black text-[#FF7816]">
+              <AlertCircle className="h-4 w-4" />
+              دروس تحتاج مراجعة سريعة بناءً على إجاباتك
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {review.weakLessons.map((wl) => (
+                <span
+                  key={`${wl.unit}-${wl.lesson}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-card border border-[#FF7816]/25 text-xs font-bold text-foreground tabular-nums"
+                >
+                  <BookOpen className="h-3 w-3 text-[#FF7816]" />
+                  {wl.lesson} ({wl.wrongCount}/{wl.totalCount} خطأ)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Question-by-Question Review */}
+        <div className="space-y-3">
+          {review.items.map((item, idx) => {
+            const en = isEnglishText(item.prompt);
+            return (
+              <div
+                key={item.questionIndex}
+                className={`rounded-2xl border p-4 space-y-3 bg-card shadow-xs ${
+                  item.isCorrect ? "border-[#16A36A]/35" : "border-[#DC3545]/35"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    {item.isCorrect ? (
+                      <CheckCircle2 className="h-4 w-4 text-[#16A36A]" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-[#DC3545]" />
+                    )}
+                    <span className={item.isCorrect ? "text-[#16A36A]" : "text-[#DC3545]"}>
+                      سؤال {idx + 1} —{" "}
+                      {item.isCorrect
+                        ? "إجابة صحيحة"
+                        : item.isAnswered
+                          ? "إجابة غير صحيحة"
+                          : "لم تتم الإجابة"}
+                    </span>
+                  </span>
+                  {item.lesson && (
+                    <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px]">
+                      {item.lesson}
+                    </span>
+                  )}
+                </div>
+
+                <p
+                  dir={en ? "ltr" : "rtl"}
+                  className="text-sm font-extrabold text-foreground leading-relaxed"
+                >
+                  {item.prompt}
+                </p>
+
+                <div className="space-y-1.5" dir={en ? "ltr" : "rtl"}>
+                  {item.options.map((opt, oi) => {
+                    const isRight = oi === item.correctIndex;
+                    const isPicked = oi === item.selectedOptionIndex;
+                    return (
+                      <div
+                        key={oi}
+                        className={`rounded-xl px-3 py-2 text-xs font-bold border flex items-center justify-between gap-2 ${
+                          isRight
+                            ? "bg-[#16A36A]/10 border-[#16A36A]/40 text-foreground"
+                            : isPicked && !isRight
+                              ? "bg-[#DC3545]/10 border-[#DC3545]/40 text-foreground"
+                              : "bg-muted/30 border-transparent text-muted-foreground"
+                        }`}
+                      >
+                        <span className="flex-1">{opt}</span>
+                        {isRight && (
+                          <span className="text-[10px] font-black text-[#16A36A] shrink-0">
+                            الإجابة الصحيحة
+                          </span>
+                        )}
+                        {isPicked && !isRight && (
+                          <span className="text-[10px] font-black text-[#DC3545] shrink-0">
+                            اختيارك
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {item.explanation ? (
+                  <div className="rounded-xl bg-[#1746E8]/6 border border-[#1746E8]/20 p-3 space-y-1">
+                    <div className="text-[10px] font-black text-[#1746E8]">التفسير المعتمد</div>
+                    <p className="text-xs font-semibold text-foreground leading-relaxed">
+                      {item.explanation}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    لا يوجد تفسير مسجّل لهذا السؤال في بنك الأسئلة.
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ── 2. HEAD-TO-HEAD (VS) PRE-MATCH SCREEN ────────────────────────────────
+  if (vsMatch && detail) {
+    const t = detail.tournament;
+    return (
+      <div className="max-w-2xl mx-auto p-4 space-y-4" dir="rtl">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setVsMatch(null)}
+          className="gap-1.5 font-extrabold text-[#1746E8] cursor-pointer"
+        >
+          <ArrowRight className="h-4 w-4" /> العودة للشجرة
+        </Button>
+
+        <div className="rounded-3xl bg-[#0B1736] border border-[#F4B740]/35 text-white p-6 sm:p-8 space-y-6 shadow-2xl text-center">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4B740]/15 border border-[#F4B740]/35 text-[#F4B740] text-xs font-black">
+              <Swords className="h-3.5 w-3.5" />
+              {vsMatch.roundNameAr}
+            </span>
+            <h2 className="text-lg sm:text-xl font-black pt-1">{t.title}</h2>
+          </div>
+
+          {/* Players VS Face-off */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
+            <div className="rounded-2xl bg-white/8 border border-white/15 p-4 space-y-2">
+              <div className="h-14 w-14 mx-auto rounded-2xl bg-[#1746E8]/25 border border-[#1746E8]/50 grid place-items-center text-xl font-black text-white">
+                {(vsMatch.player1?.name || "?").charAt(0)}
+              </div>
+              <div className="text-xs sm:text-sm font-black truncate">
+                {vsMatch.player1?.name ?? "BYE"}
+              </div>
+              {vsMatch.player1?.seed && (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-[#F4B740] tabular-nums">
+                  التصنيف #{vsMatch.player1.seed}
+                </span>
+              )}
+            </div>
+
+            <div className="h-14 w-14 rounded-full bg-[#1746E8] border-2 border-[#F4B740] grid place-items-center shadow-lg">
+              <span className="text-sm font-black tracking-wider text-white">VS</span>
+            </div>
+
+            <div className="rounded-2xl bg-white/8 border border-white/15 p-4 space-y-2">
+              <div className="h-14 w-14 mx-auto rounded-2xl bg-[#FF7816]/25 border border-[#FF7816]/50 grid place-items-center text-xl font-black text-white">
+                {(vsMatch.player2?.name || "?").charAt(0)}
+              </div>
+              <div className="text-xs sm:text-sm font-black truncate">
+                {vsMatch.player2?.name ?? "BYE"}
+              </div>
+              {vsMatch.player2?.seed && (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-[#F4B740] tabular-nums">
+                  التصنيف #{vsMatch.player2.seed}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-slate-300 tabular-nums">
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[#16A36A]" />
+              {t.questionsPerRound} سؤال بدون تكرار
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Clock className="h-4 w-4 text-[#FF7816]" />
+              {t.perQuestionSec} ث لكل سؤال
+            </span>
+          </div>
+
+          <Button
+            disabled={busyAction}
+            onClick={() => void handleStartAttempt("match", vsMatch.id)}
+            className="w-full sm:w-auto px-10 h-12 rounded-2xl bg-[#FF7816] hover:bg-[#e5680f] text-white font-black text-sm gap-2 shadow-lg cursor-pointer"
+          >
+            {busyAction ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <>
+                <Play className="h-4 w-4" />
+                ابدأ المواجهة الآن
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── 3. ACTIVE ATTEMPT VIEW ───────────────────────────────────────────────
   if (attempt) {
     const q = attempt.questions[cursor];
-    const isEn =
-      /[A-Za-z]{4,}/.test(q?.prompt || "") && !/[\u0600-\u06FF]{3,}/.test(q?.prompt || "");
+    const isEn = isEnglishText(q?.prompt || "");
     const pct =
       attempt.totalQuestions > 0 ? Math.round(((cursor + 1) / attempt.totalQuestions) * 100) : 0;
 
@@ -475,7 +800,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     );
   }
 
-  // ── TOURNAMENT DETAIL / BRACKET VIEW ──────────────────────────────────────
+  // ── 4. TOURNAMENT DETAIL / BRACKET VIEW ──────────────────────────────────
   if (selectedId && detail) {
     const t = detail.tournament;
     const fmt = FORMAT_META[t.format] || FORMAT_META.classic;
@@ -485,6 +810,9 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
       (m) => m.isMyMatch && m.status !== "completed" && m.status !== "void" && !m.myPlayed,
     );
     const roundMatches = detail.matches.filter((m) => m.roundCode === detailRoundTab);
+    const qualifiersRound = detail.rounds.find((r) => r.roundCode === "qualifiers");
+    const canReviewQualifiers =
+      qualifiersRound && qualifiersRound.status === "completed" && Boolean(detail.myRegistration);
 
     return (
       <div className="max-w-4xl mx-auto p-3 sm:p-4 space-y-4" dir="rtl">
@@ -495,6 +823,8 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
             onClick={() => {
               setSelectedId(null);
               setDetail(null);
+              setVsMatch(null);
+              setReview(null);
             }}
             className="gap-1.5 font-extrabold text-[#1746E8] cursor-pointer"
           >
@@ -579,10 +909,25 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                 {myMatch && (
                   <Button
                     disabled={busyAction}
-                    onClick={() => void handleStartAttempt("match", myMatch.id)}
+                    onClick={() => setVsMatch(myMatch)}
                     className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer"
                   >
-                    <Play className="h-4 w-4" /> ابدأ مواجهتك في {myMatch.roundNameAr}
+                    <Swords className="h-4 w-4" /> ادخل مواجهتك في {myMatch.roundNameAr}
+                  </Button>
+                )}
+                {canReviewQualifiers && (
+                  <Button
+                    disabled={loadingReview}
+                    onClick={() => void handleOpenReview(t.id, "qualifier")}
+                    variant="outline"
+                    className="bg-white/10 hover:bg-white/20 border-white/25 text-white font-bold rounded-xl h-11 px-4 gap-2 cursor-pointer"
+                  >
+                    {loadingReview ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <BookOpen className="h-4 w-4 text-[#F4B740]" />
+                    )}
+                    مراجعة أخطاء التصفيات
                   </Button>
                 )}
               </div>
@@ -691,71 +1036,88 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
         {/* Knockout Matches */}
         {detailRoundTab !== "qualifiers" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {roundMatches.map((m) => (
-              <div
-                key={m.id}
-                className={`rounded-2xl border p-4 space-y-2.5 bg-card shadow-xs ${
-                  m.isMyMatch
-                    ? "border-[#1746E8] ring-2 ring-[#1746E8]/15"
-                    : "border-border"
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground">
-                  <span>مباراة #{m.matchOrder + 1}</span>
-                  {m.winReason && (
-                    <span className="text-[#16A36A] font-black">
-                      {WIN_REASON_AR[m.winReason] ?? m.winReason}
-                    </span>
-                  )}
-                </div>
-                {[m.player1, m.player2].map((p, idx) => {
-                  const isWin = p && m.winnerId === p.id;
-                  return (
-                    <div
-                      key={idx}
-                      className={`rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-xs ${
-                        isWin
-                          ? "bg-[#16A36A]/10 border border-[#16A36A]/35 font-black"
-                          : "bg-muted/40 border border-transparent font-bold"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {p?.seed && (
-                          <span className="text-[10px] text-muted-foreground tabular-nums">
-                            #{p.seed}
-                          </span>
-                        )}
-                        <span className="truncate">{p?.name ?? "BYE"}</span>
-                        {isWin && (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A] shrink-0" />
-                        )}
+            {roundMatches.map((m) => {
+              const roundObj = detail.rounds.find((r) => r.roundCode === m.roundCode);
+              const canReviewMatch =
+                m.isMyMatch && roundObj?.status === "completed" && m.status === "completed";
+              return (
+                <div
+                  key={m.id}
+                  className={`rounded-2xl border p-4 space-y-2.5 bg-card shadow-xs ${
+                    m.isMyMatch
+                      ? "border-[#1746E8] ring-2 ring-[#1746E8]/15"
+                      : "border-border"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground">
+                    <span>مباراة #{m.matchOrder + 1}</span>
+                    {m.winReason && (
+                      <span className="text-[#16A36A] font-black">
+                        {WIN_REASON_AR[m.winReason] ?? m.winReason}
+                      </span>
+                    )}
+                  </div>
+                  {[m.player1, m.player2].map((p, idx) => {
+                    const isWin = p && m.winnerId === p.id;
+                    return (
+                      <div
+                        key={idx}
+                        className={`rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                          isWin
+                            ? "bg-[#16A36A]/10 border border-[#16A36A]/35 font-black"
+                            : "bg-muted/40 border border-transparent font-bold"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {p?.seed && (
+                            <span className="text-[10px] text-muted-foreground tabular-nums">
+                              #{p.seed}
+                            </span>
+                          )}
+                          <span className="truncate">{p?.name ?? "BYE"}</span>
+                          {isWin && (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A] shrink-0" />
+                          )}
+                        </div>
+                        <span className="tabular-nums shrink-0">{p?.score ?? "—"}</span>
                       </div>
-                      <span className="tabular-nums shrink-0">{p?.score ?? "—"}</span>
-                    </div>
-                  );
-                })}
-                {m.isMyMatch &&
-                  m.status !== "completed" &&
-                  m.status !== "void" &&
-                  !m.myPlayed && (
+                    );
+                  })}
+                  {m.isMyMatch &&
+                    m.status !== "completed" &&
+                    m.status !== "void" &&
+                    !m.myPlayed && (
+                      <Button
+                        size="sm"
+                        onClick={() => setVsMatch(m)}
+                        className="w-full bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                      >
+                        <Swords className="h-3.5 w-3.5" />
+                        افتح شاشة المواجهة
+                      </Button>
+                    )}
+                  {canReviewMatch && (
                     <Button
                       size="sm"
-                      onClick={() => void handleStartAttempt("match", m.id)}
-                      className="w-full bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                      variant="outline"
+                      disabled={loadingReview}
+                      onClick={() => void handleOpenReview(t.id, "match", m.id)}
+                      className="w-full rounded-xl gap-1.5 border-[#1746E8]/30 text-[#1746E8] font-bold cursor-pointer"
                     >
-                      <Play className="h-3.5 w-3.5" />
-                      العب مباراتك الآن
+                      <BookOpen className="h-3.5 w-3.5" />
+                      مراجعة أخطاء المباراة
                     </Button>
                   )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
     );
   }
 
-  // ── MAIN HUB (List + Hall of Fame) ────────────────────────────────────────
+  // ── 5. MAIN HUB (List + Hall of Fame) ────────────────────────────────────
   return (
     <div className="max-w-3xl mx-auto p-3 sm:p-4 space-y-4" dir="rtl">
       <div className="flex items-center justify-between gap-2">
@@ -779,7 +1141,7 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-white">ساحة الأبطال</h1>
           <p className="text-xs font-medium text-slate-300">
-            تصفيات عادلة بدون تكرار أسئلة، مواجهات إقصائية 8 / 16، وتتويج دائم في قاعة الأبطال
+            تصفيات عادلة بدون تكرار أسئلة، مواجهات إقصائية 8 / 16، وتقرير تعليمي بعد كل جولة
           </p>
         </div>
         <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-[#081128] border border-[#F4B740]/35 overflow-hidden shrink-0 shadow-md">
