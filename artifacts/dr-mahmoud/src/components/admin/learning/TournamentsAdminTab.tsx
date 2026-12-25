@@ -548,6 +548,22 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
       if (!window.confirm("سيتم فتح التسجيل وإرسال إشعار فوري لجميع الطلاب المؤهلين. متأكد؟"))
         return;
     }
+    if (action === "advance-round") {
+      if (
+        !window.confirm(
+          "تحذير: سيتم إغلاق الجولة الحالية فوراً وإقصاء أي طالب/مباراة لم تنتهِ بعد (Walkover / Double No-Show). الأفضل ترك البطولة تتقدم تلقائياً. هل أنت متأكد من الإغلاق المبكر؟",
+        )
+      )
+        return;
+    }
+    if (action === "start-qualifiers") {
+      if (
+        !window.confirm(
+          "هل أنت متأكد من بدء التصفيات الآن قبل موعدها المحدد؟ (البطولة تبدأ تلقائياً في موعدها.)",
+        )
+      )
+        return;
+    }
     setBusyId(id);
     try {
       await adminApi(`/api/admin/tournaments/${id}/${action}`, { method: "POST" });
@@ -1918,7 +1934,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                       }
                       className="bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black rounded-xl gap-1.5 cursor-pointer"
                     >
-                      <Trophy className="h-3.5 w-3.5" /> الدور التالي
+                      <Trophy className="h-3.5 w-3.5" /> إنهاء الجولة الآن
                     </Button>
                   )}
                   {t.status !== "completed" && t.status !== "cancelled" && (

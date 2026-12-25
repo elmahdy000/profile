@@ -2805,13 +2805,47 @@ router.post("/admin/tournaments/:id/cancel", requireAdmin, async (req, res, next
       return;
     }
 
-    await db.update(tournamentsTable).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tournamentsTable.id, t.id));
-    await db.insert(tournamentAuditLogsTable).values({
-      tournamentId: t.id,
-      actorType: "admin",
-      action: "cancel",
-      reason,
+    await db.transaction(async (tx) => {
+      await tx
+        .update(tournamentsTable)
+        .set({ status: "cancelled", updatedAt: new Date() })
+        .where(eq(tournamentsTable.id, t.id));
+      await tx
+        .update(tournamentRoundsTable)
+        .set({ status: "cancelled", closesAt: new Date() })
+        .where(
+          and(
+            eq(tournamentRoundsTable.tournamentId, t.id),
+            eq(tournamentRoundsTable.status, "active"),
+          ),
+        );
+      await tx
+        .update(tournamentMatchesTable)
+        .set({ status: "void", winReason: "void", updatedAt: new Date() })
+        .where(
+          and(
+            eq(tournamentMatchesTable.tournamentId, t.id),
+            inArray(tournamentMatchesTable.status, ["pending", "active"]),
+          ),
+        );
+      await tx.insert(tournamentAuditLogsTable).values({
+        tournamentId: t.id,
+        actorType: "admin",
+        action: "cancel",
+        reason,
+      });
     });
+
+    const regs = await db
+      .select({ studentId: tournamentRegistrationsTable.studentId })
+      .from(tournamentRegistrationsTable)
+      .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+    await notifyStudentsIdempotent(
+      regs.map((r) => r.studentId),
+      `تم إلغاء بطولة ${t.title}`,
+      `اتلغت البطولة من الإدارة (${reason}). هنعلن عن بطولة جديدة ومواعيد أوضح قريب جداً!`,
+      "info",
+    );
 
     res.json({ ok: true, status: "cancelled" });
   } catch (err) {
