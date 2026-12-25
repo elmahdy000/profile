@@ -169,6 +169,7 @@ export async function ensureTournamentTables(): Promise<void> {
         );
         CREATE INDEX IF NOT EXISTS tourn_audit_tourn_idx ON tournament_audit_logs(tournament_id, created_at);
 
+        ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS round_window_minutes INTEGER NOT NULL DEFAULT 1440;
         ALTER TABLE tournament_registrations ADD COLUMN IF NOT EXISTS qualifier_question_started_at TIMESTAMP;
         ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS player1_question_started_at TIMESTAMP;
         ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS player2_question_started_at TIMESTAMP;
@@ -444,6 +445,24 @@ async function autoCloseExpiredRegistrations(): Promise<void> {
     );
 }
 
+function formatDurationAr(minutes: number): string {
+  if (minutes < 60) return `${minutes} دقيقة`;
+  const hrs = Math.round((minutes / 60) * 10) / 10;
+  if (hrs === 1) return "ساعة واحدة";
+  if (hrs === 2) return "ساعتان";
+  return `${hrs} ساعة`;
+}
+
+function getTournamentRoundMinutes(t: {
+  roundWindowMinutes?: number | null;
+  roundWindowHours: number;
+}): number {
+  if (typeof t.roundWindowMinutes === "number" && t.roundWindowMinutes >= 5) {
+    return t.roundWindowMinutes;
+  }
+  return Math.max(10, (t.roundWindowHours || 24) * 60);
+}
+
 // Anti-bot: tiny per-student answer throttle for tournaments (bounded map)
 const tournAnswerThrottle = new Map<number, number>();
 function checkAnswerThrottle(studentId: number, nowMs: number): boolean {
@@ -561,6 +580,7 @@ router.get("/learning/tournaments", requireStudent, async (_req, res, next) => {
           bracketSize: t.bracketSize,
           questionsPerRound: t.questionsPerRound,
           perQuestionSec: t.perQuestionSec,
+          roundWindowMinutes: getTournamentRoundMinutes(t),
           rewardTitle: t.rewardTitle,
           registrationOpensAt: t.registrationOpensAt,
           registrationClosesAt: t.registrationClosesAt,
@@ -741,6 +761,7 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
         questionsPerRound: t.questionsPerRound,
         perQuestionSec: t.perQuestionSec,
         roundWindowHours: t.roundWindowHours,
+        roundWindowMinutes: getTournamentRoundMinutes(t),
         thirdPlaceEnabled: t.thirdPlaceEnabled,
         rewardTitle: t.rewardTitle,
         registrationOpensAt: t.registrationOpensAt,
@@ -1726,16 +1747,22 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
         : format === "accuracy"
           ? 45
           : 20;
-    const roundWindowHours = Math.max(2, Math.min(72, Number(req.body?.roundWindowHours) || 24));
+    const rawMinutes = Number(req.body?.roundWindowMinutes);
+    const fallbackHours = Math.max(1, Math.min(72, Number(req.body?.roundWindowHours) || 24));
+    const roundWindowMinutes =
+      Number.isFinite(rawMinutes) && rawMinutes >= 10
+        ? Math.min(4320, Math.round(rawMinutes))
+        : fallbackHours * 60;
+    const roundWindowHours = Math.max(1, Math.ceil(roundWindowMinutes / 60));
     const now = new Date();
     const regOpens = req.body?.registrationOpensAt ? new Date(req.body.registrationOpensAt) : now;
     const regCloses = req.body?.registrationClosesAt
       ? new Date(req.body.registrationClosesAt)
-      : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      : new Date(now.getTime() + 60 * 60 * 1000);
     const startsAt = req.body?.startsAt ? new Date(req.body.startsAt) : regCloses;
 
-    if (regCloses <= regOpens) {
-      res.status(400).json({ error: "موعد غلق التسجيل يجب أن يكون بعد موعد فتحه." });
+    if (Number.isNaN(regCloses.getTime()) || regCloses.getTime() - regOpens.getTime() < 5 * 60 * 1000) {
+      res.status(400).json({ error: "موعد غلق التسجيل يجب أن يكون بعد 5 دقائق على الأقل من الآن." });
       return;
     }
 
@@ -1764,6 +1791,7 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
         questionsPerRound,
         perQuestionSec,
         roundWindowHours,
+        roundWindowMinutes,
         thirdPlaceEnabled: req.body?.thirdPlaceEnabled !== false,
         minParticipants: Math.max(2, Number(req.body?.minParticipants) || 2),
         maxParticipants: Math.max(bracketSize, Number(req.body?.maxParticipants) || 500),
@@ -1870,7 +1898,8 @@ router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req,
     }
 
     const now = new Date();
-    const closesAt = new Date(now.getTime() + t.roundWindowHours * 60 * 60 * 1000);
+    const durMins = getTournamentRoundMinutes(t);
+    const closesAt = new Date(now.getTime() + durMins * 60 * 1000);
 
     await db.transaction(async (tx) => {
       await tx
@@ -1902,7 +1931,7 @@ router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req,
     await notifyStudentsIdempotent(
       regs.map((r) => r.studentId),
       `بدأت التصفيات: ${t.title}`,
-      `لديك ${t.roundWindowHours} ساعة لإتمام جولة التصفيات (${t.questionsPerRound} سؤال). ابدأ الآن من ساحة الأبطال!`,
+      `لديك ${formatDurationAr(durMins)} لإتمام جولة التصفيات (${t.questionsPerRound} سؤال). ابدأ الآن من ساحة الأبطال!`,
       "info",
     );
 
@@ -1945,7 +1974,8 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
     }
 
     const now = new Date();
-    const closesAt = new Date(now.getTime() + t.roundWindowHours * 60 * 60 * 1000);
+    const durMins = getTournamentRoundMinutes(t);
+    const closesAt = new Date(now.getTime() + durMins * 60 * 1000);
 
     // ── CASE A: Closing Qualifiers -> Generate First Knockout Bracket ──
     if (activeRound.roundCode === "qualifiers") {
@@ -2084,12 +2114,12 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
         return;
       }
 
-      await notifyStudentsIdempotent(
-        qualifiers.map((q) => q.studentId),
-        `مبروك! تأهلت إلى ${getRoundDisplayNameAr(firstRoundCode)}`,
-        `مواجهتك في بطولة "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
-        "success",
-      );
+    await notifyStudentsIdempotent(
+      qualifiers.map((q) => q.studentId),
+      `مبروك! تأهلت إلى ${getRoundDisplayNameAr(firstRoundCode)}`,
+      `مواجهتك في بطولة "${t.title}" جاهزة الآن! لديك ${formatDurationAr(durMins)} لإنهاء المباراة.`,
+      "success",
+    );
 
       res.json({ ok: true, nextRound: firstRoundCode, qualifiedCount: qualifiers.length });
       return;
@@ -2383,7 +2413,7 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
       await notifyStudentsIdempotent(
         koOut.thirdPlayers,
         `مباراة تحديد المركز الثالث — ${t.title}`,
-        `مواجهتك لتحديد المركز الثالث جاهزة الآن في ساحة الأبطال! لديك ${t.roundWindowHours} ساعة.`,
+        `مواجهتك لتحديد المركز الثالث جاهزة الآن في ساحة الأبطال! لديك ${formatDurationAr(durMins)} لإنهاء المباراة.`,
         "info",
       );
     }
@@ -2391,7 +2421,7 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
     await notifyStudentsIdempotent(
       koOut.advancingIds,
       `تأهلت إلى ${getRoundDisplayNameAr(nextCode!)}`,
-      `مواجهتك القادمة في "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
+      `مواجهتك القادمة في "${t.title}" جاهزة الآن! لديك ${formatDurationAr(durMins)} لإنهاء المباراة.`,
       "success",
     );
 
@@ -2618,6 +2648,127 @@ router.post("/admin/tournaments/:id/cancel", requireAdmin, async (req, res, next
     });
 
     res.json({ ok: true, status: "cancelled" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/admin/tournaments/matches/:matchId/watch (Admin Live Match Broadcast)
+router.get("/admin/tournaments/matches/:matchId/watch", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const matchId = Number(req.params.matchId);
+    const [m] = await db
+      .select()
+      .from(tournamentMatchesTable)
+      .where(eq(tournamentMatchesTable.id, matchId))
+      .limit(1);
+    if (!m) {
+      res.status(404).json({ error: "المباراة غير موجودة." });
+      return;
+    }
+
+    const [[t], [round], regs] = await Promise.all([
+      db.select().from(tournamentsTable).where(eq(tournamentsTable.id, m.tournamentId)).limit(1),
+      db.select().from(tournamentRoundsTable).where(eq(tournamentRoundsTable.id, m.roundId)).limit(1),
+      db
+        .select({ studentId: tournamentRegistrationsTable.studentId, seed: tournamentRegistrationsTable.seed })
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, m.tournamentId)),
+    ]);
+    if (!t || !round) {
+      res.status(404).json({ error: "بيانات البطولة غير مكتملة." });
+      return;
+    }
+
+    const pIds = [m.player1Id, m.player2Id].filter((x): x is number => x !== null);
+    const studentRows =
+      pIds.length > 0
+        ? await db
+            .select({ id: studentsTable.id, name: studentsTable.name })
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, pIds))
+        : [];
+    const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+    const seedMap = new Map(regs.map((r) => [r.studentId, r.seed]));
+
+    const snapshot = round.questionSnapshot || [];
+    const totalQ = snapshot.length || t.questionsPerRound;
+
+    const buildPlayerWatch = (
+      pid: number | null,
+      startedAt: Date | null,
+      playedAt: Date | null,
+      answers: TournamentAttemptAnswer[],
+      score: number,
+      correctCount: number,
+    ) => {
+      if (!pid) return null;
+      const dots: Array<"correct" | "wrong" | "pending"> = Array.from({ length: totalQ }, (_, i) => {
+        const a = answers[i];
+        if (!a) return "pending";
+        return a.isCorrect ? "correct" : "wrong";
+      });
+      return {
+        id: pid,
+        name: nameMap.get(pid) ?? `طالب #${pid}`,
+        seed: seedMap.get(pid) ?? null,
+        started: Boolean(startedAt),
+        finished: Boolean(playedAt),
+        currentIndex: answers.length,
+        score,
+        correctCount,
+        dots,
+      };
+    };
+
+    const p1 = buildPlayerWatch(
+      m.player1Id,
+      m.player1StartedAt,
+      m.player1PlayedAt,
+      m.player1Answers || [],
+      m.player1Score,
+      m.player1CorrectCount,
+    );
+    const p2 = buildPlayerWatch(
+      m.player2Id,
+      m.player2StartedAt,
+      m.player2PlayedAt,
+      m.player2Answers || [],
+      m.player2Score,
+      m.player2CorrectCount,
+    );
+
+    const leadIdx = Math.min(
+      Math.max(0, totalQ - 1),
+      Math.max((m.player1Answers || []).length, (m.player2Answers || []).length),
+    );
+    const featQ = snapshot[leadIdx] ?? snapshot[0];
+
+    res.json({
+      source: "tournament",
+      matchId: m.id,
+      title: t.title,
+      subtitle: `${getRoundDisplayNameAr(round.roundCode as TournamentRoundCode)} · مباراة #${m.matchOrder + 1}`,
+      status: m.status,
+      winnerId: m.winnerId,
+      winReason: m.winReason,
+      totalQuestions: totalQ,
+      perQuestionSec: t.perQuestionSec,
+      spectatorCount: 1,
+      isAdminView: true,
+      player1: p1,
+      player2: p2,
+      featuredQuestion: featQ
+        ? {
+            questionNumber: leadIdx + 1,
+            prompt: featQ.prompt,
+            lesson: featQ.lesson || "",
+            options: featQ.options || [],
+            correctIndex: featQ.correctIndex ?? null,
+          }
+        : null,
+    });
   } catch (err) {
     next(err);
   }

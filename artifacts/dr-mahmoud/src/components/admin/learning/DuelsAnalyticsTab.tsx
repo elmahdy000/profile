@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Eye,
   HelpCircle,
   Loader2,
   Lock,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
 import { TournamentsAdminTab } from "./TournamentsAdminTab";
 
 interface DuelsAnalyticsResponse {
@@ -163,6 +165,7 @@ export const DuelsAnalyticsTab: React.FC<{ initialSubView?: "analytics" | "tourn
   const [data, setData] = useState<DuelsAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingPublic, setTogglingPublic] = useState(false);
+  const [spectateDuelId, setSpectateDuelId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(async () => {
@@ -436,15 +439,26 @@ export const DuelsAnalyticsTab: React.FC<{ initialSubView?: "analytics" | "tourn
                           {ls.unit} · {ls.lesson}
                         </p>
                       </div>
-                      <div className="shrink-0 text-left">
+                      <div className="shrink-0 text-left space-y-1">
                         {ls.status === "pending" ? (
                           <p className="text-xs font-extrabold text-amber-600 dark:text-amber-300">
                             مستني منافس في غرفة
                           </p>
                         ) : (
-                          <p className="text-xs font-extrabold text-[#2563EB] tabular-nums">
-                            سؤال {Math.min(ls.currentIndex + 1, ls.totalQuestions)} / {ls.totalQuestions}
-                          </p>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {ls.mode === "live_1v1" && (
+                              <button
+                                type="button"
+                                onClick={() => setSpectateDuelId(ls.duelId)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] px-2 py-0.5 text-[10px] font-black cursor-pointer"
+                              >
+                                <Eye className="h-3 w-3" /> مشاهدة لايف
+                              </button>
+                            )}
+                            <p className="text-xs font-extrabold text-[#2563EB] tabular-nums">
+                              سؤال {Math.min(ls.currentIndex + 1, ls.totalQuestions)} / {ls.totalQuestions}
+                            </p>
+                          </div>
                         )}
                         <p className="text-[11px] text-slate-500 font-semibold tabular-nums">
                           {ls.status === "pending"
@@ -565,8 +579,18 @@ export const DuelsAnalyticsTab: React.FC<{ initialSubView?: "analytics" | "tourn
                         </p>
                       </div>
 
-                      <div className="shrink-0 flex items-center sm:flex-col sm:items-end justify-between gap-1 text-left">
+                      <div className="shrink-0 flex items-center sm:flex-col sm:items-end justify-between gap-1.5 text-left">
                         <div className="flex items-center gap-1.5">
+                          {ch.mode === "live_1v1" && ch.opponentId && (isLive || isDone) && (
+                            <button
+                              type="button"
+                              onClick={() => setSpectateDuelId(ch.duelId)}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] px-2.5 py-0.5 text-[10px] font-black cursor-pointer"
+                            >
+                              <Eye className="h-3 w-3" />
+                              {isLive ? "مشاهدة لايف" : "عرض"}
+                            </button>
+                          )}
                           {isLive ? (
                             <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
                               شغّالة لايف
@@ -1039,6 +1063,12 @@ export const DuelsAnalyticsTab: React.FC<{ initialSubView?: "analytics" | "tourn
           </div>
         </>
       ) : null}
+
+      <LiveSpectatorModal
+        endpoint={spectateDuelId ? `/api/admin/duels/${spectateDuelId}/spectate` : null}
+        fetcher={(url) => tournamentsAdminApi(url)}
+        onClose={() => setSpectateDuelId(null)}
+      />
     </div>
   );
 };

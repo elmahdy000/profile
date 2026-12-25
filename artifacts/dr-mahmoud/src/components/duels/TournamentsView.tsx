@@ -268,6 +268,33 @@ function isEnglishText(s: string): boolean {
   return /[A-Za-z]{4,}/.test(s) && !/[\u0600-\u06FF]{3,}/.test(s);
 }
 
+function formatTournamentScopeAr(t: {
+  scopeType: string;
+  scopeUnit: string | null;
+  scopeLesson: string | null;
+}): string {
+  if (t.scopeType === "lesson") {
+    return [t.scopeUnit, t.scopeLesson].filter(Boolean).join(" — ") || "درس محدد";
+  }
+  if (t.scopeType === "unit") {
+    return t.scopeUnit ? `الوحدة كاملة: ${t.scopeUnit}` : "وحدة كاملة";
+  }
+  return "المنهج الدراسي بالكامل";
+}
+
+function formatExactCairoTime(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
 export function TournamentsView({ onBack }: TournamentsViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<"list" | "hof">("list");
@@ -895,16 +922,38 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{t.description}</p>
               )}
 
-              <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-200 pt-1 tabular-nums">
-                <span className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-[#F4B740]" /> {t.registeredCount} مسجّل
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-[#FF7816]" /> {t.perQuestionSec} ث/سؤال
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Medal className="h-3.5 w-3.5 text-[#F4B740]" /> {t.rewardTitle}
-                </span>
+              {/* Crystal-Clear Competition Scope & Stakes Box */}
+              <div className="rounded-2xl bg-white/8 border border-white/15 p-3.5 space-y-2 text-xs">
+                <div className="flex items-start gap-2">
+                  <BookOpen className="h-4 w-4 text-[#F4B740] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-slate-300 font-bold">هتنافس في إيه: </span>
+                    <span className="text-white font-black">{formatTournamentScopeAr(t)}</span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Medal className="h-4 w-4 text-[#F4B740] shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-slate-300 font-bold">اللقب والجائزة: </span>
+                    <span className="text-[#F4B740] font-black">{t.rewardTitle}</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-slate-200 font-bold pt-1 border-t border-white/10 tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <Users className="h-3.5 w-3.5 text-[#F4B740]" /> {t.registeredCount} مسجّل
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#16A36A]" /> {t.questionsPerRound} سؤال/جولة
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 text-[#FF7816]" /> {t.perQuestionSec} ث/سؤال
+                  </span>
+                  {t.status === "registration_open" && (
+                    <span className="text-[#F4B740]">
+                      يغلق التسجيل: {formatExactCairoTime(t.registrationClosesAt)}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Primary Context Action */}
@@ -1281,9 +1330,29 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                       />
                     </div>
                   </div>
+
+                  {/* Clear Scope & Stakes Strip on Card */}
+                  <div className="rounded-xl bg-muted/50 border border-border/70 px-3 py-2 space-y-1 text-xs">
+                    <div className="flex items-center gap-1.5 font-extrabold text-foreground truncate">
+                      <BookOpen className="h-3.5 w-3.5 text-[#1746E8] shrink-0" />
+                      <span className="truncate">{formatTournamentScopeAr(t)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-muted-foreground tabular-nums">
+                      <span className="inline-flex items-center gap-1 text-amber-700 dark:text-[#F4B740]">
+                        <Medal className="h-3 w-3" /> {t.rewardTitle}
+                      </span>
+                      <span>
+                        {t.questionsPerRound} سؤال · {t.perQuestionSec}ث
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-muted-foreground border-t border-border/60 pt-2.5 tabular-nums">
                     <span>
                       {t.registeredCount} مسجّل · {t.bracketSize} متأهل
+                      {t.status === "registration_open"
+                        ? ` · متبقي ${formatTimeLeft(t.registrationClosesAt)}`
+                        : ""}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[#1746E8] font-black">
                       {t.myRegistration ? (

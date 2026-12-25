@@ -71,6 +71,7 @@ export const tournamentsTable = pgTable(
     questionsPerRound: integer("questions_per_round").notNull().default(10),
     perQuestionSec: integer("per_question_sec").notNull().default(20),
     roundWindowHours: integer("round_window_hours").notNull().default(24),
+    roundWindowMinutes: integer("round_window_minutes").notNull().default(1440),
     thirdPlaceEnabled: boolean("third_place_enabled").notNull().default(true),
     minParticipants: integer("min_participants").notNull().default(2),
     maxParticipants: integer("max_participants").notNull().default(500),

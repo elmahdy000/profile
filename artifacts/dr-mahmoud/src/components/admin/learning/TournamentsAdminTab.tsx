@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  Eye,
   HelpCircle,
   Layers,
   Loader2,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
 
 interface TournamentsAdminTabProps {
   adminApi: <T = any>(path: string, opts?: RequestInit) => Promise<T>;
@@ -218,6 +220,16 @@ const STATUS_META: Record<
   },
 };
 
+function formatDurationLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} دقيقة`;
+  const h = Math.round((minutes / 60) * 10) / 10;
+  if (h === 1) return "ساعة واحدة";
+  if (h === 2) return "ساعتان";
+  if (h === 24) return "يوم واحد (24 س)";
+  if (h === 48) return "يومين (48 س)";
+  return `${h} ساعة`;
+}
+
 function formatCountdownShort(iso: string): string {
   const diff = new Date(iso).getTime() - Date.now();
   if (diff <= 0) return "انتهى الوقت";
@@ -256,16 +268,18 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [bracketSize, setBracketSize] = useState<8 | 16 | 32>(16);
   const [questionsPerRound, setQuestionsPerRound] = useState(10);
   const [perQuestionSec, setPerQuestionSec] = useState(20);
-  const [roundWindowHours, setRoundWindowHours] = useState(24);
+  const [roundWindowMinutes, setRoundWindowMinutes] = useState(60);
   const [thirdPlaceEnabled, setThirdPlaceEnabled] = useState(true);
   const [rewardTitle, setRewardTitle] = useState("بطل الأسبوع");
-  const [regHours, setRegHours] = useState(24);
+  const [regMinutes, setRegMinutes] = useState<number>(60);
+  const [customStartIso, setCustomStartIso] = useState<string>("");
   const [creating, setCreating] = useState(false);
 
-  // Live Monitor State
+  // Live Monitor & Live Match Watch State
   const [monitorData, setMonitorData] = useState<MonitorResponse | null>(null);
   const [monitorLoading, setMonitorLoading] = useState(false);
   const [reminding, setReminding] = useState(false);
+  const [watchMatchId, setWatchMatchId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -375,10 +389,11 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     setBracketSize(16);
     setQuestionsPerRound(10);
     setPerQuestionSec(20);
-    setRoundWindowHours(24);
+    setRoundWindowMinutes(60);
     setThirdPlaceEnabled(true);
     setRewardTitle("بطل الأسبوع");
-    setRegHours(24);
+    setRegMinutes(60);
+    setCustomStartIso("");
     setStep(1);
     setWizardOpen(false);
   };
@@ -418,6 +433,19 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     setCreating(true);
     try {
       const now = Date.now();
+      const targetCloseMs = customStartIso
+        ? new Date(customStartIso).getTime()
+        : now + regMinutes * 60_000;
+      if (Number.isNaN(targetCloseMs) || targetCloseMs - now < 5 * 60_000) {
+        toast({
+          variant: "destructive",
+          description: "موعد البداية/غلق التسجيل يجب أن يكون بعد 5 دقائق على الأقل من الآن.",
+        });
+        setStep(4);
+        setCreating(false);
+        return;
+      }
+      const closesIso = new Date(targetCloseMs).toISOString();
       const created = await adminApi<{ id?: number; tournament?: { id: number } }>(
         "/api/admin/tournaments",
         {
@@ -433,11 +461,12 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             scopeLesson: scopeType === "lesson" ? scopeLesson : null,
             questionsPerRound,
             perQuestionSec,
-            roundWindowHours,
+            roundWindowMinutes,
+            roundWindowHours: Math.max(1, Math.ceil(roundWindowMinutes / 60)),
             rewardTitle: rewardTitle.trim() || "بطل البطولة",
             registrationOpensAt: new Date(now).toISOString(),
-            registrationClosesAt: new Date(now + regHours * 3_600_000).toISOString(),
-            startsAt: new Date(now + regHours * 3_600_000).toISOString(),
+            registrationClosesAt: closesIso,
+            startsAt: closesIso,
             thirdPlaceEnabled,
           }),
         },
@@ -943,42 +972,51 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-extrabold text-[#172033]">
-                      مدة كل دور (ساعات)
-                    </label>
-                    <input
-                      type="number"
-                      min={2}
-                      max={72}
-                      value={roundWindowHours}
-                      onChange={(e) =>
-                        setRoundWindowHours(
-                          Math.max(2, Math.min(72, Number(e.target.value) || 24)),
-                        )
-                      }
-                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-sm font-bold text-[#172033] tabular-nums"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F5F7FB] px-4 h-11 sm:mt-6">
-                    <span className="text-xs font-bold text-[#172033]">
-                      مباراة المركز الثالث
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setThirdPlaceEnabled((v) => !v)}
-                      className={`h-6 w-11 rounded-full transition-colors p-0.5 cursor-pointer ${
-                        thirdPlaceEnabled ? "bg-[#10B981]" : "bg-slate-300"
-                      }`}
-                    >
-                      <div
-                        className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                          thirdPlaceEnabled ? "-translate-x-5" : "translate-x-0"
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-[#172033]">
+                    مدة كل جولة / دور (مرنة للتجربة والبطولات السريعة)
+                  </label>
+                  <div className="grid grid-cols-5 gap-2">
+                    {[
+                      { m: 15, label: "15 دقيقة" },
+                      { m: 30, label: "30 دقيقة" },
+                      { m: 60, label: "ساعة" },
+                      { m: 180, label: "3 ساعات" },
+                      { m: 1440, label: "24 ساعة" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.m}
+                        type="button"
+                        onClick={() => setRoundWindowMinutes(opt.m)}
+                        className={`h-10 rounded-xl border font-black text-xs transition-all cursor-pointer ${
+                          roundWindowMinutes === opt.m
+                            ? "border-[#2563EB] bg-[#2563EB] text-white"
+                            : "border-slate-200 bg-[#F5F7FB] text-[#172033] hover:border-slate-300"
                         }`}
-                      />
-                    </button>
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F5F7FB] px-4 h-11">
+                  <span className="text-xs font-bold text-[#172033]">
+                    مباراة تحديد المركز الثالث
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setThirdPlaceEnabled((v) => !v)}
+                    className={`h-6 w-11 rounded-full transition-colors p-0.5 cursor-pointer ${
+                      thirdPlaceEnabled ? "bg-[#10B981]" : "bg-slate-300"
+                    }`}
+                  >
+                    <div
+                      className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        thirdPlaceEnabled ? "-translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
                 </div>
               </div>
             )}
@@ -991,27 +1029,31 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     04 — المواعيد والجوائز
                   </h3>
                   <p className="text-xs font-medium text-slate-500 mt-0.5">
-                    حدد مدة فتح التسجيل ولقب/جائزة بطل البطولة
+                    اختر بداية بعد دقائق/ساعات للتجربة السريعة أو حدد تاريخاً وساعة بالضبط
                   </p>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <label className="text-xs font-extrabold text-[#172033]">
-                    مدة فتح التسجيل
+                    موعد غلق التسجيل وبداية البطولة
                   </label>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                     {[
-                      { h: 12, label: "12 ساعة" },
-                      { h: 24, label: "يوم واحد" },
-                      { h: 48, label: "يومين" },
-                      { h: 72, label: "3 أيام" },
+                      { m: 15, label: "بعد 15 د" },
+                      { m: 30, label: "بعد 30 د" },
+                      { m: 60, label: "بعد ساعة" },
+                      { m: 180, label: "بعد 3 س" },
+                      { m: 1440, label: "بعد 24 س" },
                     ].map((opt) => (
                       <button
-                        key={opt.h}
+                        key={opt.m}
                         type="button"
-                        onClick={() => setRegHours(opt.h)}
-                        className={`h-11 rounded-xl border text-xs font-black transition-all cursor-pointer ${
-                          regHours === opt.h
+                        onClick={() => {
+                          setRegMinutes(opt.m);
+                          setCustomStartIso("");
+                        }}
+                        className={`h-10 rounded-xl border text-xs font-black transition-all cursor-pointer ${
+                          !customStartIso && regMinutes === opt.m
                             ? "border-[#2563EB] bg-[#2563EB] text-white"
                             : "border-slate-200 bg-[#F5F7FB] text-[#172033]"
                         }`}
@@ -1019,6 +1061,18 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                         {opt.label}
                       </button>
                     ))}
+                  </div>
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[11px] font-bold text-slate-500">
+                      أو اختر تاريخاً وساعة محددة للبداية:
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={customStartIso}
+                      onChange={(e) => setCustomStartIso(e.target.value)}
+                      dir="ltr"
+                      className="w-full h-11 rounded-xl border border-slate-200 bg-[#F5F7FB] px-3.5 text-xs font-bold text-[#172033]"
+                    />
                   </div>
                 </div>
 
@@ -1037,11 +1091,17 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 <div className="rounded-2xl border border-slate-200 bg-[#F5F7FB] p-4 flex items-center gap-3">
                   <Calendar className="h-5 w-5 text-[#2563EB] shrink-0" />
                   <p className="text-xs font-medium text-slate-600 leading-relaxed">
-                    عند النشر، يُفتح التسجيل فوراً لمدة{" "}
-                    <strong className="text-[#172033]">{regHours} ساعة</strong>، وبعدها
-                    تبدأ التصفيات والأدوار الإقصائية بمدة{" "}
-                    <strong className="text-[#172033]">{roundWindowHours} ساعة</strong>{" "}
-                    لكل جولة.
+                    يُفتح التسجيل فور النشر ويُغلق{" "}
+                    <strong className="text-[#172033]">
+                      {customStartIso
+                        ? new Date(customStartIso).toLocaleString("ar-EG")
+                        : `بعد ${formatDurationLabel(regMinutes)}`}
+                    </strong>
+                    ، ومدة كل جولة{" "}
+                    <strong className="text-[#172033]">
+                      {formatDurationLabel(roundWindowMinutes)}
+                    </strong>
+                    .
                   </p>
                 </div>
               </div>
@@ -1081,12 +1141,16 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     {
                       ok: true,
                       label: "الشجرة والوقت",
-                      val: `${bracketSize} متأهل · ${perQuestionSec} ث/سؤال · ${roundWindowHours} س/دور`,
+                      val: `${bracketSize} متأهل · ${perQuestionSec} ث/سؤال · ${formatDurationLabel(roundWindowMinutes)}/دور`,
                     },
                     {
                       ok: true,
-                      label: "الجائزة ومدة التسجيل",
-                      val: `${rewardTitle || "بطل البطولة"} · تسجيل مفتوح ${regHours} ساعة`,
+                      label: "الجائزة وموعد البداية",
+                      val: `${rewardTitle || "بطل البطولة"} · ${
+                        customStartIso
+                          ? new Date(customStartIso).toLocaleString("ar-EG")
+                          : `بعد ${formatDurationLabel(regMinutes)}`
+                      }`,
                     },
                   ].map((row, idx) => (
                     <div
@@ -1203,9 +1267,16 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
               <div className="rounded-xl bg-white/8 border border-white/10 px-3.5 py-2.5 flex items-center justify-between text-xs tabular-nums">
                 <span className="text-slate-300 font-bold flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 text-[#F5B800]" />
-                  يُغلق التسجيل خلال
+                  يُغلق التسجيل
                 </span>
-                <span className="font-black text-[#F5B800]">{regHours} ساعة</span>
+                <span className="font-black text-[#F5B800]">
+                  {customStartIso
+                    ? new Date(customStartIso).toLocaleTimeString("ar-EG", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : `خلال ${formatDurationLabel(regMinutes)}`}
+                </span>
               </div>
 
               {/* Specs Grid */}
@@ -1450,6 +1521,55 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                   </div>
                 </div>
               </div>
+
+              {/* Active Matches with Admin Live Watch */}
+              {monitorData.activeMatches.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black text-[#172033]">
+                    مواجهات الجولة الحالية — مشاهدة حية بدون تدخل
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {monitorData.activeMatches.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-xl border border-slate-200 bg-[#F5F7FB] p-3 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            مباراة #{m.matchOrder + 1}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setWatchMatchId(m.id)}
+                            className="h-7 px-2.5 rounded-lg bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] border-[#0B1533] text-[11px] font-black gap-1 cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3" /> مشاهدة حية
+                          </Button>
+                        </div>
+                        {[m.player1, m.player2].map((p, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[#172033] truncate">
+                              {p?.name ?? "BYE"}
+                            </span>
+                            {p ? (
+                              p.played ? (
+                                <span className="text-[#059669] font-black tabular-nums">
+                                  {p.score} ن
+                                </span>
+                              ) : (
+                                <span className="text-amber-700 font-bold">قيد اللعب / الانتظار</span>
+                              )
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
                 {monitorData.participants.length === 0 ? (
@@ -1742,6 +1862,12 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
           })}
         </div>
       )}
+
+      <LiveSpectatorModal
+        endpoint={watchMatchId ? `/api/admin/tournaments/matches/${watchMatchId}/watch` : null}
+        fetcher={(url) => adminApi(url)}
+        onClose={() => setWatchMatchId(null)}
+      />
     </div>
   );
 }

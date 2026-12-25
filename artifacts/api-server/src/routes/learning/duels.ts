@@ -6166,6 +6166,270 @@ router.get("/learning/duels/my-report", requireStudent, requireDuelsAccess, asyn
   }
 });
 
+// ── 5b. Live 1v1 Spectator Mode (Strictly live_1v1 ONLY — NEVER group_battle!) ──
+const duelSpectatorHeartbeats = new Map<number, Map<string, number>>();
+const SPECTATOR_TTL_MS = 12_000;
+
+function touchDuelSpectator(duelId: number, viewerKey: string): number {
+  const now = Date.now();
+  if (duelSpectatorHeartbeats.size > 500) duelSpectatorHeartbeats.clear();
+  let viewers = duelSpectatorHeartbeats.get(duelId);
+  if (!viewers) {
+    viewers = new Map();
+    duelSpectatorHeartbeats.set(duelId, viewers);
+  }
+  viewers.set(viewerKey, now);
+  for (const [k, ts] of viewers.entries()) {
+    if (now - ts > SPECTATOR_TTL_MS) viewers.delete(k);
+  }
+  return viewers.size;
+}
+
+function countDuelSpectators(duelId: number): number {
+  const viewers = duelSpectatorHeartbeats.get(duelId);
+  if (!viewers) return 0;
+  const now = Date.now();
+  for (const [k, ts] of viewers.entries()) {
+    if (now - ts > SPECTATOR_TTL_MS) viewers.delete(k);
+  }
+  return viewers.size;
+}
+
+async function buildLive1v1SpectatePayload(
+  duel: typeof duelsTable.$inferSelect,
+  viewerKey: string,
+  isAdminView: boolean,
+) {
+  const spectatorCount = touchDuelSpectator(duel.id, viewerKey);
+  const [parts, ansRows] = await Promise.all([
+    db
+      .select({
+        studentId: duelParticipantsTable.studentId,
+        name: studentsTable.name,
+        currentIndex: duelParticipantsTable.currentIndex,
+        score: duelParticipantsTable.score,
+        correctCount: duelParticipantsTable.correctCount,
+        finishedAt: duelParticipantsTable.finishedAt,
+        orderMap: duelParticipantsTable.orderMap,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(studentsTable, eq(duelParticipantsTable.studentId, studentsTable.id))
+      .where(eq(duelParticipantsTable.duelId, duel.id)),
+    db
+      .select({
+        studentId: duelAnswersTable.studentId,
+        questionIndex: duelAnswersTable.questionIndex,
+        displayIndex: duelAnswersTable.displayIndex,
+        isCorrect: duelAnswersTable.isCorrect,
+      })
+      .from(duelAnswersTable)
+      .where(eq(duelAnswersTable.duelId, duel.id))
+      .orderBy(asc(duelAnswersTable.displayIndex)),
+  ]);
+
+  const snapshot = duel.questionSnapshot || [];
+  const totalQ = duel.totalQuestions || snapshot.length || 10;
+
+  const buildPlayer = (pid: number | null) => {
+    if (!pid) return null;
+    const p = parts.find((x) => x.studentId === pid);
+    if (!p) return null;
+    const pAns = ansRows.filter((a) => a.studentId === pid);
+    const byDisplay = new Map(pAns.map((a) => [a.displayIndex, a]));
+    const dots: Array<"correct" | "wrong" | "pending"> = Array.from({ length: totalQ }, (_, i) => {
+      const a = byDisplay.get(i);
+      if (!a) return "pending";
+      return a.isCorrect ? "correct" : "wrong";
+    });
+    return {
+      id: p.studentId,
+      name: p.name,
+      started: true,
+      finished: Boolean(p.finishedAt) || p.currentIndex >= totalQ,
+      currentIndex: Math.min(totalQ, p.currentIndex),
+      score: p.score,
+      correctCount: p.correctCount,
+      dots,
+    };
+  };
+
+  const p1 = buildPlayer(duel.challengerId);
+  const p2 = buildPlayer(duel.opponentId);
+
+  // Pick a featured question currently in play (canonical index from challenger's order)
+  const p1Part = parts.find((x) => x.studentId === duel.challengerId);
+  const p1Order = p1Part?.orderMap?.questionOrder ?? snapshot.map((_, i) => i);
+  const leadDispIdx = Math.min(
+    Math.max(0, totalQ - 1),
+    Math.max(p1?.currentIndex ?? 0, p2?.currentIndex ?? 0),
+  );
+  const canonicalIdx = p1Order[leadDispIdx] ?? 0;
+  const featQ = snapshot[canonicalIdx] ?? snapshot[0];
+
+  const p1AnsweredFeat = ansRows.some(
+    (a) => a.studentId === duel.challengerId && a.questionIndex === canonicalIdx,
+  );
+  const p2AnsweredFeat = ansRows.some(
+    (a) => a.studentId === duel.opponentId && a.questionIndex === canonicalIdx,
+  );
+  // Reveal correctIndex to student spectators ONLY after both players answered it or duel completed!
+  const canRevealAnswer =
+    isAdminView || duel.status === "completed" || (p1AnsweredFeat && p2AnsweredFeat);
+
+  return {
+    source: "duel_1v1" as const,
+    matchId: duel.id,
+    title: `${p1?.name ?? "لاعب 1"} ضد ${p2?.name ?? "لاعب 2"}`,
+    subtitle: [duel.unit, duel.lesson].filter(Boolean).join(" · "),
+    status: duel.status,
+    winnerId: duel.winnerId,
+    totalQuestions: totalQ,
+    perQuestionSec: p1Part?.orderMap?.roomMeta?.perQuestionSec ?? 25,
+    spectatorCount,
+    isAdminView,
+    player1: p1,
+    player2: p2,
+    featuredQuestion:
+      featQ && featQ.questionType !== "matching"
+        ? {
+            questionNumber: leadDispIdx + 1,
+            prompt: featQ.prompt,
+            lesson: featQ.lesson || duel.lesson || "",
+            options: featQ.options || [],
+            correctIndex: canRevealAnswer ? (featQ.correctIndex ?? null) : null,
+          }
+        : null,
+  };
+}
+
+// GET /api/learning/duels/live-matches (List active 1v1 challenges ONLY — never group_battle!)
+router.get("/learning/duels/live-matches", requireStudent, requireDuelsAccess, async (_req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const cutoff = new Date(Date.now() - 20 * 60 * 1000);
+
+    const activeDuels = await db
+      .select({
+        id: duelsTable.id,
+        unit: duelsTable.unit,
+        lesson: duelsTable.lesson,
+        totalQuestions: duelsTable.totalQuestions,
+        challengerId: duelsTable.challengerId,
+        opponentId: duelsTable.opponentId,
+        startedAt: duelsTable.startedAt,
+      })
+      .from(duelsTable)
+      .where(
+        and(
+          eq(duelsTable.mode, "live_1v1"),
+          eq(duelsTable.status, "active"),
+          eq(duelsTable.track, track),
+          sql`${duelsTable.opponentId} IS NOT NULL`,
+          sql`${duelsTable.startedAt} >= ${cutoff}`,
+          ne(duelsTable.challengerId, student.id),
+          ne(duelsTable.opponentId, student.id),
+        ),
+      )
+      .orderBy(desc(duelsTable.startedAt))
+      .limit(10);
+
+    if (activeDuels.length === 0) {
+      res.json({ matches: [] });
+      return;
+    }
+
+    const duelIds = activeDuels.map((d) => d.id);
+    const parts = await db
+      .select({
+        duelId: duelParticipantsTable.duelId,
+        studentId: duelParticipantsTable.studentId,
+        name: studentsTable.name,
+        currentIndex: duelParticipantsTable.currentIndex,
+        score: duelParticipantsTable.score,
+      })
+      .from(duelParticipantsTable)
+      .innerJoin(studentsTable, eq(duelParticipantsTable.studentId, studentsTable.id))
+      .where(inArray(duelParticipantsTable.duelId, duelIds));
+
+    const matches = activeDuels
+      .map((d) => {
+        const p1 = parts.find((p) => p.duelId === d.id && p.studentId === d.challengerId);
+        const p2 = parts.find((p) => p.duelId === d.id && p.studentId === d.opponentId);
+        if (!p1 || !p2) return null;
+        return {
+          duelId: d.id,
+          unit: d.unit,
+          lesson: d.lesson,
+          totalQuestions: d.totalQuestions,
+          startedAt: d.startedAt,
+          spectatorCount: countDuelSpectators(d.id),
+          player1: { id: p1.studentId, name: p1.name, currentIndex: p1.currentIndex, score: p1.score },
+          player2: { id: p2.studentId, name: p2.name, currentIndex: p2.currentIndex, score: p2.score },
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    res.json({ matches });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/learning/duels/:id/spectate (Student read-only 1v1 spectator — blocks group_battle!)
+router.get("/learning/duels/:id/spectate", requireStudent, requireDuelsAccess, async (req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const duelId = Number(req.params.id);
+    if (!Number.isInteger(duelId) || duelId <= 0) {
+      res.status(400).json({ error: "معرّف التحدي غير صالح." });
+      return;
+    }
+
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.track !== track) {
+      res.status(404).json({ error: "التحدي غير موجود." });
+      return;
+    }
+    if (duel.mode !== "live_1v1" || !duel.opponentId) {
+      res.status(403).json({
+        error: "المشاهدة متاحة للتحديات الفردية (1 ضد 1) فقط، وليست متاحة للمباريات الجماعية.",
+      });
+      return;
+    }
+    if (duel.challengerId === student.id || duel.opponentId === student.id) {
+      res.status(403).json({ error: "لا يمكنك دخول وضع المتفرج في مباراتك الخاصة." });
+      return;
+    }
+
+    const payload = await buildLive1v1SpectatePayload(duel, `student:${student.id}`, false);
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/admin/duels/:id/spectate (Admin live 1v1 spectator with full visibility)
+router.get("/admin/duels/:id/spectate", requireAdmin, async (req, res, next) => {
+  try {
+    const duelId = Number(req.params.id);
+    if (!Number.isInteger(duelId) || duelId <= 0) {
+      res.status(400).json({ error: "معرّف التحدي غير صالح." });
+      return;
+    }
+    const [duel] = await db.select().from(duelsTable).where(eq(duelsTable.id, duelId)).limit(1);
+    if (!duel || duel.mode !== "live_1v1" || !duel.opponentId) {
+      res.status(404).json({ error: "هذا التحدي الفردي غير متاح للمشاهدة." });
+      return;
+    }
+    const payload = await buildLive1v1SpectatePayload(duel, "admin:0", true);
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── 6. Get Active Duel State (Strictly Sanitized — No Answers Leaked!) ───────
 router.get("/learning/duels/:id", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
