@@ -252,6 +252,52 @@ const WIN_REASON_AR: Record<string, string> = {
   admin_override: "قرار الإدارة",
 };
 
+function StartCountdown({ targetIso, compact = false }: { targetIso: string; compact?: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const diff = Math.max(0, new Date(targetIso).getTime() - now);
+  const total = Math.floor(diff / 1000);
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (diff <= 0) {
+    return (
+      <span className="inline-flex items-center gap-1.5 font-black text-[#F4B740]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" /> البطولة بتبدأ دلوقتي...
+      </span>
+    );
+  }
+  if (compact) {
+    return (
+      <span className="tabular-nums font-black" dir="ltr">
+        {d > 0 ? `${d}d ` : ""}
+        {pad(h)}:{pad(m)}:{pad(sec)}
+      </span>
+    );
+  }
+  const cells: Array<[string, string]> = [];
+  if (d > 0) cells.push([String(d), "يوم"]);
+  cells.push([pad(h), "ساعة"], [pad(m), "دقيقة"], [pad(sec), "ثانية"]);
+  return (
+    <div className="flex items-center gap-2" dir="rtl">
+      {cells.map(([val, label]) => (
+        <div
+          key={label}
+          className="min-w-[56px] rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-center"
+        >
+          <div className="text-xl font-black tabular-nums text-[#F4B740] leading-none">{val}</div>
+          <div className="text-[10px] font-bold text-slate-300 mt-1">{label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function formatTimeLeft(targetIso: string): string {
   const diff = new Date(targetIso).getTime() - Date.now();
   if (diff <= 0) return "انتهى الوقت";
@@ -371,6 +417,40 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  // Silent live refresh (no spinner, no flicker) while the student is just browsing
+  const lastActiveRoundRef = useRef<string>("");
+  useEffect(() => {
+    if (attempt || review || vsMatch) return;
+    let stopped = false;
+    const tick = async () => {
+      if (stopped || document.hidden) return;
+      try {
+        const listRes = await studentApi<{ tournaments: TournamentSummary[] }>("/api/learning/tournaments");
+        if (stopped) return;
+        setTournaments(listRes.tournaments || []);
+        if (selectedId) {
+          const res = await studentApi<DetailResponse>(`/api/learning/tournaments/${selectedId}`);
+          if (stopped) return;
+          setDetail(res);
+          const activeCode = res.rounds.find((r) => r.status === "active" && r.roundCode === "final")?.roundCode
+            ?? res.rounds.find((r) => r.status === "active")?.roundCode
+            ?? "";
+          if (activeCode && activeCode !== lastActiveRoundRef.current) {
+            lastActiveRoundRef.current = activeCode;
+            setDetailRoundTab(activeCode);
+          }
+        }
+      } catch {
+        // ignore transient network errors; next tick retries
+      }
+    };
+    const id = window.setInterval(() => void tick(), 6000);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [attempt, review, vsMatch, selectedId]);
 
   useEffect(() => {
     if (!attempt) return;
@@ -954,6 +1034,14 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                     </span>
                   )}
                 </div>
+                {(t.status === "registration_open" || t.status === "registration_closed") && (
+                  <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-2">
+                    <div className="text-[11px] font-black text-slate-300">
+                      فاضل على بداية البطولة ({formatExactCairoTime(t.startsAt)})
+                    </div>
+                    <StartCountdown targetIso={t.startsAt} />
+                  </div>
+                )}
               </div>
 
               {/* Primary Context Action */}
@@ -1350,9 +1438,14 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-muted-foreground border-t border-border/60 pt-2.5 tabular-nums">
                     <span>
                       {t.registeredCount} مسجّل · {t.bracketSize} متأهل
-                      {t.status === "registration_open"
-                        ? ` · متبقي ${formatTimeLeft(t.registrationClosesAt)}`
-                        : ""}
+                      {t.status === "registration_open" || t.status === "registration_closed" ? (
+                        <>
+                          {" · تبدأ بعد "}
+                          <span className="text-[#FF7816]">
+                            <StartCountdown targetIso={t.startsAt} compact />
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[#1746E8] font-black">
                       {t.myRegistration ? (

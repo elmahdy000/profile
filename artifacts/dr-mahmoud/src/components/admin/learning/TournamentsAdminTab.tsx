@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -306,6 +306,27 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     void load();
   }, [load]);
 
+  // Silent refresh so KPIs and the live monitor never go stale
+  const monitorIdRef = useRef<number | null>(null);
+  monitorIdRef.current = monitorData?.tournament.id ?? null;
+  useEffect(() => {
+    if (wizardOpen) return;
+    const id = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const tRes = await adminApi<{ tournaments: AdminTournamentRow[] }>("/api/admin/tournaments");
+        setList(tRes.tournaments || []);
+        if (monitorIdRef.current) {
+          const m = await adminApi<MonitorResponse>(`/api/admin/tournaments/${monitorIdRef.current}/monitor`);
+          setMonitorData(m);
+        }
+      } catch {
+        // transient errors ignored
+      }
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [wizardOpen, adminApi]);
+
   // Fetch real curriculum scopes when wizard opens or track changes
   useEffect(() => {
     if (!wizardOpen) return;
@@ -523,6 +544,9 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     try {
       const res = await adminApi<MonitorResponse>(`/api/admin/tournaments/${id}/monitor`);
       setMonitorData(res);
+      void adminApi<{ tournaments: AdminTournamentRow[] }>("/api/admin/tournaments")
+        .then((r) => setList(r.tournaments || []))
+        .catch(() => undefined);
     } catch (err) {
       toast({
         variant: "destructive",

@@ -289,9 +289,9 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
                         ? `Live Question #${data.featuredQuestion.questionNumber}`
                         : `السؤال الحالي #${data.featuredQuestion.questionNumber}`}
                     </span>
-                    <span className="truncate">{data.featuredQuestion.lesson}</span>
+                    <span className="break-words text-end">{data.featuredQuestion.lesson}</span>
                   </div>
-                  <p className="text-sm font-extrabold text-white leading-relaxed">
+                  <p className="text-sm font-extrabold text-white leading-relaxed break-words whitespace-pre-wrap">
                     {data.featuredQuestion.prompt}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -308,7 +308,7 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
                               : "bg-white/5 border-white/10 text-slate-200"
                           }`}
                         >
-                          <span className="truncate">{opt}</span>
+                          <span className="break-words min-w-0 flex-1 leading-relaxed whitespace-pre-wrap">{opt}</span>
                           {isCorrectOpt && (
                             <CheckCircle2 className="h-3.5 w-3.5 text-[#10B981] shrink-0" />
                           )}

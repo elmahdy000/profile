@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   db,
@@ -1862,7 +1862,7 @@ router.post("/admin/tournaments/:id/publish", requireAdmin, async (req, res, nex
 });
 
 // POST /api/admin/tournaments/:id/start-qualifiers
-router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req, res, next) => {
+const startQualifiersHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     await ensureTournamentTables();
     const id = Number(req.params.id);
@@ -1939,10 +1939,11 @@ router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req,
   } catch (err) {
     next(err);
   }
-});
+};
+router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, startQualifiersHandler);
 
 // POST /api/admin/tournaments/:id/advance-round
-router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, res, next) => {
+const advanceRoundHandler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     await ensureTournamentTables();
     const id = Number(req.params.id);
@@ -2429,7 +2430,8 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
   } catch (err) {
     next(err);
   }
-});
+};
+router.post("/admin/tournaments/:id/advance-round", requireAdmin, advanceRoundHandler);
 
 // GET /api/admin/tournaments/:id/monitor (Live Admin Monitoring)
 router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next) => {
@@ -2810,5 +2812,174 @@ router.post("/admin/tournaments/matches/:matchId/override", requireAdmin, async 
     next(err);
   }
 });
+
+// ── AUTOMATIC SCHEDULER ───────────────────────────────────────────────────
+// Runs the exact same atomic admin handlers (start-qualifiers / advance-round)
+// when the clock says so, so tournaments progress without the admin clicking.
+const AUTO_ADVANCE_GRACE_MS = 15_000;
+const AUTO_MAX_FAILURES = 3;
+const autoFailures = new Map<string, number>();
+let autoReconciling = false;
+
+async function runHandlerInternally(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+  tournamentId: number,
+): Promise<{ status: number; body: unknown }> {
+  let status = 200;
+  let body: unknown = null;
+  const fakeRes = {
+    status(code: number) {
+      status = code;
+      return fakeRes;
+    },
+    json(payload: unknown) {
+      body = payload;
+      return fakeRes;
+    },
+    locals: {},
+  } as unknown as Response;
+  const fakeReq = { params: { id: String(tournamentId) }, body: {}, query: {} } as unknown as Request;
+  let nextErr: unknown = null;
+  await handler(fakeReq, fakeRes, (err?: unknown) => {
+    if (err) nextErr = err;
+  });
+  if (nextErr) throw nextErr;
+  return { status, body };
+}
+
+async function autoCancelTournament(tournamentId: number, action: string, message: string, reason: string): Promise<void> {
+  const now = new Date();
+  const changed = await db
+    .update(tournamentsTable)
+    .set({ status: "cancelled", updatedAt: now })
+    .where(
+      and(
+        eq(tournamentsTable.id, tournamentId),
+        inArray(tournamentsTable.status, ["registration_open", "registration_closed", "qualifiers"]),
+      ),
+    )
+    .returning({ id: tournamentsTable.id, title: tournamentsTable.title });
+  if (changed.length === 0) return;
+  await db.insert(tournamentAuditLogsTable).values({
+    tournamentId,
+    actorType: "system",
+    action,
+    reason,
+    metadata: {},
+  });
+  const regs = await db
+    .select({ studentId: tournamentRegistrationsTable.studentId })
+    .from(tournamentRegistrationsTable)
+    .where(eq(tournamentRegistrationsTable.tournamentId, tournamentId));
+  await notifyStudentsIdempotent(
+    regs.map((r) => r.studentId),
+    `تم إلغاء ${changed[0].title}`,
+    message,
+    "info",
+  );
+}
+
+export async function autoReconcileTournaments(): Promise<void> {
+  if (autoReconciling) return;
+  autoReconciling = true;
+  try {
+    await ensureTournamentTables();
+    const nowMs = Date.now();
+    const live = await db
+      .select()
+      .from(tournamentsTable)
+      .where(inArray(tournamentsTable.status, ["registration_open", "registration_closed", "qualifiers", "knockout"]));
+
+    for (const t of live) {
+      try {
+        if (t.status === "registration_open" || t.status === "registration_closed") {
+          if (t.startsAt.getTime() > nowMs) {
+            if (t.status === "registration_open" && t.registrationClosesAt.getTime() <= nowMs) {
+              await db
+                .update(tournamentsTable)
+                .set({ status: "registration_closed", updatedAt: new Date() })
+                .where(and(eq(tournamentsTable.id, t.id), eq(tournamentsTable.status, "registration_open")));
+            }
+            continue;
+          }
+          const [{ count }] = await db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(tournamentRegistrationsTable)
+            .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+          if (count < t.minParticipants) {
+            await autoCancelTournament(
+              t.id,
+              "auto_cancel_insufficient_registrations",
+              "اتلغت البطولة لأن عدد المسجلين مكملش الحد الأدنى. هنعلن عن بطولة جديدة قريب.",
+              `registrations ${count} < min ${t.minParticipants}`,
+            );
+            continue;
+          }
+          const key = `start:${t.id}`;
+          if ((autoFailures.get(key) ?? 0) >= AUTO_MAX_FAILURES) continue;
+          const out = await runHandlerInternally(startQualifiersHandler, t.id);
+          if (out.status >= 400) {
+            autoFailures.set(key, (autoFailures.get(key) ?? 0) + 1);
+            console.error("[tournaments] auto start failed", t.id, out.status, out.body);
+          } else {
+            console.log("[tournaments] auto started qualifiers", t.id);
+          }
+          continue;
+        }
+
+        // qualifiers / knockout: close the active round once its window (+grace) has passed
+        const activeRounds = await db
+          .select()
+          .from(tournamentRoundsTable)
+          .where(and(eq(tournamentRoundsTable.tournamentId, t.id), eq(tournamentRoundsTable.status, "active")));
+        if (activeRounds.length === 0) continue;
+        const latestClose = Math.max(...activeRounds.map((r) => r.closesAt.getTime()));
+        if (latestClose + AUTO_ADVANCE_GRACE_MS > nowMs) continue;
+
+        const isQualifiers = activeRounds.some((r) => r.roundCode === "qualifiers");
+        if (isQualifiers) {
+          const regs = await db
+            .select({
+              done: tournamentRegistrationsTable.qualifierCompletedAt,
+              answers: tournamentRegistrationsTable.qualifierAnswers,
+            })
+            .from(tournamentRegistrationsTable)
+            .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+          const participated = regs.filter((r) => Boolean(r.done) || (r.answers || []).length > 0).length;
+          if (participated < 2) {
+            await autoCancelTournament(
+              t.id,
+              "auto_cancel_insufficient_qualifier_participation",
+              "اتلغت البطولة لأن عدد اللي لعبوا التصفيات كان أقل من 2. هنعلن عن بطولة جديدة قريب.",
+              `qualifier participants ${participated} < 2`,
+            );
+            continue;
+          }
+        }
+
+        const key = `advance:${t.id}:${activeRounds.map((r) => r.id).join(",")}`;
+        if ((autoFailures.get(key) ?? 0) >= AUTO_MAX_FAILURES) continue;
+        const out = await runHandlerInternally(advanceRoundHandler, t.id);
+        if (out.status >= 400 && out.status !== 409) {
+          autoFailures.set(key, (autoFailures.get(key) ?? 0) + 1);
+          console.error("[tournaments] auto advance failed", t.id, out.status, out.body);
+        } else {
+          console.log("[tournaments] auto advanced round", t.id);
+        }
+      } catch (err) {
+        console.error("[tournaments] auto reconcile error for tournament", t.id, err);
+      }
+    }
+  } catch (err) {
+    console.error("[tournaments] auto reconcile tick failed:", err);
+  } finally {
+    autoReconciling = false;
+  }
+}
+
+const autoTimer = setInterval(() => {
+  void autoReconcileTournaments();
+}, 15_000);
+autoTimer.unref?.();
 
 export default router;
