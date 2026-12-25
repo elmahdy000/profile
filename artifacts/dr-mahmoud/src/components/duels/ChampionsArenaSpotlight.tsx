@@ -62,22 +62,20 @@ interface ChampionsArenaSpotlightProps {
 }
 
 const MOTIVATION_OPEN: string[] = [
-  "يلا يا بطل! الكأس مستنّي صاحب جديد — سجّل مكانك دلوقتي قبل ما الباب يقفل!",
-  "فرصتك تثبت إنك الأسرع والأدق في الدفعة — أسئلة جديدة بدون أي تكرار!",
-  "متسيبش اسمك بعيد عن منصة التتويج… ابدأ وسجّل في ثانية واحدة!",
-  "التنافس الحقيقي بيطلّع أحسن نسخة منك — ادخل واكسب ثقتك بنفسك!",
+  "يلا يا بطل! الكأس مستنّي صاحب جديد — سجّل مكانك قبل ما الباب يقفل!",
+  "فرصتك تثبت إنك الأسرع والأدق في الدفعة — أسئلة جديدة بدون تكرار!",
+  "متسيبش اسمك بعيد عن منصة التتويج… سجّل في ثانية واحدة!",
 ];
 
 const MOTIVATION_LIVE: string[] = [
   "البطولة شغالة دلوقتي لايف! ادخل حلّ وشعلل المنافسة!",
   "كل سؤال بيفرق في الترتيب… ركّز وورّينا شطارتك يا بطل!",
-  "لسه الفرصة قدامك! زمايلك بدأوا بالفعل — ادخل فوراً!",
+  "زمايلك بدأوا بالفعل — ادخل فوراً!",
 ];
 
 const MOTIVATION_COMPLETED: string[] = [
-  "مبروك للأبطال على الإنجاز! لو ملعبتش المرة دي — اتدرّب دلوقتي وخليك أنت البطل الجاي!",
-  "المنافسة خلصت لكن المشوار لسه في أوله… جاهز ترفع الكأس في البطولة الجاية؟",
-  "كل بطولة بتكشف بطل جديد — شدّ حيلك في الألعاب اليومية وتصدّر البطولة القادمة!",
+  "مبروك للأبطال! اتدرّب دلوقتي وخليك أنت البطل في البطولة الجاية!",
+  "المنافسة خلصت لكن المشوار مكمل… جاهز ترفع الكأس المرة الجاية؟",
 ];
 
 function formatScopeShort(t: SpotlightTournament): string {
@@ -157,12 +155,15 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
       t.status === "qualifiers" ||
       t.status === "knockout",
   );
+  const primary = upcomingAndLive[0] ?? null;
+  const extraTournaments = upcomingAndLive.slice(1);
   const latestHof = hof[0] ?? null;
 
   return (
-    <div className="space-y-3" dir="rtl">
-      {/* 1. ALL UPCOMING & LIVE ANNOUNCED TOURNAMENTS (visible to every student above all games!) */}
-      {upcomingAndLive.map((t) => {
+    <div className="space-y-2" dir="rtl">
+      {/* 1. PRIMARY UPCOMING / LIVE TOURNAMENT (Compact, uncluttered, trophy on right away from Eido!) */}
+      {primary && (() => {
+        const t = primary;
         const isLive = t.status === "qualifiers" || t.status === "knockout";
         const isRegOpen = t.status === "registration_open";
         const quote = isLive
@@ -170,110 +171,150 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
           : MOTIVATION_OPEN[quoteIdx % MOTIVATION_OPEN.length];
         const statusBadge =
           t.status === "qualifiers"
-            ? { label: "التصفيات شغالة الآن", cls: "bg-[#FF7816] text-white" }
+            ? { label: "التصفيات شغالة", cls: "bg-[#FF7816] text-white" }
             : t.status === "knockout"
               ? { label: "خروج المغلوب لايف", cls: "bg-[#FF7816] text-white" }
               : t.status === "registration_closed"
-                ? { label: "بتبدأ قريب جداً", cls: "bg-[#F4B740] text-[#0B1736]" }
+                ? { label: "بتبدأ قريب", cls: "bg-[#F4B740] text-[#0B1736]" }
                 : { label: "بطولة قادمة — سجّل الآن", cls: "bg-[#16A36A] text-white" };
 
         const ctaLabel =
           t.status === "qualifiers" && t.myRegistration && !t.myRegistration.qualifierCompleted
-            ? "ابدأ التصفيات الآن"
+            ? "ابدأ التصفيات"
             : t.status === "knockout" && t.myRegistration?.qualified
               ? "ادخل المواجهة"
               : isRegOpen && !t.myRegistration
                 ? "سجّل الآن"
                 : isRegOpen && t.myRegistration
-                  ? "تم تسجيلك — التفاصيل"
+                  ? "مسجّل — التفاصيل"
                   : "افتح البطولة";
 
         return (
-          <div
-            key={t.id}
-            onClick={() => onOpenArena(t.id)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpenArena(t.id);
-              }
-            }}
-            className="w-full text-right rounded-3xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/50 p-4 text-white space-y-3 shadow-lg transition-all cursor-pointer active:scale-[0.995]"
-          >
-            {/* Header Row */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1.5 min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black ${statusBadge.cls}`}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
-                    {statusBadge.label}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#F4B740]">
-                    <Medal className="h-3 w-3" /> {t.rewardTitle}
-                  </span>
+          <div className="rounded-2xl bg-[#0B1736] border border-[#F4B740]/45 text-white overflow-hidden shadow-md">
+            <div
+              onClick={() => onOpenArena(t.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpenArena(t.id);
+                }
+              }}
+              className="p-3.5 space-y-2.5 hover:bg-[#10214a]/80 transition-colors cursor-pointer"
+            >
+              {/* Trophy on RIGHT side (clear of Eido on top-left) */}
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-12 w-12 rounded-xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0 shadow-sm">
+                  <img
+                    src="/images/tournaments/champions-trophy.webp"
+                    alt="كأس البطولة"
+                    className="h-full w-full object-cover"
+                  />
                 </div>
-                <h2 className="text-base sm:text-lg font-black text-white leading-snug">
-                  {t.title}
-                </h2>
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-300 truncate">
-                  <BookOpen className="h-3.5 w-3.5 text-[#F4B740] shrink-0" />
-                  <span className="truncate">{formatScopeShort(t)}</span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${statusBadge.cls}`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                      {statusBadge.label}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-[#F4B740]">
+                      <Medal className="h-2.5 w-2.5" /> {t.rewardTitle}
+                    </span>
+                  </div>
+                  <h2 className="text-sm sm:text-base font-black text-white truncate">
+                    {t.title}
+                  </h2>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 truncate">
+                    <BookOpen className="h-3 w-3 text-[#F4B740] shrink-0" />
+                    <span className="truncate">{formatScopeShort(t)}</span>
+                  </div>
                 </div>
               </div>
-              <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0 shadow-md">
-                <img
-                  src="/images/tournaments/champions-trophy.webp"
-                  alt="كأس البطولة"
-                  className="h-full w-full object-cover"
-                />
+
+              {/* Compact 1-line Motivational Strip */}
+              <div className="rounded-xl bg-[#1746E8]/25 border border-sky-400/25 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-sky-100">
+                <Flame className="h-3.5 w-3.5 text-[#FF9E57] shrink-0" />
+                <span className="truncate">{quote}</span>
               </div>
-            </div>
 
-            {/* Motivational Strip */}
-            <div className="rounded-xl bg-[#1746E8]/25 border border-sky-400/30 px-3 py-2 flex items-center gap-2 text-xs font-bold text-sky-100">
-              <Flame className="h-4 w-4 text-[#FF9E57] shrink-0" />
-              <span className="leading-relaxed">{quote}</span>
-            </div>
-
-            {/* Stats + Countdown + CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-white/10">
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-200 tabular-nums">
-                <span className="inline-flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5 text-[#F4B740]" />
-                  {t.registeredCount} مسجّل
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#16A36A]" />
-                  {t.questionsPerRound} سؤال
-                </span>
-                {!isLive && (
+              {/* Compact Stats + CTA Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-bold text-slate-200 tabular-nums">
                   <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 text-[#FF9E57]" />
-                    تبدأ بعد <MiniCountdown targetIso={t.startsAt} nowMs={nowMs} />
+                    <Users className="h-3 w-3 text-[#F4B740]" />
+                    {t.registeredCount}
                   </span>
-                )}
-              </div>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="h-3 w-3 text-[#16A36A]" />
+                    {t.questionsPerRound}س
+                  </span>
+                  {!isLive && (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-[#FF9E57]" />
+                      <MiniCountdown targetIso={t.startsAt} nowMs={nowMs} />
+                    </span>
+                  )}
+                </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF7816] hover:bg-[#e5680f] text-white px-3.5 py-2 text-xs font-black shadow-sm shrink-0">
-                {t.myRegistration && isRegOpen ? (
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-                {ctaLabel}
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#FF7816] hover:bg-[#e5680f] text-white px-3 py-1.5 text-[11px] font-black shadow-sm shrink-0">
+                  {t.myRegistration && isRegOpen ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  {ctaLabel}
+                  <ChevronLeft className="h-3 w-3" />
+                </span>
+              </div>
             </div>
+
+            {/* Extra announced tournaments (if > 1) as compact 1-line pills */}
+            {extraTournaments.length > 0 && (
+              <div className="border-t border-white/10 bg-white/5 px-3.5 py-2 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-300">بطولات أخرى:</span>
+                {extraTournaments.map((et) => (
+                  <button
+                    key={et.id}
+                    type="button"
+                    onClick={() => onOpenArena(et.id)}
+                    className="rounded-full bg-white/10 hover:bg-white/20 px-2.5 py-0.5 text-[10px] font-black text-[#F4B740] cursor-pointer truncate max-w-[180px]"
+                  >
+                    {et.title}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Slim 1-line Previous Champion Ticker when an active/upcoming tournament is already shown */}
+            {latestHof && (
+              <button
+                type="button"
+                onClick={() => onOpenArena(latestHof.tournamentId)}
+                className="w-full border-t border-[#F4B740]/25 bg-[#081128] hover:bg-[#0d1a3a] px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  <Crown className="h-3.5 w-3.5 text-[#F4B740] shrink-0" />
+                  <span className="text-slate-300 font-bold shrink-0">
+                    انتهت {latestHof.tournamentTitle}:
+                  </span>
+                  <span className="text-[#F4B740] font-black truncate">
+                    {latestHof.champion?.name ?? "—"}
+                  </span>
+                </span>
+                <span className="text-slate-300 font-extrabold inline-flex items-center gap-0.5 shrink-0">
+                  القاعة <ChevronLeft className="h-3 w-3 text-[#F4B740]" />
+                </span>
+              </button>
+            )}
           </div>
         );
-      })}
+      })()}
 
-      {/* 2. LATEST COMPLETED TOURNAMENT BANNER (clearly visible to ALL students!) */}
-      {latestHof && (
+      {/* 2. COMPLETED TOURNAMENT PODIUM (Only expanded when NO upcoming/live tournament is running!) */}
+      {!primary && latestHof && (
         <div
           onClick={() => onOpenArena(latestHof.tournamentId)}
           role="button"
@@ -284,80 +325,75 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
               onOpenArena(latestHof.tournamentId);
             }
           }}
-          className="w-full text-right rounded-3xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/45 p-4 text-white space-y-3 shadow-lg transition-all cursor-pointer active:scale-[0.995]"
+          className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/45 p-3.5 text-white space-y-2.5 shadow-md transition-all cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#F4B740]/20 border border-[#F4B740]/45 text-[#F4B740] px-2.5 py-0.5 text-[10px] font-black">
-                  <Crown className="h-3 w-3" />
-                  انتهت البطولة — تعرّف على الأبطال
-                </span>
-                <span className="text-[10px] font-bold text-slate-300 tabular-nums">
-                  {latestHof.totalParticipants} مشارك
-                </span>
-              </div>
-              <h2 className="text-base font-black text-white truncate">
-                {latestHof.tournamentTitle}
-              </h2>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-[#081128] border border-[#F4B740]/40 overflow-hidden shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#081128] border border-[#F4B740]/40 overflow-hidden shrink-0">
               <img
                 src="/images/tournaments/champions-trophy.webp"
                 alt="منصة التتويج"
                 className="h-full w-full object-cover"
               />
             </div>
+            <div className="space-y-0.5 min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F4B740]/20 border border-[#F4B740]/40 text-[#F4B740] px-2 py-0.5 text-[10px] font-black">
+                <Crown className="h-3 w-3" />
+                انتهت البطولة — تعرّف على الأبطال
+              </span>
+              <h2 className="text-sm sm:text-base font-black text-white truncate">
+                {latestHof.tournamentTitle}
+              </h2>
+            </div>
           </div>
 
-          {/* Podium */}
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-white/6 border border-white/10 px-2 py-2 flex flex-col items-center min-w-0">
-              <Medal className="h-4 w-4 text-slate-300 mb-0.5" />
-              <div className="text-[10px] font-bold text-slate-300">الوصيف</div>
-              <div className="text-[11px] font-black text-white truncate w-full mt-0.5">
+          <div className="grid grid-cols-3 gap-1.5 text-center">
+            <div className="rounded-xl bg-white/6 border border-white/10 px-2 py-1.5 min-w-0">
+              <div className="text-[10px] font-bold text-slate-300 flex items-center justify-center gap-1">
+                <Medal className="h-3 w-3" /> الوصيف
+              </div>
+              <div className="text-[11px] font-black text-white truncate mt-0.5">
                 {latestHof.runnerUp?.name ?? "—"}
               </div>
             </div>
-            <div className="rounded-xl bg-[#F4B740]/18 border border-[#F4B740]/50 px-2 py-2 flex flex-col items-center min-w-0 shadow-inner">
-              <Crown className="h-4 w-4 text-[#F4B740] mb-0.5" />
-              <div className="text-[10px] font-black text-[#F4B740]">البطل</div>
-              <div className="text-[11px] font-black text-white truncate w-full mt-0.5">
+            <div className="rounded-xl bg-[#F4B740]/18 border border-[#F4B740]/50 px-2 py-1.5 min-w-0">
+              <div className="text-[10px] font-black text-[#F4B740] flex items-center justify-center gap-1">
+                <Crown className="h-3 w-3" /> البطل
+              </div>
+              <div className="text-[11px] font-black text-white truncate mt-0.5">
                 {latestHof.champion?.name ?? "—"}
               </div>
             </div>
-            <div className="rounded-xl bg-white/6 border border-white/10 px-2 py-2 flex flex-col items-center min-w-0">
-              <Award className="h-4 w-4 text-[#FF9E57] mb-0.5" />
-              <div className="text-[10px] font-bold text-slate-300">الثالث</div>
-              <div className="text-[11px] font-black text-white truncate w-full mt-0.5">
+            <div className="rounded-xl bg-white/6 border border-white/10 px-2 py-1.5 min-w-0">
+              <div className="text-[10px] font-bold text-slate-300 flex items-center justify-center gap-1">
+                <Award className="h-3 w-3 text-[#FF9E57]" /> الثالث
+              </div>
+              <div className="text-[11px] font-black text-white truncate mt-0.5">
                 {latestHof.thirdPlace?.name ?? "—"}
               </div>
             </div>
           </div>
 
-          {/* Motivational line + CTA */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-            <p className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5 flex-1 min-w-[180px]">
-              <Sparkles className="h-3.5 w-3.5 text-[#F4B740] shrink-0" />
-              <span>{MOTIVATION_COMPLETED[quoteIdx % MOTIVATION_COMPLETED.length]}</span>
-            </p>
-            <span className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[#F4B740] px-3 py-1.5 text-[11px] font-black shrink-0">
-              النتايج والقاعة
-              <ChevronLeft className="h-3.5 w-3.5" />
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px]">
+            <span className="font-bold text-slate-200 flex items-center gap-1 truncate">
+              <Sparkles className="h-3 w-3 text-[#F4B740] shrink-0" />
+              <span className="truncate">{MOTIVATION_COMPLETED[quoteIdx % MOTIVATION_COMPLETED.length]}</span>
+            </span>
+            <span className="inline-flex items-center gap-0.5 text-[#F4B740] font-black shrink-0">
+              القاعة <ChevronLeft className="h-3.5 w-3.5" />
             </span>
           </div>
         </div>
       )}
 
       {/* 3. Fallback when NO upcoming/live and NO completed tournaments exist yet */}
-      {loaded && upcomingAndLive.length === 0 && !latestHof && (
+      {loaded && !primary && !latestHof && (
         <button
           type="button"
           onClick={() => onOpenArena(null)}
-          className="w-full text-right rounded-3xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/40 p-4 flex items-center justify-between gap-3 shadow-lg transition-all cursor-pointer"
+          className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/40 p-3.5 flex items-center justify-between gap-3 shadow-md transition-all cursor-pointer"
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="h-14 w-14 rounded-2xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0">
               <img
                 src="/images/tournaments/arena-crest.webp"
                 alt="ساحة الأبطال"
@@ -365,28 +401,28 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
               />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <Trophy className="h-4 w-4 text-[#F4B740] shrink-0" />
-                <p className="text-base font-black text-white">ساحة الأبطال — البطولات</p>
+                <p className="text-sm font-black text-white">ساحة الأبطال — البطولات</p>
               </div>
-              <p className="text-xs text-slate-300 font-semibold mt-0.5 leading-relaxed">
-                اتدرّب في الألعاب دلوقتي واستعد للبطولة الجاية… اسمك هيظهر هنا على منصة التتويج!
+              <p className="text-[11px] text-slate-300 font-semibold truncate mt-0.5">
+                اتدرّب في الألعاب دلوقتي واستعد للبطولة الجاية!
               </p>
             </div>
           </div>
-          <ChevronLeft className="h-5 w-5 text-[#F4B740] shrink-0" />
+          <ChevronLeft className="h-4 w-4 text-[#F4B740] shrink-0" />
         </button>
       )}
 
-      {/* Initial loading shimmer (subtle, single frame) */}
+      {/* Initial loading shimmer */}
       {!loaded && (
         <button
           type="button"
           onClick={() => onOpenArena(null)}
-          className="w-full text-right rounded-3xl bg-[#0B1736] border border-[#F4B740]/35 p-4 flex items-center justify-between gap-3 shadow-md cursor-pointer"
+          className="w-full text-right rounded-2xl bg-[#0B1736] border border-[#F4B740]/35 p-3.5 flex items-center justify-between gap-3 shadow-sm cursor-pointer"
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="h-12 w-12 rounded-2xl bg-[#081128] border border-[#F4B740]/40 overflow-hidden shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#081128] border border-[#F4B740]/40 overflow-hidden shrink-0">
               <img
                 src="/images/tournaments/champions-trophy.webp"
                 alt="ساحة الأبطال"
@@ -394,13 +430,13 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
               />
             </div>
             <div className="min-w-0">
-              <p className="text-base font-black text-white">ساحة الأبطال — البطولات</p>
-              <p className="text-xs text-slate-300 font-semibold mt-0.5">
-                جاري تحميل أحدث البطولات والنتائج…
+              <p className="text-sm font-black text-white">ساحة الأبطال — البطولات</p>
+              <p className="text-[11px] text-slate-300 font-semibold mt-0.5">
+                جاري تحميل أحدث البطولات…
               </p>
             </div>
           </div>
-          <ChevronLeft className="h-5 w-5 text-[#F4B740] shrink-0" />
+          <ChevronLeft className="h-4 w-4 text-[#F4B740] shrink-0" />
         </button>
       )}
     </div>
