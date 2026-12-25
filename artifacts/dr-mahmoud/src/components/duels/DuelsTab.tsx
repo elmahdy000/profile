@@ -81,6 +81,7 @@ import { TugOfWarView } from "./TugOfWarView";
 import { FillBlankGameView } from "./FillBlankGameView";
 import { MatchingGameView } from "./MatchingGameView";
 import { TournamentsView } from "./TournamentsView";
+import { ChampionsArenaSpotlight } from "./ChampionsArenaSpotlight";
 import { LiveSpectatorModal } from "./LiveSpectatorModal";
 import {
   fireVictoryConfetti,
@@ -245,6 +246,7 @@ export function DuelsTab({
 }) {
   const { toast } = useToast();
   const [view, setView] = useState<DuelsView>("map");
+  const [openTournamentId, setOpenTournamentId] = useState<number | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<string>("");
   const [overview, setOverview] = useState<DuelOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -2978,7 +2980,15 @@ export function DuelsTab({
   }
 
   if (view === "tournaments") {
-    return <TournamentsView onBack={() => setView("map")} />;
+    return (
+      <TournamentsView
+        initialTournamentId={openTournamentId}
+        onBack={() => {
+          setOpenTournamentId(null);
+          setView("map");
+        }}
+      />
+    );
   }
 
   if (view === "achievements") {
@@ -5727,34 +5737,13 @@ export function DuelsTab({
         </div>
       )}
 
-      {/* Champions Arena — Periodic Tournaments Banner (TOP PRIORITY!) */}
-      <button
-        type="button"
-        onClick={() => setView("tournaments")}
-        className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/45 p-4 flex items-center justify-between gap-3 shadow-lg transition-all active:scale-[0.99] cursor-pointer"
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-14 w-14 rounded-2xl bg-[#081128] border border-[#F4B740]/45 overflow-hidden shrink-0 shadow-inner">
-            <img
-              src="/images/tournaments/champions-trophy.webp"
-              alt="ساحة الأبطال"
-              className="h-full w-full object-cover"
-            />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-base font-black text-white">ساحة الأبطال — البطولات</p>
-              <span className="rounded-full bg-[#FF7816] text-white px-2.5 py-0.5 text-[10px] font-black shrink-0">
-                شغالة الآن
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 font-semibold truncate mt-0.5">
-              التصفيات والمواجهات المباشرة · شجرة إقصائيات 8 / 16 · قاعة الأبطال
-            </p>
-          </div>
-        </div>
-        <ChevronLeft className="h-5 w-5 text-[#F4B740] shrink-0" />
-      </button>
+      {/* Champions Arena — Live/Upcoming Announced Tournaments & Completed Winners (TOP OF ALL GAMES!) */}
+      <ChampionsArenaSpotlight
+        onOpenArena={(tid) => {
+          setOpenTournamentId(tid ?? null);
+          setView("tournaments");
+        }}
+      />
 
       {/* Stitch Top Profile & Navigation Card */}
       <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3 shadow-xs">

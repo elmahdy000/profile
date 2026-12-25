@@ -8,10 +8,12 @@ import {
   ChevronLeft,
   Clock,
   Crown,
+  Flame,
   Loader2,
   Medal,
   Play,
   ShieldCheck,
+  Sparkles,
   Swords,
   Target,
   Trophy,
@@ -25,6 +27,7 @@ import { studentApi } from "@/components/kholasa/kholasa-api";
 
 interface TournamentsViewProps {
   onBack: () => void;
+  initialTournamentId?: number | null;
 }
 
 interface TournamentSummary {
@@ -382,13 +385,13 @@ function formatExactCairoTime(iso: string): string {
   }
 }
 
-export function TournamentsView({ onBack }: TournamentsViewProps) {
+export function TournamentsView({ onBack, initialTournamentId = null }: TournamentsViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<"list" | "hof">("list");
   const [loading, setLoading] = useState(true);
   const [tournaments, setTournaments] = useState<TournamentSummary[]>([]);
   const [hof, setHof] = useState<HofEntry[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(initialTournamentId);
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [detailRoundTab, setDetailRoundTab] = useState<string>("qualifiers");
   const [busyAction, setBusyAction] = useState(false);
@@ -1190,20 +1193,40 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
               {/* Primary Context Action */}
               <div className="pt-2 flex flex-wrap gap-2">
                 {t.status === "registration_open" && !detail.myRegistration && (
-                  <Button
-                    disabled={busyAction}
-                    onClick={() => void handleRegister(t.id)}
-                    className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer"
-                  >
-                    {busyAction ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <>
-                        <ShieldCheck className="h-4 w-4" />
-                        سجّل الآن في البطولة
-                      </>
-                    )}
-                  </Button>
+                  <div className="w-full space-y-2.5">
+                    <div className="rounded-xl bg-[#1746E8]/25 border border-sky-400/35 px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-sky-100">
+                      <Flame className="h-4 w-4 text-[#FF9E57] shrink-0" />
+                      <span>يلا يا بطل! الكأس مستنّي صاحب جديد — سجّل مكانك دلوقتي ونافس زمايلك على أسئلة جديدة بدون تكرار!</span>
+                    </div>
+                    <Button
+                      disabled={busyAction}
+                      onClick={() => void handleRegister(t.id)}
+                      className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer"
+                    >
+                      {busyAction ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          <ShieldCheck className="h-4 w-4" />
+                          سجّل الآن في البطولة
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                )}
+                {t.status === "completed" && (
+                  <div className="w-full rounded-2xl bg-[#F4B740]/18 border border-[#F4B740]/50 px-4 py-3 text-xs space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[#F4B740] font-black text-sm">
+                      <Crown className="h-4 w-4 shrink-0" />
+                      انتهت البطولة رسمياً — مبروك للأبطال!
+                    </div>
+                    <p className="text-slate-100 font-medium leading-relaxed">
+                      {detail.hallOfFame?.champion
+                        ? `البطل المتوّج هو ${detail.hallOfFame.champion.name}! `
+                        : ""}
+                      لو ملعبتش أو مكمّلتش المرة دي، شدّ حيلك في الألعاب دلوقتي واستعد للبطولة الجاية عشان تكون على منصة التتويج.
+                    </p>
+                  </div>
                 )}
                 {t.status === "registration_open" && detail.myRegistration && (
                   <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#16A36A] text-white text-xs font-black shadow-sm">
@@ -1652,16 +1675,24 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                             <StartCountdown targetIso={t.startsAt} compact />
                           </span>
                         </>
+                      ) : t.status === "completed" ? (
+                        <span className="text-amber-700 dark:text-[#F4B740]"> · انتهت البطولة</span>
                       ) : null}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[#1746E8] font-black">
-                      {t.myRegistration ? (
+                      {t.status === "completed" ? (
+                        <>
+                          <Crown className="h-3.5 w-3.5 text-[#F4B740]" />
+                          شوف الأبطال والنتائج
+                        </>
+                      ) : t.myRegistration ? (
                         <>
                           <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A]" />
                           مسجّل — عرض التفاصيل
                         </>
                       ) : (
                         <>
+                          <Sparkles className="h-3.5 w-3.5 text-[#FF7816]" />
                           افتح البطولة
                           <ChevronLeft className="h-3.5 w-3.5" />
                         </>
