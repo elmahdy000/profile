@@ -94,6 +94,7 @@ interface MonitorResponse {
     roundNameAr: string;
     opensAt: string;
     closesAt: string;
+    isBreak?: boolean;
     questionCount: number;
   } | null;
   stats: {
@@ -228,6 +229,30 @@ function formatDurationLabel(minutes: number): string {
   if (h === 24) return "يوم واحد (24 س)";
   if (h === 48) return "يومين (48 س)";
   return `${h} ساعة`;
+}
+
+function AdminLiveTimer({ targetIso, label }: { targetIso: string; label: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const diff = Math.max(0, new Date(targetIso).getTime() - now);
+  const total = Math.floor(diff / 1000);
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-black tabular-nums">
+      <Clock className="h-3.5 w-3.5 text-[#2563EB]" />
+      <span>{label}:</span>
+      <span dir="ltr" className="text-[#0B1533]">
+        {diff <= 0 ? "00:00" : h > 0 ? `${pad(h)}:${pad(mm)}:${pad(sec)}` : `${pad(mm)}:${pad(sec)}`}
+      </span>
+    </span>
+  );
 }
 
 function formatCountdownShort(iso: string): string {
@@ -1519,6 +1544,33 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             </div>
           ) : monitorData ? (
             <div className="space-y-4">
+              {monitorData.activeRound && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                    new Date(monitorData.activeRound.opensAt).getTime() > Date.now()
+                      ? "bg-amber-50 border-amber-200 text-amber-900"
+                      : "bg-[#2563EB]/6 border-[#2563EB]/20 text-[#172033]"
+                  }`}
+                >
+                  <span className="text-xs font-black">
+                    {new Date(monitorData.activeRound.opensAt).getTime() > Date.now()
+                      ? `استراحة قصيرة قبل ${monitorData.activeRound.roundNameAr}`
+                      : `الجولة النشطة: ${monitorData.activeRound.roundNameAr} (تقفل تلقائي لو الكل خلص)`}
+                  </span>
+                  <AdminLiveTimer
+                    targetIso={
+                      new Date(monitorData.activeRound.opensAt).getTime() > Date.now()
+                        ? monitorData.activeRound.opensAt
+                        : monitorData.activeRound.closesAt
+                    }
+                    label={
+                      new Date(monitorData.activeRound.opensAt).getTime() > Date.now()
+                        ? "بتفتح بعد"
+                        : "بتقفل بعد"
+                    }
+                  />
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="rounded-xl bg-[#F5F7FB] border border-slate-200 p-3">
                   <div className="text-[11px] font-bold text-slate-500">المسجلون</div>

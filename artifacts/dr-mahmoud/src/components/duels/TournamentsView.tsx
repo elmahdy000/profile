@@ -39,6 +39,8 @@ interface TournamentSummary {
   bracketSize: number;
   questionsPerRound: number;
   perQuestionSec: number;
+  roundWindowMinutes?: number;
+  serverNow?: string;
   rewardTitle: string;
   registrationOpensAt: string;
   registrationClosesAt: string;
@@ -76,6 +78,7 @@ interface MatchItem {
   status: string;
   winnerId: number | null;
   winReason: string | null;
+  opensAt?: string;
   closesAt?: string;
   isMyMatch: boolean;
   myPlayed: boolean;
@@ -93,6 +96,16 @@ interface DetailResponse {
     seed: number | null;
     qualified: boolean;
     eliminatedRound: string | null;
+  } | null;
+  roundProgress?: {
+    roundCode: string;
+    roundNameAr: string;
+    opensAt: string;
+    closesAt: string;
+    totalCount: number;
+    startedCount: number;
+    completedCount: number;
+    isBreak: boolean;
   } | null;
   rounds: Array<{
     id: number;
@@ -252,7 +265,17 @@ const WIN_REASON_AR: Record<string, string> = {
   admin_override: "قرار الإدارة",
 };
 
-function StartCountdown({ targetIso, compact = false }: { targetIso: string; compact?: boolean }) {
+function StartCountdown({
+  targetIso,
+  compact = false,
+  doneLabel = "البطولة بتبدأ دلوقتي...",
+  accent = "gold",
+}: {
+  targetIso: string;
+  compact?: boolean;
+  doneLabel?: string;
+  accent?: "gold" | "blue" | "orange";
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -265,10 +288,16 @@ function StartCountdown({ targetIso, compact = false }: { targetIso: string; com
   const m = Math.floor((total % 3600) / 60);
   const sec = total % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
+  const numColor =
+    accent === "blue"
+      ? "text-sky-300"
+      : accent === "orange"
+        ? "text-[#FF9E57]"
+        : "text-[#F4B740]";
   if (diff <= 0) {
     return (
-      <span className="inline-flex items-center gap-1.5 font-black text-[#F4B740]">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" /> البطولة بتبدأ دلوقتي...
+      <span className={`inline-flex items-center gap-1.5 font-black ${numColor}`}>
+        <Loader2 className="h-3.5 w-3.5 animate-spin" /> {doneLabel}
       </span>
     );
   }
@@ -276,21 +305,23 @@ function StartCountdown({ targetIso, compact = false }: { targetIso: string; com
     return (
       <span className="tabular-nums font-black" dir="ltr">
         {d > 0 ? `${d}d ` : ""}
-        {pad(h)}:{pad(m)}:{pad(sec)}
+        {h > 0 || d > 0 ? `${pad(h)}:` : ""}
+        {pad(m)}:{pad(sec)}
       </span>
     );
   }
   const cells: Array<[string, string]> = [];
   if (d > 0) cells.push([String(d), "يوم"]);
-  cells.push([pad(h), "ساعة"], [pad(m), "دقيقة"], [pad(sec), "ثانية"]);
+  if (h > 0 || d > 0) cells.push([pad(h), "ساعة"]);
+  cells.push([pad(m), "دقيقة"], [pad(sec), "ثانية"]);
   return (
-    <div className="flex items-center gap-2" dir="rtl">
+    <div className="flex flex-wrap items-center gap-2" dir="rtl">
       {cells.map(([val, label]) => (
         <div
           key={label}
-          className="min-w-[56px] rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-center"
+          className="min-w-[58px] rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 text-center"
         >
-          <div className="text-xl font-black tabular-nums text-[#F4B740] leading-none">{val}</div>
+          <div className={`text-xl font-black tabular-nums leading-none ${numColor}`}>{val}</div>
           <div className="text-[10px] font-bold text-slate-300 mt-1">{label}</div>
         </div>
       ))}
@@ -436,8 +467,9 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           const activeCode = res.rounds.find((r) => r.status === "active" && r.roundCode === "final")?.roundCode
             ?? res.rounds.find((r) => r.status === "active")?.roundCode
             ?? "";
-          if (activeCode && activeCode !== lastActiveRoundRef.current) {
-            lastActiveRoundRef.current = activeCode;
+          const roundKey = activeCode ? `${selectedId}:${activeCode}` : "";
+          if (roundKey && roundKey !== lastActiveRoundRef.current) {
+            lastActiveRoundRef.current = roundKey;
             setDetailRoundTab(activeCode);
           }
         }
@@ -584,10 +616,17 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
           setSecLeft(res.remainingSec ?? attempt.perQuestionSec);
         }
       } catch (err) {
-        toast({
-          variant: "destructive",
-          description: err instanceof Error ? err.message : "تعذّر تسجيل الإجابة",
-        });
+        if (optIdx === -1) {
+          // Allow automatic retry after a brief network hiccup at 0s
+          window.setTimeout(() => {
+            timeoutFiredKeyRef.current = "";
+          }, 1500);
+        } else {
+          toast({
+            variant: "destructive",
+            description: err instanceof Error ? err.message : "تعذّر تسجيل الإجابة",
+          });
+        }
       } finally {
         setSubmitting(false);
       }
@@ -962,6 +1001,15 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
     const qualifiersRound = detail.rounds.find((r) => r.roundCode === "qualifiers");
     const canReviewQualifiers =
       qualifiersRound && qualifiersRound.status === "completed" && Boolean(detail.myRegistration);
+    const rp = detail.roundProgress ?? null;
+    const isBreakNow = Boolean(rp && new Date(rp.opensAt).getTime() > Date.now());
+    const rpPct =
+      rp && rp.totalCount > 0 ? Math.min(100, Math.round((rp.completedCount / rp.totalCount) * 100)) : 0;
+    const myOpponentName = myMatch
+      ? myMatch.player1?.id === detail.myRegistration?.studentId
+        ? myMatch.player2?.name
+        : myMatch.player1?.name
+      : null;
 
     return (
       <div className="max-w-4xl mx-auto p-3 sm:p-4 space-y-4" dir="rtl">
@@ -1040,6 +1088,65 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                       فاضل على بداية البطولة ({formatExactCairoTime(t.startsAt)})
                     </div>
                     <StartCountdown targetIso={t.startsAt} />
+                    <div className="text-[11px] font-medium text-slate-300">
+                      بين كل جولة والتانية استراحة دقيقة واحدة، والجولة بتقفل أول ما الكل يخلص أو لما وقتها يخلص.
+                    </div>
+                  </div>
+                )}
+
+                {rp && isBreakNow && (t.status === "qualifiers" || t.status === "knockout") && (
+                  <div className="rounded-2xl bg-[#FF7816]/15 border border-[#FF7816]/45 p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-[#FF9E57]">
+                        استراحة قصيرة قبل {rp.roundNameAr}
+                      </span>
+                      <span className="text-[11px] font-bold text-white/90">
+                        جهّز نفسك للجولة الجاية
+                      </span>
+                    </div>
+                    <StartCountdown
+                      targetIso={rp.opensAt}
+                      doneLabel={`بتفتح ${rp.roundNameAr} دلوقتي...`}
+                      accent="orange"
+                    />
+                    {myMatch && myOpponentName ? (
+                      <div className="text-xs font-bold text-white">
+                        مواجهتك الجاية ضد: <span className="text-[#F4B740]">{myOpponentName}</span>
+                      </div>
+                    ) : detail.myRegistration?.eliminatedRound ? (
+                      <div className="text-[11px] font-medium text-slate-200">
+                        خرجت بشرف من البطولة — تقدر تراجع أخطاءك وتتابع النتائج لايف.
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                {rp && !isBreakNow && (t.status === "qualifiers" || t.status === "knockout") && (
+                  <div className="rounded-2xl bg-[#1746E8]/20 border border-sky-400/35 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-sky-200">
+                        {rp.roundNameAr} شغالة دلوقتي — فاضل على قفل الجولة
+                      </span>
+                      <span className="text-[11px] font-black text-[#F4B740] tabular-nums">
+                        {rp.roundCode === "qualifiers"
+                          ? `خلّصوا: ${rp.completedCount} / ${rp.totalCount}`
+                          : `مباريات خلصت: ${rp.completedCount} / ${rp.totalCount}`}
+                      </span>
+                    </div>
+                    <StartCountdown
+                      targetIso={rp.closesAt}
+                      doneLabel="بنقفل الجولة ونجهّز اللي بعدها..."
+                      accent="blue"
+                    />
+                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#16A36A] transition-all duration-500"
+                        style={{ width: `${rpPct}%` }}
+                      />
+                    </div>
+                    <div className="text-[11px] font-medium text-slate-200">
+                      الجولة بتقفل أول ما الكل يخلص أو لما العداد يخلص، وبعدها استراحة دقيقة واحدة قبل الجولة اللي بعدها.
+                    </div>
                   </div>
                 )}
               </div>
@@ -1072,11 +1179,18 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                   detail.myRegistration &&
                   !detail.myRegistration.qualifierCompleted && (
                     <Button
-                      disabled={busyAction}
+                      disabled={busyAction || isBreakNow}
                       onClick={() => void handleStartAttempt("qualifier", t.id)}
-                      className="bg-[#1746E8] hover:bg-[#1238c2] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer"
+                      className="bg-[#1746E8] hover:bg-[#1238c2] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer disabled:opacity-60"
                     >
-                      <Play className="h-4 w-4" /> ابدأ التصفيات الآن
+                      <Play className="h-4 w-4" />{" "}
+                      {isBreakNow && rp ? (
+                        <>
+                          بتفتح بعد <StartCountdown targetIso={rp.opensAt} compact doneLabel="الآن" />
+                        </>
+                      ) : (
+                        "ابدأ التصفيات الآن"
+                      )}
                     </Button>
                   )}
                 {t.status === "qualifiers" && detail.myRegistration?.qualifierCompleted && (
@@ -1087,12 +1201,24 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                 )}
                 {myMatch && (
                   <Button
-                    disabled={busyAction}
+                    disabled={busyAction || isBreakNow}
                     onClick={() => setVsMatch(myMatch)}
-                    className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer"
+                    className="bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl h-11 px-6 gap-2 shadow-md cursor-pointer disabled:opacity-60"
                   >
-                    <Swords className="h-4 w-4" /> ادخل مواجهتك في {myMatch.roundNameAr}
+                    <Swords className="h-4 w-4" />{" "}
+                    {isBreakNow && rp ? (
+                      <>
+                        استعد لمواجهتك · <StartCountdown targetIso={rp.opensAt} compact doneLabel="الآن" />
+                      </>
+                    ) : (
+                      `ادخل مواجهتك في ${myMatch.roundNameAr}`
+                    )}
                   </Button>
+                )}
+                {!myMatch && detail.myRegistration?.eliminatedRound && t.status === "knockout" && (
+                  <span className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-slate-200 text-xs font-bold">
+                    <AlertCircle className="h-4 w-4 text-[#F4B740]" /> خرجت بشرف — تقدر تتابع النتائج لايف وتراجع أخطاءك
+                  </span>
                 )}
                 {canReviewQualifiers && (
                   <Button
@@ -1201,8 +1327,11 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 shrink-0 font-bold tabular-nums">
-                      <span className="text-muted-foreground">{row.accuracyPercent}%</span>
+                    <div className="flex items-center gap-2.5 shrink-0 font-bold tabular-nums">
+                      <span className="text-muted-foreground">{row.correctCount} صح</span>
+                      <span className="text-muted-foreground hidden sm:inline">
+                        {Math.round(row.timeMs / 1000)}ث
+                      </span>
                       <span className="text-[#1746E8] font-black">{row.score} ن</span>
                     </div>
                   </div>
@@ -1268,11 +1397,18 @@ export function TournamentsView({ onBack }: TournamentsViewProps) {
                     !m.myPlayed && (
                       <Button
                         size="sm"
+                        disabled={Boolean(m.opensAt && new Date(m.opensAt).getTime() > Date.now())}
                         onClick={() => setVsMatch(m)}
-                        className="w-full bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer"
+                        className="w-full bg-[#FF7816] hover:bg-[#e5680f] text-white font-black rounded-xl gap-1.5 cursor-pointer disabled:opacity-60"
                       >
                         <Swords className="h-3.5 w-3.5" />
-                        افتح شاشة المواجهة
+                        {m.opensAt && new Date(m.opensAt).getTime() > Date.now() ? (
+                          <>
+                            استعد · <StartCountdown targetIso={m.opensAt} compact doneLabel="الآن" />
+                          </>
+                        ) : (
+                          "افتح شاشة المواجهة"
+                        )}
                       </Button>
                     )}
                   {canReviewMatch && (
