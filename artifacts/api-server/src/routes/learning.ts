@@ -22,6 +22,7 @@ import onboardingAssessmentRouter from "./learning/onboarding-assessment";
 import essayCoachRouter from "./learning/essay-coach";
 import nextSessionRouter from "./learning/next-session";
 import drMessageRouter from "./learning/dr-message";
+import tournamentsRouter from "./learning/tournaments";
 
 const router: IRouter = Router();
 
@@ -47,6 +48,7 @@ router.use(masteryRouter);
 router.use(essayCoachRouter);
 router.use(nextSessionRouter);
 router.use(drMessageRouter);
+router.use(tournamentsRouter);
 
 // Re-exports for backward compatibility
 export { logAudit } from "../lib/audit";

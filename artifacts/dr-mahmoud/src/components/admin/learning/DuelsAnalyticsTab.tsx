@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { TournamentsAdminTab } from "./TournamentsAdminTab";
 
 interface DuelsAnalyticsResponse {
   subjects: string[];
@@ -150,6 +151,7 @@ interface DuelsAnalyticsResponse {
 }
 
 export const DuelsAnalyticsTab: React.FC = () => {
+  const [subView, setSubView] = useState<"analytics" | "tournaments">("analytics");
   const [track, setTrack] = useState<"all" | "ar" | "en">("all");
   const [stuckTrackFilter, setStuckTrackFilter] = useState<"all" | "ar" | "en">("all");
   const [subject, setSubject] = useState<string>("");
@@ -241,8 +243,45 @@ export const DuelsAnalyticsTab: React.FC = () => {
     }
   };
 
+  const tournamentsAdminApi = useCallback(async <T = any,>(path: string, opts: RequestInit = {}): Promise<T> => {
+    const res = await fetch(path, {
+      ...opts,
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || "تعذّر تنفيذ الطلب");
+    }
+    return (await res.json()) as T;
+  }, []);
+
+  if (subView === "tournaments") {
+    return (
+      <div className="space-y-4 pb-10" dir="rtl">
+        <div className="inline-flex gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 p-1">
+          <button type="button" onClick={() => setSubView("analytics")} className="px-4 py-2 rounded-xl text-xs font-black text-slate-600 dark:text-slate-300 cursor-pointer">
+            تحليلات الألعاب
+          </button>
+          <button type="button" onClick={() => setSubView("tournaments")} className="px-4 py-2 rounded-xl text-xs font-black bg-[#0B1736] text-[#F4B740] shadow-xs cursor-pointer">
+            🏆 إدارة البطولات
+          </button>
+        </div>
+        <TournamentsAdminTab adminApi={tournamentsAdminApi} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-10" dir="rtl">
+      <div className="inline-flex gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 p-1">
+        <button type="button" onClick={() => setSubView("analytics")} className="px-4 py-2 rounded-xl text-xs font-black bg-[#1746E8] text-white shadow-xs cursor-pointer">
+          تحليلات الألعاب
+        </button>
+        <button type="button" onClick={() => setSubView("tournaments")} className="px-4 py-2 rounded-xl text-xs font-black text-slate-600 dark:text-slate-300 hover:text-foreground cursor-pointer">
+          🏆 إدارة البطولات
+        </button>
+      </div>
       {/* Header & Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2b] p-4 shadow-xs">
         <div>

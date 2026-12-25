@@ -80,6 +80,7 @@ import { AchievementWallView } from "./AchievementWallView";
 import { TugOfWarView } from "./TugOfWarView";
 import { FillBlankGameView } from "./FillBlankGameView";
 import { MatchingGameView } from "./MatchingGameView";
+import { TournamentsView } from "./TournamentsView";
 import {
   fireVictoryConfetti,
   getComboBadge,
@@ -101,7 +102,7 @@ import type {
   DuelResultResponse,
 } from "./types";
 
-type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements" | "tug_of_war" | "fill_blank" | "matching_game";
+type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements" | "tug_of_war" | "fill_blank" | "matching_game" | "tournaments";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 const ENGLISH_OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -2905,6 +2906,10 @@ export function DuelsTab({
         }}
       />
     );
+  }
+
+  if (view === "tournaments") {
+    return <TournamentsView onBack={() => setView("map")} />;
   }
 
   if (view === "achievements") {
@@ -6095,6 +6100,31 @@ export function DuelsTab({
             <ChevronLeft className="h-5 w-5 text-white/80 shrink-0" />
           </button>
         )}
+
+        {/* Champions Arena — Periodic Tournaments Banner */}
+        <button
+          type="button"
+          onClick={() => setView("tournaments")}
+          className="w-full text-right rounded-2xl bg-[#0B1736] hover:bg-[#10214a] border border-[#F4B740]/40 p-3.5 flex items-center justify-between gap-3 shadow-sm transition-all active:scale-[0.99] cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#F4B740]/20 border border-[#F4B740]/40 grid place-items-center shrink-0">
+              <Trophy className="h-6 w-6 text-[#F4B740]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-black text-white">ساحة الأبطال — البطولات</p>
+                <span className="rounded-full bg-[#FF7816] text-white px-2 py-0.5 text-[10px] font-black shrink-0">
+                  جديد
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 font-semibold truncate mt-0.5">
+                تصفيات · شجرة إقصائيات 8 / 16 · قاعة الأبطال
+              </p>
+            </div>
+          </div>
+          <ChevronLeft className="h-5 w-5 text-[#F4B740] shrink-0" />
+        </button>
 
         {/* 2x2 Quick Modes Grid */}
         {nextActiveLesson && (

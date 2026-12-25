@@ -1,0 +1,1839 @@
+import { Router, type IRouter } from "express";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  db,
+  questionBankTable,
+  studentsTable,
+  studentNotificationsTable,
+  tournamentsTable,
+  tournamentRegistrationsTable,
+  tournamentRoundsTable,
+  tournamentMatchesTable,
+  tournamentHallOfFameTable,
+  tournamentAuditLogsTable,
+  type DuelQuestionSnapshotItem,
+  type TournamentAttemptAnswer,
+  type TournamentFormat,
+  type TournamentRoundCode,
+  type TournamentStatus,
+} from "@workspace/db";
+import { requireAdmin } from "../../middleware/auth";
+import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
+import { getStudentTrack, normalizeQuestionPrompt } from "./shared";
+import {
+  buildSeededPairs,
+  canTransitionTournamentStatus,
+  compareTournamentRankings,
+  computeEffectiveTimeMs,
+  fisherYatesShuffle,
+  getFirstKnockoutRound,
+  getNextKnockoutRound,
+  getRoundDisplayNameAr,
+  getRoundOrder,
+  resolveMatchWinner,
+  scoreTournamentAnswer,
+} from "./tournament-engine";
+
+const router: IRouter = Router();
+
+// ── Idempotent Schema Initialization (Promise-Memoized — Zero Race) ─────────
+
+let tablesReady = false;
+let tablesPromise: Promise<void> | null = null;
+
+export async function ensureTournamentTables(): Promise<void> {
+  if (tablesReady) return;
+  if (tablesPromise) return tablesPromise;
+  tablesPromise = (async () => {
+    try {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS tournaments (
+          id SERIAL PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          track VARCHAR(8) NOT NULL DEFAULT 'ar',
+          grade TEXT NOT NULL DEFAULT '',
+          subject TEXT NOT NULL DEFAULT 'البرمجة والذكاء الاصطناعي',
+          format VARCHAR(24) NOT NULL DEFAULT 'classic',
+          scope_type VARCHAR(16) NOT NULL DEFAULT 'all',
+          scope_unit TEXT,
+          scope_lesson TEXT,
+          bracket_size INTEGER NOT NULL DEFAULT 16,
+          questions_per_round INTEGER NOT NULL DEFAULT 10,
+          per_question_sec INTEGER NOT NULL DEFAULT 20,
+          round_window_hours INTEGER NOT NULL DEFAULT 24,
+          third_place_enabled BOOLEAN NOT NULL DEFAULT true,
+          min_participants INTEGER NOT NULL DEFAULT 2,
+          max_participants INTEGER NOT NULL DEFAULT 500,
+          reward_title TEXT NOT NULL DEFAULT 'بطل البطولة',
+          registration_opens_at TIMESTAMP NOT NULL,
+          registration_closes_at TIMESTAMP NOT NULL,
+          starts_at TIMESTAMP NOT NULL,
+          status VARCHAR(24) NOT NULL DEFAULT 'draft',
+          created_by_admin_id INTEGER,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS tournaments_status_track_idx ON tournaments(status, track);
+
+        CREATE TABLE IF NOT EXISTS tournament_registrations (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+          student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+          registered_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          qualifier_started_at TIMESTAMP,
+          qualifier_completed_at TIMESTAMP,
+          qualifier_question_order JSONB,
+          qualifier_option_orders JSONB,
+          qualifier_answers JSONB NOT NULL DEFAULT '[]'::jsonb,
+          qualifier_score INTEGER NOT NULL DEFAULT 0,
+          qualifier_correct_count INTEGER NOT NULL DEFAULT 0,
+          qualifier_total_questions INTEGER NOT NULL DEFAULT 0,
+          qualifier_time_ms INTEGER NOT NULL DEFAULT 0,
+          seed INTEGER,
+          qualified BOOLEAN NOT NULL DEFAULT false,
+          eliminated_round VARCHAR(16)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS tourn_reg_tourn_student_uidx ON tournament_registrations(tournament_id, student_id);
+        CREATE INDEX IF NOT EXISTS tourn_reg_seed_idx ON tournament_registrations(tournament_id, qualified, seed);
+
+        CREATE TABLE IF NOT EXISTS tournament_rounds (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+          round_code VARCHAR(16) NOT NULL,
+          round_order INTEGER NOT NULL DEFAULT 0,
+          question_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+          opens_at TIMESTAMP NOT NULL,
+          closes_at TIMESTAMP NOT NULL,
+          status VARCHAR(16) NOT NULL DEFAULT 'pending',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS tourn_round_tourn_code_uidx ON tournament_rounds(tournament_id, round_code);
+
+        CREATE TABLE IF NOT EXISTS tournament_matches (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+          round_id INTEGER NOT NULL REFERENCES tournament_rounds(id) ON DELETE CASCADE,
+          match_order INTEGER NOT NULL DEFAULT 0,
+          player1_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          player2_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          player1_started_at TIMESTAMP,
+          player1_played_at TIMESTAMP,
+          player1_question_order JSONB,
+          player1_option_orders JSONB,
+          player1_answers JSONB NOT NULL DEFAULT '[]'::jsonb,
+          player1_score INTEGER NOT NULL DEFAULT 0,
+          player1_correct_count INTEGER NOT NULL DEFAULT 0,
+          player1_time_ms INTEGER NOT NULL DEFAULT 0,
+          player2_started_at TIMESTAMP,
+          player2_played_at TIMESTAMP,
+          player2_question_order JSONB,
+          player2_option_orders JSONB,
+          player2_answers JSONB NOT NULL DEFAULT '[]'::jsonb,
+          player2_score INTEGER NOT NULL DEFAULT 0,
+          player2_correct_count INTEGER NOT NULL DEFAULT 0,
+          player2_time_ms INTEGER NOT NULL DEFAULT 0,
+          winner_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          win_reason VARCHAR(24),
+          status VARCHAR(16) NOT NULL DEFAULT 'pending',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS tourn_match_round_order_uidx ON tournament_matches(round_id, match_order);
+        CREATE INDEX IF NOT EXISTS tourn_match_tourn_idx ON tournament_matches(tournament_id);
+
+        CREATE TABLE IF NOT EXISTS tournament_hall_of_fame (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL UNIQUE REFERENCES tournaments(id) ON DELETE CASCADE,
+          track VARCHAR(8) NOT NULL DEFAULT 'ar',
+          format VARCHAR(24) NOT NULL DEFAULT 'classic',
+          tournament_title TEXT NOT NULL,
+          champion_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          runner_up_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          third_place_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+          champion_title TEXT NOT NULL DEFAULT 'بطل البطولة',
+          total_participants INTEGER NOT NULL DEFAULT 0,
+          crowned_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS tournament_audit_logs (
+          id SERIAL PRIMARY KEY,
+          tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+          actor_type VARCHAR(16) NOT NULL DEFAULT 'admin',
+          actor_id INTEGER,
+          action VARCHAR(64) NOT NULL,
+          reason TEXT,
+          metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS tourn_audit_tourn_idx ON tournament_audit_logs(tournament_id, created_at);
+      `);
+      tablesReady = true;
+    } catch (err) {
+      tablesPromise = null;
+      throw err;
+    }
+  })();
+  return tablesPromise;
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+function isRowMatchingTrack(
+  row: { stage?: string | null; stages?: string[] | null; unit?: string | null },
+  track: "ar" | "en",
+): boolean {
+  const stageStr = [row.stage || "", ...(Array.isArray(row.stages) ? row.stages : [])].join(" ");
+  const isLang = /lang|لغات/i.test(stageStr) || /Unit\s*\d/i.test(row.unit || "");
+  return track === "en" ? isLang : !isLang;
+}
+
+const DEPENDENT_OPTION_RE =
+  /(all of the above|none of the above|both\s+[a-d]|all of these|none of these|جميع ما سبق|كل ما سبق|لا شيء مما سبق|أ\s*و\s*ب|ب\s*و\s*ج|كلاهما)/i;
+
+function canShuffleOptions(options: string[]): boolean {
+  if (options.length < 3) return false;
+  return !options.some((o) => DEPENDENT_OPTION_RE.test(String(o || "")));
+}
+
+async function buildFrozenRoundQuestions(
+  track: "ar" | "en",
+  scopeType: string,
+  scopeUnit: string | null,
+  scopeLesson: string | null,
+  count: number,
+  excludeIds: Set<number> = new Set(),
+): Promise<{ questions: DuelQuestionSnapshotItem[]; availableCount: number }> {
+  const allRows = await db.select().from(questionBankTable);
+  const eligible = allRows.filter((row) => {
+    if (!isRowMatchingTrack(row, track)) return false;
+    const q = row.question as {
+      questionType?: string;
+      prompt?: string;
+      options?: string[];
+      correctIndex?: number;
+      correctAnswer?: string;
+      explanation?: string;
+    };
+    const qt = String(q?.questionType || "mcq").toLowerCase();
+    if (qt === "matching" || qt === "match" || qt === "essay") return false;
+    if (!q?.prompt || !Array.isArray(q.options) || q.options.length < 2) return false;
+    if (scopeType === "unit" && scopeUnit && String(row.unit || "").trim() !== scopeUnit.trim()) return false;
+    if (scopeType === "lesson") {
+      if (scopeUnit && String(row.unit || "").trim() !== scopeUnit.trim()) return false;
+      if (scopeLesson && String(row.lesson || "").trim() !== scopeLesson.trim()) return false;
+    }
+    return true;
+  });
+
+  // Deduplicate by normalized prompt
+  const seenPrompts = new Set<string>();
+  const fresh: typeof eligible = [];
+  const reused: typeof eligible = [];
+  for (const row of fisherYatesShuffle(eligible)) {
+    const promptKey = normalizeQuestionPrompt(String(row.question?.prompt || ""));
+    if (!promptKey || seenPrompts.has(promptKey)) continue;
+    seenPrompts.add(promptKey);
+    if (excludeIds.has(row.id)) reused.push(row);
+    else fresh.push(row);
+  }
+
+  const orderedPool = [...fresh, ...reused];
+  const picked = orderedPool.slice(0, count);
+
+  const questions: DuelQuestionSnapshotItem[] = picked.map((row, idx) => {
+    const q = row.question as {
+      questionType?: string;
+      prompt: string;
+      imageUrl?: string | null;
+      translation?: string | null;
+      explanation?: string | null;
+      options: string[];
+      correctIndex?: number;
+      correctAnswer?: string;
+    };
+    const qt = String(q.questionType || "mcq").toLowerCase() === "true_false" ? "true_false" : "mcq";
+    let ci = typeof q.correctIndex === "number" ? q.correctIndex : 0;
+    if (q.correctAnswer) {
+      const exactIdx = q.options.findIndex((o) => String(o).trim() === String(q.correctAnswer).trim());
+      if (exactIdx >= 0) ci = exactIdx;
+    }
+    return {
+      questionBankId: row.id,
+      questionIndex: idx,
+      questionType: qt,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl ?? null,
+      translation: q.translation ?? row.translation ?? null,
+      explanation: q.explanation ?? null,
+      unit: row.unit ?? "",
+      lesson: row.lesson ?? "",
+      options: q.options.map((o) => String(o)),
+      correctIndex: Math.max(0, Math.min(q.options.length - 1, ci)),
+    };
+  });
+
+  return { questions, availableCount: orderedPool.length };
+}
+
+function buildPublicAttemptQuestions(
+  snapshot: DuelQuestionSnapshotItem[],
+  qOrder: number[],
+  optOrders: number[][],
+  answers: TournamentAttemptAnswer[],
+) {
+  const answeredMap = new Map(answers.map((a) => [a.questionIndex, a]));
+  return qOrder.map((canonicalIdx, displayIdx) => {
+    const q = snapshot[canonicalIdx];
+    const optOrder = optOrders[displayIdx] ?? (q.options ?? []).map((_, i) => i);
+    const ans = answeredMap.get(canonicalIdx);
+    return {
+      displayIndex: displayIdx,
+      questionType: q.questionType,
+      prompt: q.prompt,
+      imageUrl: q.imageUrl ?? null,
+      unit: q.unit,
+      lesson: q.lesson,
+      options: optOrder.map((oi) => (q.options ?? [])[oi] ?? ""),
+      answered: Boolean(ans),
+      // Never leak correctIndex or explanation during an active attempt!
+    };
+  });
+}
+
+async function notifyStudentsIdempotent(
+  studentIds: number[],
+  title: string,
+  message: string,
+  type = "info",
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(studentIds.filter((id) => Number.isInteger(id) && id > 0)));
+  if (uniqueIds.length === 0) return;
+  try {
+    const existing = await db
+      .select({ studentId: studentNotificationsTable.studentId })
+      .from(studentNotificationsTable)
+      .where(
+        and(
+          inArray(studentNotificationsTable.studentId, uniqueIds),
+          eq(studentNotificationsTable.title, title),
+          eq(studentNotificationsTable.message, message),
+        ),
+      );
+    const alreadySent = new Set(existing.map((e) => e.studentId));
+    const toInsert = uniqueIds
+      .filter((id) => !alreadySent.has(id))
+      .map((studentId) => ({ studentId, title, message, type }));
+    if (toInsert.length > 0) {
+      await db.insert(studentNotificationsTable).values(toInsert);
+    }
+  } catch (err) {
+    console.error("[tournaments] notify error:", err);
+  }
+}
+
+async function autoCloseExpiredRegistrations(): Promise<void> {
+  const now = new Date();
+  await db
+    .update(tournamentsTable)
+    .set({ status: "registration_closed", updatedAt: now })
+    .where(
+      and(
+        eq(tournamentsTable.status, "registration_open"),
+        sql`${tournamentsTable.registrationClosesAt} <= ${now}`,
+      ),
+    );
+}
+
+// Anti-bot: tiny per-student answer throttle for tournaments (450ms)
+const tournAnswerThrottle = new Map<number, number>();
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STUDENT ENDPOINTS (Static routes BEFORE /:id!)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// GET /api/learning/tournaments/hall-of-fame
+router.get("/learning/tournaments/hall-of-fame", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const trackFilter = String(req.query.track || getStudentTrack(student)).trim();
+    const rows = await db
+      .select()
+      .from(tournamentHallOfFameTable)
+      .where(trackFilter === "all" ? undefined : eq(tournamentHallOfFameTable.track, trackFilter))
+      .orderBy(desc(tournamentHallOfFameTable.crownedAt))
+      .limit(50);
+
+    const ids = Array.from(
+      new Set(
+        rows.flatMap((r) => [r.championId, r.runnerUpId, r.thirdPlaceId].filter((x): x is number => Boolean(x))),
+      ),
+    );
+    const studentRows =
+      ids.length > 0
+        ? await db.select({ id: studentsTable.id, name: studentsTable.name }).from(studentsTable).where(inArray(studentsTable.id, ids))
+        : [];
+    const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+
+    res.json({
+      entries: rows.map((r) => ({
+        id: r.id,
+        tournamentId: r.tournamentId,
+        tournamentTitle: r.tournamentTitle,
+        track: r.track,
+        format: r.format,
+        championTitle: r.championTitle,
+        totalParticipants: r.totalParticipants,
+        crownedAt: r.crownedAt,
+        champion: r.championId ? { id: r.championId, name: nameMap.get(r.championId) ?? "طالب" } : null,
+        runnerUp: r.runnerUpId ? { id: r.runnerUpId, name: nameMap.get(r.runnerUpId) ?? "طالب" } : null,
+        thirdPlace: r.thirdPlaceId ? { id: r.thirdPlaceId, name: nameMap.get(r.thirdPlaceId) ?? "طالب" } : null,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/learning/tournaments
+router.get("/learning/tournaments", requireStudent, async (_req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+
+    const tournaments = await db
+      .select()
+      .from(tournamentsTable)
+      .where(and(eq(tournamentsTable.track, track), sql`${tournamentsTable.status} <> 'draft'`))
+      .orderBy(desc(tournamentsTable.createdAt))
+      .limit(30);
+
+    const ids = tournaments.map((t) => t.id);
+    const [regCounts, myRegs] = await Promise.all([
+      ids.length > 0
+        ? db
+            .select({
+              tournamentId: tournamentRegistrationsTable.tournamentId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(tournamentRegistrationsTable)
+            .where(inArray(tournamentRegistrationsTable.tournamentId, ids))
+            .groupBy(tournamentRegistrationsTable.tournamentId)
+        : Promise.resolve([]),
+      ids.length > 0
+        ? db
+            .select()
+            .from(tournamentRegistrationsTable)
+            .where(
+              and(
+                inArray(tournamentRegistrationsTable.tournamentId, ids),
+                eq(tournamentRegistrationsTable.studentId, student.id),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+    const countMap = new Map(regCounts.map((r) => [r.tournamentId, r.count]));
+    const myRegMap = new Map(myRegs.map((r) => [r.tournamentId, r]));
+
+    res.json({
+      track,
+      tournaments: tournaments.map((t) => {
+        const myReg = myRegMap.get(t.id);
+        return {
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          track: t.track,
+          format: t.format,
+          scopeType: t.scopeType,
+          scopeUnit: t.scopeUnit,
+          scopeLesson: t.scopeLesson,
+          bracketSize: t.bracketSize,
+          questionsPerRound: t.questionsPerRound,
+          perQuestionSec: t.perQuestionSec,
+          rewardTitle: t.rewardTitle,
+          registrationOpensAt: t.registrationOpensAt,
+          registrationClosesAt: t.registrationClosesAt,
+          startsAt: t.startsAt,
+          status: t.status,
+          registeredCount: countMap.get(t.id) ?? 0,
+          maxParticipants: t.maxParticipants,
+          myRegistration: myReg
+            ? {
+                registeredAt: myReg.registeredAt,
+                qualifierCompleted: Boolean(myReg.qualifierCompletedAt),
+                qualifierScore: myReg.qualifierScore,
+                qualifierCorrectCount: myReg.qualifierCorrectCount,
+                seed: myReg.seed,
+                qualified: myReg.qualified,
+                eliminatedRound: myReg.eliminatedRound,
+              }
+            : null,
+        };
+      }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/learning/tournaments/:id
+router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف البطولة غير صالح." });
+      return;
+    }
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.track !== track || t.status === "draft") {
+      res.status(404).json({ error: "البطولة غير موجودة أو غير متاحة لمسارك." });
+      return;
+    }
+
+    const [regs, rounds, matches, hofRows] = await Promise.all([
+      db
+        .select({
+          studentId: tournamentRegistrationsTable.studentId,
+          studentName: studentsTable.name,
+          qualifierScore: tournamentRegistrationsTable.qualifierScore,
+          qualifierCorrectCount: tournamentRegistrationsTable.qualifierCorrectCount,
+          qualifierTotalQuestions: tournamentRegistrationsTable.qualifierTotalQuestions,
+          qualifierTimeMs: tournamentRegistrationsTable.qualifierTimeMs,
+          qualifierCompletedAt: tournamentRegistrationsTable.qualifierCompletedAt,
+          seed: tournamentRegistrationsTable.seed,
+          qualified: tournamentRegistrationsTable.qualified,
+          eliminatedRound: tournamentRegistrationsTable.eliminatedRound,
+        })
+        .from(tournamentRegistrationsTable)
+        .innerJoin(studentsTable, eq(tournamentRegistrationsTable.studentId, studentsTable.id))
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id)),
+      db
+        .select({
+          id: tournamentRoundsTable.id,
+          roundCode: tournamentRoundsTable.roundCode,
+          roundOrder: tournamentRoundsTable.roundOrder,
+          opensAt: tournamentRoundsTable.opensAt,
+          closesAt: tournamentRoundsTable.closesAt,
+          status: tournamentRoundsTable.status,
+        })
+        .from(tournamentRoundsTable)
+        .where(eq(tournamentRoundsTable.tournamentId, t.id))
+        .orderBy(asc(tournamentRoundsTable.roundOrder)),
+      db
+        .select()
+        .from(tournamentMatchesTable)
+        .where(eq(tournamentMatchesTable.tournamentId, t.id))
+        .orderBy(asc(tournamentMatchesTable.matchOrder)),
+      db
+        .select()
+        .from(tournamentHallOfFameTable)
+        .where(eq(tournamentHallOfFameTable.tournamentId, t.id))
+        .limit(1),
+    ]);
+
+    const nameMap = new Map(regs.map((r) => [r.studentId, r.studentName]));
+    const seedMap = new Map(regs.map((r) => [r.studentId, r.seed]));
+
+    // Rank completed qualifier participants safely
+    const rankedQualifiers = regs
+      .filter((r) => Boolean(r.qualifierCompletedAt))
+      .map((r) => ({
+        ...r,
+        effectiveTimeMs: computeEffectiveTimeMs(
+          r.qualifierTimeMs,
+          r.qualifierTotalQuestions,
+          t.questionsPerRound,
+          t.perQuestionSec,
+        ),
+        accuracyPercent:
+          t.questionsPerRound > 0 ? Math.round((r.qualifierCorrectCount / t.questionsPerRound) * 100) : 0,
+      }))
+      .sort((a, b) =>
+        compareTournamentRankings(
+          t.format as TournamentFormat,
+          { studentId: a.studentId, score: a.qualifierScore, correctCount: a.qualifierCorrectCount, effectiveTimeMs: a.effectiveTimeMs },
+          { studentId: b.studentId, score: b.qualifierScore, correctCount: b.qualifierCorrectCount, effectiveTimeMs: b.effectiveTimeMs },
+        ),
+      );
+
+    const myReg = regs.find((r) => r.studentId === student.id) ?? null;
+
+    // Only reveal match scores after match completes OR student is the player themselves
+    const roundById = new Map(rounds.map((r) => [r.id, r]));
+    const safeMatches = matches.map((m) => {
+      const rInfo = roundById.get(m.roundId);
+      const isMe1 = m.player1Id === student.id;
+      const isMe2 = m.player2Id === student.id;
+      const revealAll = m.status === "completed" || m.status === "void" || rInfo?.status === "completed";
+      return {
+        id: m.id,
+        roundId: m.roundId,
+        roundCode: rInfo?.roundCode ?? "",
+        roundNameAr: getRoundDisplayNameAr((rInfo?.roundCode ?? "qf") as TournamentRoundCode),
+        matchOrder: m.matchOrder,
+        status: m.status,
+        winnerId: m.winnerId,
+        winReason: m.winReason,
+        opensAt: rInfo?.opensAt,
+        closesAt: rInfo?.closesAt,
+        isMyMatch: isMe1 || isMe2,
+        myPlayed: isMe1 ? Boolean(m.player1PlayedAt) : isMe2 ? Boolean(m.player2PlayedAt) : false,
+        player1: m.player1Id
+          ? {
+              id: m.player1Id,
+              name: nameMap.get(m.player1Id) ?? "طالب",
+              seed: seedMap.get(m.player1Id) ?? null,
+              played: revealAll || isMe1 ? Boolean(m.player1PlayedAt) : undefined,
+              score: revealAll || isMe1 ? m.player1Score : null,
+              correctCount: revealAll || isMe1 ? m.player1CorrectCount : null,
+              timeMs: revealAll || isMe1 ? m.player1TimeMs : null,
+            }
+          : null,
+        player2: m.player2Id
+          ? {
+              id: m.player2Id,
+              name: nameMap.get(m.player2Id) ?? "طالب",
+              seed: seedMap.get(m.player2Id) ?? null,
+              played: revealAll || isMe2 ? Boolean(m.player2PlayedAt) : undefined,
+              score: revealAll || isMe2 ? m.player2Score : null,
+              correctCount: revealAll || isMe2 ? m.player2CorrectCount : null,
+              timeMs: revealAll || isMe2 ? m.player2TimeMs : null,
+            }
+          : null,
+      };
+    });
+
+    res.json({
+      tournament: {
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        track: t.track,
+        format: t.format,
+        scopeType: t.scopeType,
+        scopeUnit: t.scopeUnit,
+        scopeLesson: t.scopeLesson,
+        bracketSize: t.bracketSize,
+        questionsPerRound: t.questionsPerRound,
+        perQuestionSec: t.perQuestionSec,
+        roundWindowHours: t.roundWindowHours,
+        thirdPlaceEnabled: t.thirdPlaceEnabled,
+        rewardTitle: t.rewardTitle,
+        registrationOpensAt: t.registrationOpensAt,
+        registrationClosesAt: t.registrationClosesAt,
+        startsAt: t.startsAt,
+        status: t.status,
+        registeredCount: regs.length,
+        maxParticipants: t.maxParticipants,
+      },
+      myRegistration: myReg
+        ? {
+            studentId: myReg.studentId,
+            qualifierCompleted: Boolean(myReg.qualifierCompletedAt),
+            qualifierScore: myReg.qualifierScore,
+            qualifierCorrectCount: myReg.qualifierCorrectCount,
+            seed: myReg.seed,
+            qualified: myReg.qualified,
+            eliminatedRound: myReg.eliminatedRound,
+          }
+        : null,
+      rounds: rounds.map((r) => ({
+        ...r,
+        roundNameAr: getRoundDisplayNameAr(r.roundCode as TournamentRoundCode),
+      })),
+      qualifiersLeaderboard: rankedQualifiers.slice(0, 50).map((r, i) => ({
+        rank: i + 1,
+        studentId: r.studentId,
+        name: r.studentName,
+        score: r.qualifierScore,
+        correctCount: r.qualifierCorrectCount,
+        accuracyPercent: r.accuracyPercent,
+        timeMs: r.qualifierTimeMs,
+        seed: r.seed,
+        qualified: r.qualified,
+      })),
+      matches: safeMatches,
+      hallOfFame: hofRows[0]
+        ? {
+            champion: hofRows[0].championId ? { id: hofRows[0].championId, name: nameMap.get(hofRows[0].championId) ?? "طالب" } : null,
+            runnerUp: hofRows[0].runnerUpId ? { id: hofRows[0].runnerUpId, name: nameMap.get(hofRows[0].runnerUpId) ?? "طالب" } : null,
+            thirdPlace: hofRows[0].thirdPlaceId ? { id: hofRows[0].thirdPlaceId, name: nameMap.get(hofRows[0].thirdPlaceId) ?? "طالب" } : null,
+            championTitle: hofRows[0].championTitle,
+            crownedAt: hofRows[0].crownedAt,
+          }
+        : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/learning/tournaments/:id/register
+router.post("/learning/tournaments/:id/register", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const id = Number(req.params.id);
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.track !== track) {
+      res.status(404).json({ error: "البطولة غير متاحة لمسارك الدراسي." });
+      return;
+    }
+    const now = new Date();
+    if (t.status !== "registration_open" || now >= t.registrationClosesAt) {
+      res.status(400).json({ error: "انتهى وقت التسجيل في هذه البطولة." });
+      return;
+    }
+
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tournamentRegistrationsTable)
+      .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+    if (count >= t.maxParticipants) {
+      res.status(409).json({ error: "اكتمل العدد الأقصى للمشاركين في هذه البطولة." });
+      return;
+    }
+
+    const inserted = await db
+      .insert(tournamentRegistrationsTable)
+      .values({ tournamentId: t.id, studentId: student.id })
+      .onConflictDoNothing()
+      .returning();
+
+    if (inserted.length > 0) {
+      await notifyStudentsIdempotent(
+        [student.id],
+        `تم تسجيلك في ${t.title} 🏆`,
+        `تم تأكيد تسجيلك بنجاح! ستبدأ التصفيات بعد إغلاق التسجيل مباشرةً.`,
+        "success",
+      );
+    }
+
+    res.status(inserted.length > 0 ? 201 : 200).json({
+      registered: true,
+      alreadyRegistered: inserted.length === 0,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/learning/tournaments/:id/play-qualifier (Start or resume attempt)
+router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const id = Number(req.params.id);
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.status !== "qualifiers") {
+      res.status(400).json({ error: "التصفيات غير مفتوحة حالياً." });
+      return;
+    }
+
+    const [round] = await db
+      .select()
+      .from(tournamentRoundsTable)
+      .where(and(eq(tournamentRoundsTable.tournamentId, t.id), eq(tournamentRoundsTable.roundCode, "qualifiers")))
+      .limit(1);
+    if (!round || round.status !== "active" || new Date() > round.closesAt) {
+      res.status(400).json({ error: "انتهى وقت جولة التصفيات." });
+      return;
+    }
+
+    const [reg] = await db
+      .select()
+      .from(tournamentRegistrationsTable)
+      .where(and(eq(tournamentRegistrationsTable.tournamentId, t.id), eq(tournamentRegistrationsTable.studentId, student.id)))
+      .limit(1);
+    if (!reg) {
+      res.status(403).json({ error: "يجب أن تكون مسجلاً في البطولة أولاً." });
+      return;
+    }
+    if (reg.qualifierCompletedAt) {
+      res.status(409).json({ error: "لقد أنهيت محاولة التصفيات بالفعل." });
+      return;
+    }
+
+    const snapshot = round.questionSnapshot || [];
+    let qOrder = reg.qualifierQuestionOrder;
+    let optOrders = reg.qualifierOptionOrders;
+    let startedAt = reg.qualifierStartedAt;
+
+    if (!qOrder || !optOrders || !startedAt) {
+      qOrder = fisherYatesShuffle(snapshot.map((_, i) => i));
+      optOrders = qOrder.map((ci) => {
+        const opts = snapshot[ci]?.options ?? [];
+        return canShuffleOptions(opts) ? fisherYatesShuffle(opts.map((_, i) => i)) : opts.map((_, i) => i);
+      });
+      startedAt = new Date();
+      await db
+        .update(tournamentRegistrationsTable)
+        .set({
+          qualifierStartedAt: startedAt,
+          qualifierQuestionOrder: qOrder,
+          qualifierOptionOrders: optOrders,
+          qualifierTotalQuestions: snapshot.length,
+        })
+        .where(eq(tournamentRegistrationsTable.id, reg.id));
+    }
+
+    res.json({
+      contextType: "qualifier",
+      tournamentId: t.id,
+      title: t.title,
+      roundNameAr: "التصفيات",
+      format: t.format,
+      perQuestionSec: t.perQuestionSec,
+      closesAt: round.closesAt,
+      startedAt,
+      totalQuestions: snapshot.length,
+      answeredCount: (reg.qualifierAnswers || []).length,
+      score: reg.qualifierScore,
+      questions: buildPublicAttemptQuestions(snapshot, qOrder, optOrders, reg.qualifierAnswers || []),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/learning/tournaments/:id/answer-qualifier (Server-authoritative scoring!)
+router.post("/learning/tournaments/:id/answer-qualifier", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const id = Number(req.params.id);
+    const displayIndex = Number(req.body?.displayIndex);
+    const selectedDisplayOption = Number(req.body?.selectedOptionIndex);
+
+    const nowMs = Date.now();
+    const prevAt = tournAnswerThrottle.get(student.id) ?? 0;
+    if (nowMs - prevAt < 400) {
+      res.status(429).json({ error: "بشويش! انتظر لحظة قبل الإجابة التالية." });
+      return;
+    }
+    tournAnswerThrottle.set(student.id, nowMs);
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    const [round] = t
+      ? await db
+          .select()
+          .from(tournamentRoundsTable)
+          .where(and(eq(tournamentRoundsTable.tournamentId, t.id), eq(tournamentRoundsTable.roundCode, "qualifiers")))
+          .limit(1)
+      : [undefined];
+    if (!t || !round || round.status !== "active" || new Date() > round.closesAt) {
+      res.status(400).json({ error: "انتهى وقت التصفيات." });
+      return;
+    }
+
+    const [reg] = await db
+      .select()
+      .from(tournamentRegistrationsTable)
+      .where(and(eq(tournamentRegistrationsTable.tournamentId, t.id), eq(tournamentRegistrationsTable.studentId, student.id)))
+      .limit(1);
+    if (!reg || !reg.qualifierQuestionOrder || !reg.qualifierOptionOrders || reg.qualifierCompletedAt) {
+      res.status(409).json({ error: "المحاولة غير متاحة أو تم إنهاؤها بالفعل." });
+      return;
+    }
+
+    const snapshot = round.questionSnapshot || [];
+    if (!Number.isInteger(displayIndex) || displayIndex < 0 || displayIndex >= reg.qualifierQuestionOrder.length) {
+      res.status(400).json({ error: "رقم السؤال غير صحيح." });
+      return;
+    }
+
+    const canonicalIdx = reg.qualifierQuestionOrder[displayIndex];
+    const answers = [...(reg.qualifierAnswers || [])];
+    if (answers.some((a) => a.questionIndex === canonicalIdx)) {
+      res.status(409).json({ error: "تم تسجيل إجابتك على هذا السؤال بالفعل." });
+      return;
+    }
+
+    const q = snapshot[canonicalIdx];
+    const optOrder = reg.qualifierOptionOrders[displayIndex] ?? [];
+    const canonicalSelected = optOrder[selectedDisplayOption] ?? -1;
+    const isCorrect = canonicalSelected === q.correctIndex;
+
+    const allowedMs = t.perQuestionSec * 1000;
+    const lastTs =
+      answers.length > 0
+        ? new Date(answers[answers.length - 1].answeredAt).getTime()
+        : (reg.qualifierStartedAt?.getTime() ?? nowMs);
+    const timeMs = Math.max(250, Math.min(allowedMs, nowMs - lastTs));
+    const remainingMs = Math.max(0, allowedMs - timeMs);
+
+    const outcome = scoreTournamentAnswer(t.format as TournamentFormat, isCorrect, remainingMs, allowedMs);
+    const entry: TournamentAttemptAnswer = {
+      questionIndex: canonicalIdx,
+      selectedOptionIndex: canonicalSelected,
+      isCorrect,
+      pointsAwarded: outcome.totalPoints,
+      speedBonus: outcome.speedBonus,
+      timeMs,
+      answeredAt: new Date(nowMs).toISOString(),
+    };
+    answers.push(entry);
+
+    const newScore = reg.qualifierScore + outcome.totalPoints;
+    const newCorrect = reg.qualifierCorrectCount + (isCorrect ? 1 : 0);
+    const newTimeMs = reg.qualifierTimeMs + timeMs;
+    const finished = answers.length >= snapshot.length;
+
+    await db
+      .update(tournamentRegistrationsTable)
+      .set({
+        qualifierAnswers: answers,
+        qualifierScore: newScore,
+        qualifierCorrectCount: newCorrect,
+        qualifierTimeMs: newTimeMs,
+        qualifierCompletedAt: finished ? new Date(nowMs) : null,
+      })
+      .where(eq(tournamentRegistrationsTable.id, reg.id));
+
+    res.json({
+      accepted: true,
+      finished,
+      score: newScore,
+      correctCount: newCorrect,
+      answeredCount: answers.length,
+      totalQuestions: snapshot.length,
+      // Do NOT expose opponent answers or full answer keys before round closes!
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/learning/tournaments/matches/:matchId/play (Start or resume knockout match)
+router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const matchId = Number(req.params.matchId);
+
+    const [m] = await db.select().from(tournamentMatchesTable).where(eq(tournamentMatchesTable.id, matchId)).limit(1);
+    if (!m || (m.player1Id !== student.id && m.player2Id !== student.id)) {
+      res.status(403).json({ error: "أنت لست طرفاً في هذه المباراة." });
+      return;
+    }
+
+    const [[t], [round]] = await Promise.all([
+      db.select().from(tournamentsTable).where(eq(tournamentsTable.id, m.tournamentId)).limit(1),
+      db.select().from(tournamentRoundsTable).where(eq(tournamentRoundsTable.id, m.roundId)).limit(1),
+    ]);
+    if (!t || !round || round.status !== "active" || new Date() > round.closesAt) {
+      res.status(400).json({ error: "انتهى وقت هذه الجولة." });
+      return;
+    }
+    if (m.status === "completed" || m.status === "void") {
+      res.status(409).json({ error: "انتهت هذه المباراة بالفعل." });
+      return;
+    }
+
+    const isP1 = m.player1Id === student.id;
+    const alreadyPlayed = isP1 ? m.player1PlayedAt : m.player2PlayedAt;
+    if (alreadyPlayed) {
+      res.status(409).json({ error: "لقد أنهيت محاولتك في هذه المباراة بالفعل." });
+      return;
+    }
+
+    const snapshot = round.questionSnapshot || [];
+    let qOrder = isP1 ? m.player1QuestionOrder : m.player2QuestionOrder;
+    let optOrders = isP1 ? m.player1OptionOrders : m.player2OptionOrders;
+    let startedAt = isP1 ? m.player1StartedAt : m.player2StartedAt;
+    const answers = (isP1 ? m.player1Answers : m.player2Answers) || [];
+
+    if (!qOrder || !optOrders || !startedAt) {
+      qOrder = fisherYatesShuffle(snapshot.map((_, i) => i));
+      optOrders = qOrder.map((ci) => {
+        const opts = snapshot[ci]?.options ?? [];
+        return canShuffleOptions(opts) ? fisherYatesShuffle(opts.map((_, i) => i)) : opts.map((_, i) => i);
+      });
+      startedAt = new Date();
+      await db
+        .update(tournamentMatchesTable)
+        .set(
+          isP1
+            ? { player1StartedAt: startedAt, player1QuestionOrder: qOrder, player1OptionOrders: optOrders, status: "active", updatedAt: startedAt }
+            : { player2StartedAt: startedAt, player2QuestionOrder: qOrder, player2OptionOrders: optOrders, status: "active", updatedAt: startedAt },
+        )
+        .where(eq(tournamentMatchesTable.id, m.id));
+    }
+
+    res.json({
+      contextType: "match",
+      tournamentId: t.id,
+      matchId: m.id,
+      title: t.title,
+      roundNameAr: getRoundDisplayNameAr(round.roundCode as TournamentRoundCode),
+      format: t.format,
+      perQuestionSec: t.perQuestionSec,
+      closesAt: round.closesAt,
+      startedAt,
+      totalQuestions: snapshot.length,
+      answeredCount: answers.length,
+      score: isP1 ? m.player1Score : m.player2Score,
+      questions: buildPublicAttemptQuestions(snapshot, qOrder, optOrders, answers),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/learning/tournaments/matches/:matchId/answer
+router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const matchId = Number(req.params.matchId);
+    const displayIndex = Number(req.body?.displayIndex);
+    const selectedDisplayOption = Number(req.body?.selectedOptionIndex);
+
+    const nowMs = Date.now();
+    const prevAt = tournAnswerThrottle.get(student.id) ?? 0;
+    if (nowMs - prevAt < 400) {
+      res.status(429).json({ error: "بشويش! انتظر لحظة قبل الإجابة التالية." });
+      return;
+    }
+    tournAnswerThrottle.set(student.id, nowMs);
+
+    const [m] = await db.select().from(tournamentMatchesTable).where(eq(tournamentMatchesTable.id, matchId)).limit(1);
+    if (!m || (m.player1Id !== student.id && m.player2Id !== student.id)) {
+      res.status(403).json({ error: "أنت لست طرفاً في هذه المباراة." });
+      return;
+    }
+
+    const [[t], [round]] = await Promise.all([
+      db.select().from(tournamentsTable).where(eq(tournamentsTable.id, m.tournamentId)).limit(1),
+      db.select().from(tournamentRoundsTable).where(eq(tournamentRoundsTable.id, m.roundId)).limit(1),
+    ]);
+    if (!t || !round || round.status !== "active" || new Date() > round.closesAt) {
+      res.status(400).json({ error: "انتهى وقت هذه الجولة." });
+      return;
+    }
+
+    const isP1 = m.player1Id === student.id;
+    const qOrder = isP1 ? m.player1QuestionOrder : m.player2QuestionOrder;
+    const optOrders = isP1 ? m.player1OptionOrders : m.player2OptionOrders;
+    const startedAt = isP1 ? m.player1StartedAt : m.player2StartedAt;
+    const alreadyPlayed = isP1 ? m.player1PlayedAt : m.player2PlayedAt;
+    if (!qOrder || !optOrders || alreadyPlayed) {
+      res.status(409).json({ error: "المحاولة غير متاحة أو تم إنهاؤها بالفعل." });
+      return;
+    }
+
+    const snapshot = round.questionSnapshot || [];
+    if (!Number.isInteger(displayIndex) || displayIndex < 0 || displayIndex >= qOrder.length) {
+      res.status(400).json({ error: "رقم السؤال غير صحيح." });
+      return;
+    }
+
+    const canonicalIdx = qOrder[displayIndex];
+    const answers = [...((isP1 ? m.player1Answers : m.player2Answers) || [])];
+    if (answers.some((a) => a.questionIndex === canonicalIdx)) {
+      res.status(409).json({ error: "تم تسجيل إجابتك على هذا السؤال بالفعل." });
+      return;
+    }
+
+    const q = snapshot[canonicalIdx];
+    const optOrder = optOrders[displayIndex] ?? [];
+    const canonicalSelected = optOrder[selectedDisplayOption] ?? -1;
+    const isCorrect = canonicalSelected === q.correctIndex;
+
+    const allowedMs = t.perQuestionSec * 1000;
+    const lastTs =
+      answers.length > 0 ? new Date(answers[answers.length - 1].answeredAt).getTime() : (startedAt?.getTime() ?? nowMs);
+    const timeMs = Math.max(250, Math.min(allowedMs, nowMs - lastTs));
+    const remainingMs = Math.max(0, allowedMs - timeMs);
+
+    const outcome = scoreTournamentAnswer(t.format as TournamentFormat, isCorrect, remainingMs, allowedMs);
+    answers.push({
+      questionIndex: canonicalIdx,
+      selectedOptionIndex: canonicalSelected,
+      isCorrect,
+      pointsAwarded: outcome.totalPoints,
+      speedBonus: outcome.speedBonus,
+      timeMs,
+      answeredAt: new Date(nowMs).toISOString(),
+    });
+
+    const newScore = (isP1 ? m.player1Score : m.player2Score) + outcome.totalPoints;
+    const newCorrect = (isP1 ? m.player1CorrectCount : m.player2CorrectCount) + (isCorrect ? 1 : 0);
+    const newTimeMs = (isP1 ? m.player1TimeMs : m.player2TimeMs) + timeMs;
+    const finished = answers.length >= snapshot.length;
+
+    await db
+      .update(tournamentMatchesTable)
+      .set(
+        isP1
+          ? {
+              player1Answers: answers,
+              player1Score: newScore,
+              player1CorrectCount: newCorrect,
+              player1TimeMs: newTimeMs,
+              player1PlayedAt: finished ? new Date(nowMs) : null,
+              updatedAt: new Date(nowMs),
+            }
+          : {
+              player2Answers: answers,
+              player2Score: newScore,
+              player2CorrectCount: newCorrect,
+              player2TimeMs: newTimeMs,
+              player2PlayedAt: finished ? new Date(nowMs) : null,
+              updatedAt: new Date(nowMs),
+            },
+      )
+      .where(eq(tournamentMatchesTable.id, m.id));
+
+    // If BOTH players have now finished, resolve match immediately!
+    if (finished) {
+      const [fresh] = await db.select().from(tournamentMatchesTable).where(eq(tournamentMatchesTable.id, m.id)).limit(1);
+      if (fresh && fresh.player1PlayedAt && fresh.player2PlayedAt && fresh.status !== "completed") {
+        const regRows = await db
+          .select({ studentId: tournamentRegistrationsTable.studentId, seed: tournamentRegistrationsTable.seed })
+          .from(tournamentRegistrationsTable)
+          .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+        const seedById = new Map(regRows.map((r) => [r.studentId, r.seed]));
+
+        const result = resolveMatchWinner({
+          format: t.format as TournamentFormat,
+          player1Id: fresh.player1Id,
+          player2Id: fresh.player2Id,
+          player1Played: true,
+          player2Played: true,
+          player1Score: fresh.player1Score,
+          player2Score: fresh.player2Score,
+          player1CorrectCount: fresh.player1CorrectCount,
+          player2CorrectCount: fresh.player2CorrectCount,
+          player1EffectiveTimeMs: computeEffectiveTimeMs(fresh.player1TimeMs, fresh.player1Answers.length, snapshot.length, t.perQuestionSec),
+          player2EffectiveTimeMs: computeEffectiveTimeMs(fresh.player2TimeMs, fresh.player2Answers.length, snapshot.length, t.perQuestionSec),
+          player1Seed: fresh.player1Id ? seedById.get(fresh.player1Id) : null,
+          player2Seed: fresh.player2Id ? seedById.get(fresh.player2Id) : null,
+        });
+
+        await db
+          .update(tournamentMatchesTable)
+          .set({ winnerId: result.winnerId, winReason: result.winReason, status: result.status, updatedAt: new Date() })
+          .where(eq(tournamentMatchesTable.id, fresh.id));
+
+        if (result.loserId && round.roundCode !== "third_place") {
+          await db
+            .update(tournamentRegistrationsTable)
+            .set({ eliminatedRound: round.roundCode })
+            .where(
+              and(
+                eq(tournamentRegistrationsTable.tournamentId, t.id),
+                eq(tournamentRegistrationsTable.studentId, result.loserId),
+              ),
+            );
+        }
+      }
+    }
+
+    res.json({
+      accepted: true,
+      finished,
+      score: newScore,
+      correctCount: newCorrect,
+      answeredCount: answers.length,
+      totalQuestions: snapshot.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ADMIN ENDPOINTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// GET /api/admin/tournaments
+router.get("/admin/tournaments", requireAdmin, async (_req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const list = await db.select().from(tournamentsTable).orderBy(desc(tournamentsTable.createdAt)).limit(50);
+    const ids = list.map((t) => t.id);
+    const counts =
+      ids.length > 0
+        ? await db
+            .select({
+              tournamentId: tournamentRegistrationsTable.tournamentId,
+              count: sql<number>`count(*)::int`,
+            })
+            .from(tournamentRegistrationsTable)
+            .where(inArray(tournamentRegistrationsTable.tournamentId, ids))
+            .groupBy(tournamentRegistrationsTable.tournamentId)
+        : [];
+    const countMap = new Map(counts.map((c) => [c.tournamentId, c.count]));
+    res.json({
+      tournaments: list.map((t) => ({ ...t, registeredCount: countMap.get(t.id) ?? 0 })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments (Create Draft)
+router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const title = String(req.body?.title || "").trim();
+    if (!title) {
+      res.status(400).json({ error: "اسم البطولة مطلوب." });
+      return;
+    }
+    const track: "ar" | "en" = req.body?.track === "en" ? "en" : "ar";
+    const format: TournamentFormat =
+      req.body?.format === "speed" || req.body?.format === "accuracy" ? req.body.format : "classic";
+    const bracketSize = Number(req.body?.bracketSize) === 8 ? 8 : 16;
+    const scopeType = req.body?.scopeType === "lesson" || req.body?.scopeType === "unit" ? req.body.scopeType : "all";
+    const scopeUnit = req.body?.scopeUnit ? String(req.body.scopeUnit).trim() : null;
+    const scopeLesson = req.body?.scopeLesson ? String(req.body.scopeLesson).trim() : null;
+    const questionsPerRound = Math.max(5, Math.min(25, Number(req.body?.questionsPerRound) || 10));
+    const perQuestionSec = [15, 20, 25, 30, 45, 60].includes(Number(req.body?.perQuestionSec))
+      ? Number(req.body.perQuestionSec)
+      : format === "speed"
+        ? 15
+        : format === "accuracy"
+          ? 45
+          : 20;
+    const roundWindowHours = Math.max(2, Math.min(72, Number(req.body?.roundWindowHours) || 24));
+    const now = new Date();
+    const regOpens = req.body?.registrationOpensAt ? new Date(req.body.registrationOpensAt) : now;
+    const regCloses = req.body?.registrationClosesAt
+      ? new Date(req.body.registrationClosesAt)
+      : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const startsAt = req.body?.startsAt ? new Date(req.body.startsAt) : regCloses;
+
+    if (regCloses <= regOpens) {
+      res.status(400).json({ error: "موعد غلق التسجيل يجب أن يكون بعد موعد فتحه." });
+      return;
+    }
+
+    // Validate question bank availability BEFORE saving!
+    const check = await buildFrozenRoundQuestions(track, scopeType, scopeUnit, scopeLesson, questionsPerRound);
+    if (check.availableCount < questionsPerRound) {
+      res.status(400).json({
+        error: `عدد الأسئلة المتاحة (${check.availableCount}) أقل من المطلوب للجولة (${questionsPerRound}).`,
+      });
+      return;
+    }
+
+    const [created] = await db
+      .insert(tournamentsTable)
+      .values({
+        title,
+        description: String(req.body?.description || "").trim(),
+        track,
+        grade: String(req.body?.grade || "").trim(),
+        subject: String(req.body?.subject || "البرمجة والذكاء الاصطناعي").trim(),
+        format,
+        scopeType,
+        scopeUnit,
+        scopeLesson,
+        bracketSize,
+        questionsPerRound,
+        perQuestionSec,
+        roundWindowHours,
+        thirdPlaceEnabled: req.body?.thirdPlaceEnabled !== false,
+        minParticipants: Math.max(2, Number(req.body?.minParticipants) || 2),
+        maxParticipants: Math.max(bracketSize, Number(req.body?.maxParticipants) || 500),
+        rewardTitle: String(req.body?.rewardTitle || "بطل البطولة").trim(),
+        registrationOpensAt: regOpens,
+        registrationClosesAt: regCloses,
+        startsAt,
+        status: "draft",
+      })
+      .returning();
+
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: created.id,
+      actorType: "admin",
+      action: "create_draft",
+      metadata: { track, format, bracketSize, availableQuestions: check.availableCount },
+    });
+
+    res.status(201).json({ tournament: created, availableQuestions: check.availableCount });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/:id/publish (Open Registration + Notify Track Students)
+router.post("/admin/tournaments/:id/publish", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || !canTransitionTournamentStatus(t.status as TournamentStatus, "registration_open")) {
+      res.status(400).json({ error: "لا يمكن نشر هذه البطولة في حالتها الحالية." });
+      return;
+    }
+
+    await db
+      .update(tournamentsTable)
+      .set({ status: "registration_open", updatedAt: new Date() })
+      .where(eq(tournamentsTable.id, t.id));
+
+    // Notify approved students of this track only
+    const allApproved = await db
+      .select({ id: studentsTable.id, languageTrack: studentsTable.languageTrack, grade: studentsTable.grade })
+      .from(studentsTable)
+      .where(eq(studentsTable.status, "approved"));
+    const targetIds = allApproved
+      .filter((s) => getStudentTrack(s as ApprovedStudent) === t.track)
+      .map((s) => s.id);
+
+    await notifyStudentsIdempotent(
+      targetIds,
+      `بطولة جديدة مفتوحة للتسجيل: ${t.title} 🏆`,
+      `سجّل الآن في ساحة الأبطال قبل إغلاق التسجيل! الجائزة: ${t.rewardTitle}.`,
+      "info",
+    );
+
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: t.id,
+      actorType: "admin",
+      action: "publish_registration_open",
+      metadata: { notifiedCount: targetIds.length },
+    });
+
+    res.json({ ok: true, status: "registration_open", notifiedCount: targetIds.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/:id/start-qualifiers
+router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || !canTransitionTournamentStatus(t.status as TournamentStatus, "qualifiers")) {
+      res.status(400).json({ error: "لا يمكن بدء التصفيات لهذه البطولة الآن." });
+      return;
+    }
+
+    const regs = await db
+      .select({ studentId: tournamentRegistrationsTable.studentId })
+      .from(tournamentRegistrationsTable)
+      .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+    if (regs.length < t.minParticipants) {
+      res.status(400).json({
+        error: `عدد المسجلين (${regs.length}) أقل من الحد الأدنى المطلوب (${t.minParticipants}).`,
+      });
+      return;
+    }
+
+    const { questions, availableCount } = await buildFrozenRoundQuestions(
+      t.track as "ar" | "en",
+      t.scopeType,
+      t.scopeUnit,
+      t.scopeLesson,
+      t.questionsPerRound,
+    );
+    if (questions.length < t.questionsPerRound) {
+      res.status(400).json({
+        error: `بنك الأسئلة غير كافٍ: المتاح ${availableCount} والمطلوب ${t.questionsPerRound}.`,
+      });
+      return;
+    }
+
+    const now = new Date();
+    const closesAt = new Date(now.getTime() + t.roundWindowHours * 60 * 60 * 1000);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(tournamentRoundsTable)
+        .values({
+          tournamentId: t.id,
+          roundCode: "qualifiers",
+          roundOrder: 0,
+          questionSnapshot: questions,
+          opensAt: now,
+          closesAt,
+          status: "active",
+        })
+        .onConflictDoNothing();
+
+      await tx
+        .update(tournamentsTable)
+        .set({ status: "qualifiers", startsAt: now, updatedAt: now })
+        .where(eq(tournamentsTable.id, t.id));
+
+      await tx.insert(tournamentAuditLogsTable).values({
+        tournamentId: t.id,
+        actorType: "admin",
+        action: "start_qualifiers",
+        metadata: { participants: regs.length, questionsCount: questions.length, closesAt: closesAt.toISOString() },
+      });
+    });
+
+    await notifyStudentsIdempotent(
+      regs.map((r) => r.studentId),
+      `بدأت التصفيات: ${t.title} ⚔️`,
+      `لديك ${t.roundWindowHours} ساعة لإتمام جولة التصفيات (${t.questionsPerRound} سؤال). ابدأ الآن من ساحة الأبطال!`,
+      "info",
+    );
+
+    res.json({ ok: true, status: "qualifiers", participants: regs.length, closesAt });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/:id/advance-round
+router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || (t.status !== "qualifiers" && t.status !== "knockout")) {
+      res.status(400).json({ error: "البطولة ليست في مرحلة تصفيات أو إقصائيات نشطة." });
+      return;
+    }
+
+    const rounds = await db
+      .select()
+      .from(tournamentRoundsTable)
+      .where(eq(tournamentRoundsTable.tournamentId, t.id))
+      .orderBy(asc(tournamentRoundsTable.roundOrder));
+    const activeRound = rounds.find((r) => r.status === "active");
+    if (!activeRound) {
+      res.status(400).json({ error: "لا توجد جولة نشطة لإغلاقها." });
+      return;
+    }
+
+    const usedQuestionIds = new Set<number>();
+    for (const r of rounds) {
+      for (const q of r.questionSnapshot || []) {
+        if (q.questionBankId) usedQuestionIds.add(q.questionBankId);
+      }
+    }
+
+    const now = new Date();
+    const closesAt = new Date(now.getTime() + t.roundWindowHours * 60 * 60 * 1000);
+
+    // ── CASE A: Closing Qualifiers -> Generate First Knockout Bracket ──
+    if (activeRound.roundCode === "qualifiers") {
+      const regs = await db
+        .select()
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+
+      const completedRegs = regs
+        .filter((r) => Boolean(r.qualifierCompletedAt))
+        .map((r) => ({
+          ...r,
+          effectiveTimeMs: computeEffectiveTimeMs(
+            r.qualifierTimeMs,
+            (r.qualifierAnswers || []).length,
+            t.questionsPerRound,
+            t.perQuestionSec,
+          ),
+        }))
+        .sort((a, b) =>
+          compareTournamentRankings(
+            t.format as TournamentFormat,
+            { studentId: a.studentId, score: a.qualifierScore, correctCount: a.qualifierCorrectCount, effectiveTimeMs: a.effectiveTimeMs },
+            { studentId: b.studentId, score: b.qualifierScore, correctCount: b.qualifierCorrectCount, effectiveTimeMs: b.effectiveTimeMs },
+          ),
+        );
+
+      if (completedRegs.length < 2) {
+        res.status(400).json({ error: "عدد الطلاب الذين أتموا التصفيات أقل من 2 — لا يمكن توليد الشجرة." });
+        return;
+      }
+
+      const actualBracketSize: 8 | 16 = completedRegs.length >= 9 && t.bracketSize === 16 ? 16 : 8;
+      const qualifiers = completedRegs.slice(0, actualBracketSize);
+      const nonQualifiers = regs.filter((r) => !qualifiers.some((q) => q.studentId === r.studentId));
+      const firstRoundCode = getFirstKnockoutRound(actualBracketSize);
+
+      const { questions } = await buildFrozenRoundQuestions(
+        t.track as "ar" | "en",
+        t.scopeType,
+        t.scopeUnit,
+        t.scopeLesson,
+        t.questionsPerRound,
+        usedQuestionIds,
+      );
+
+      await db.transaction(async (tx) => {
+        for (let i = 0; i < qualifiers.length; i++) {
+          await tx
+            .update(tournamentRegistrationsTable)
+            .set({ seed: i + 1, qualified: true, eliminatedRound: null })
+            .where(eq(tournamentRegistrationsTable.id, qualifiers[i].id));
+        }
+        for (const nq of nonQualifiers) {
+          await tx
+            .update(tournamentRegistrationsTable)
+            .set({ qualified: false, eliminatedRound: "qualifiers" })
+            .where(eq(tournamentRegistrationsTable.id, nq.id));
+        }
+
+        await tx
+          .update(tournamentRoundsTable)
+          .set({ status: "completed", closesAt: now })
+          .where(eq(tournamentRoundsTable.id, activeRound.id));
+
+        const [nextRound] = await tx
+          .insert(tournamentRoundsTable)
+          .values({
+            tournamentId: t.id,
+            roundCode: firstRoundCode,
+            roundOrder: getRoundOrder(firstRoundCode),
+            questionSnapshot: questions,
+            opensAt: now,
+            closesAt,
+            status: "active",
+          })
+          .returning();
+
+        const pairs = buildSeededPairs(actualBracketSize);
+        for (let i = 0; i < pairs.length; i++) {
+          const [s1, s2] = pairs[i];
+          const p1 = qualifiers[s1 - 1]?.studentId ?? null;
+          const p2 = qualifiers[s2 - 1]?.studentId ?? null;
+          const isBye = (p1 !== null && p2 === null) || (p2 !== null && p1 === null);
+          await tx.insert(tournamentMatchesTable).values({
+            tournamentId: t.id,
+            roundId: nextRound.id,
+            matchOrder: i,
+            player1Id: p1,
+            player2Id: p2,
+            winnerId: isBye ? (p1 ?? p2) : null,
+            winReason: isBye ? "bye" : null,
+            status: isBye ? "completed" : p1 && p2 ? "pending" : "void",
+          });
+        }
+
+        await tx
+          .update(tournamentsTable)
+          .set({ status: "knockout", bracketSize: actualBracketSize, updatedAt: now })
+          .where(eq(tournamentsTable.id, t.id));
+
+        await tx.insert(tournamentAuditLogsTable).values({
+          tournamentId: t.id,
+          actorType: "admin",
+          action: "advance_qualifiers_to_knockout",
+          metadata: { qualified: qualifiers.length, bracketSize: actualBracketSize, firstRoundCode },
+        });
+      });
+
+      await notifyStudentsIdempotent(
+        qualifiers.map((q) => q.studentId),
+        `مبروك! تأهلت إلى ${getRoundDisplayNameAr(firstRoundCode)} 🏆`,
+        `مواجهتك في بطولة "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
+        "success",
+      );
+
+      res.json({ ok: true, nextRound: firstRoundCode, qualifiedCount: qualifiers.length });
+      return;
+    }
+
+    // ── CASE B: Closing a Knockout Round ──
+    const currentCode = activeRound.roundCode as TournamentRoundCode;
+    const [currentMatches, regs] = await Promise.all([
+      db
+        .select()
+        .from(tournamentMatchesTable)
+        .where(eq(tournamentMatchesTable.roundId, activeRound.id))
+        .orderBy(asc(tournamentMatchesTable.matchOrder)),
+      db
+        .select({ studentId: tournamentRegistrationsTable.studentId, seed: tournamentRegistrationsTable.seed })
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id)),
+    ]);
+    const seedById = new Map(regs.map((r) => [r.studentId, r.seed]));
+    const snapLen = activeRound.questionSnapshot?.length || t.questionsPerRound;
+
+    // Resolve any unresolved matches deterministically (Walkover / Double No-Show / BYE)
+    const resolvedMatches: Array<{ winnerId: number | null; loserId: number | null }> = [];
+    for (const m of currentMatches) {
+      const outcome = resolveMatchWinner({
+        format: t.format as TournamentFormat,
+        player1Id: m.player1Id,
+        player2Id: m.player2Id,
+        player1Played: Boolean(m.player1PlayedAt),
+        player2Played: Boolean(m.player2PlayedAt),
+        player1Score: m.player1Score,
+        player2Score: m.player2Score,
+        player1CorrectCount: m.player1CorrectCount,
+        player2CorrectCount: m.player2CorrectCount,
+        player1EffectiveTimeMs: computeEffectiveTimeMs(m.player1TimeMs, (m.player1Answers || []).length, snapLen, t.perQuestionSec),
+        player2EffectiveTimeMs: computeEffectiveTimeMs(m.player2TimeMs, (m.player2Answers || []).length, snapLen, t.perQuestionSec),
+        player1Seed: m.player1Id ? seedById.get(m.player1Id) : null,
+        player2Seed: m.player2Id ? seedById.get(m.player2Id) : null,
+      });
+
+      const finalWinner = m.status === "completed" ? m.winnerId : outcome.winnerId;
+      const finalReason = m.status === "completed" ? m.winReason : outcome.winReason;
+      const finalStatus = m.status === "completed" ? "completed" : outcome.status;
+      const finalLoser =
+        finalWinner && m.player1Id && m.player2Id
+          ? finalWinner === m.player1Id
+            ? m.player2Id
+            : m.player1Id
+          : null;
+
+      await db
+        .update(tournamentMatchesTable)
+        .set({ winnerId: finalWinner, winReason: finalReason, status: finalStatus, updatedAt: now })
+        .where(eq(tournamentMatchesTable.id, m.id));
+
+      if (finalLoser && currentCode !== "third_place") {
+        await db
+          .update(tournamentRegistrationsTable)
+          .set({ eliminatedRound: currentCode })
+          .where(and(eq(tournamentRegistrationsTable.tournamentId, t.id), eq(tournamentRegistrationsTable.studentId, finalLoser)));
+      }
+      resolvedMatches.push({ winnerId: finalWinner, loserId: finalLoser });
+    }
+
+    await db
+      .update(tournamentRoundsTable)
+      .set({ status: "completed", closesAt: now })
+      .where(eq(tournamentRoundsTable.id, activeRound.id));
+
+    // If this was the FINAL (or parallel third_place + final), crown champion!
+    const nextCode = getNextKnockoutRound(currentCode);
+    if (!nextCode) {
+      const finalMatch = resolvedMatches[0];
+      const championId = finalMatch?.winnerId ?? null;
+      const runnerUpId = finalMatch?.loserId ?? null;
+
+      let thirdPlaceId: number | null = null;
+      const thirdRound = rounds.find((r) => r.roundCode === "third_place");
+      if (thirdRound) {
+        const [tm] = await db
+          .select()
+          .from(tournamentMatchesTable)
+          .where(eq(tournamentMatchesTable.roundId, thirdRound.id))
+          .limit(1);
+        if (tm) {
+          const tOut = resolveMatchWinner({
+            format: t.format as TournamentFormat,
+            player1Id: tm.player1Id,
+            player2Id: tm.player2Id,
+            player1Played: Boolean(tm.player1PlayedAt),
+            player2Played: Boolean(tm.player2PlayedAt),
+            player1Score: tm.player1Score,
+            player2Score: tm.player2Score,
+            player1CorrectCount: tm.player1CorrectCount,
+            player2CorrectCount: tm.player2CorrectCount,
+            player1EffectiveTimeMs: computeEffectiveTimeMs(tm.player1TimeMs, (tm.player1Answers || []).length, snapLen, t.perQuestionSec),
+            player2EffectiveTimeMs: computeEffectiveTimeMs(tm.player2TimeMs, (tm.player2Answers || []).length, snapLen, t.perQuestionSec),
+            player1Seed: tm.player1Id ? seedById.get(tm.player1Id) : null,
+            player2Seed: tm.player2Id ? seedById.get(tm.player2Id) : null,
+          });
+          thirdPlaceId = tm.status === "completed" ? tm.winnerId : tOut.winnerId;
+          await db
+            .update(tournamentMatchesTable)
+            .set({ winnerId: thirdPlaceId, winReason: tm.winReason ?? tOut.winReason, status: tOut.status, updatedAt: now })
+            .where(eq(tournamentMatchesTable.id, tm.id));
+          await db
+            .update(tournamentRoundsTable)
+            .set({ status: "completed", closesAt: now })
+            .where(eq(tournamentRoundsTable.id, thirdRound.id));
+        }
+      }
+
+      await db
+        .insert(tournamentHallOfFameTable)
+        .values({
+          tournamentId: t.id,
+          track: t.track,
+          format: t.format,
+          tournamentTitle: t.title,
+          championId,
+          runnerUpId,
+          thirdPlaceId,
+          championTitle: t.rewardTitle,
+          totalParticipants: regs.length,
+          crownedAt: now,
+        })
+        .onConflictDoNothing();
+
+      await db.update(tournamentsTable).set({ status: "completed", updatedAt: now }).where(eq(tournamentsTable.id, t.id));
+
+      if (championId) {
+        await notifyStudentsIdempotent(
+          [championId],
+          `مبروك يا بطل! تُوّجت بلقب ${t.title} 🥇`,
+          `تم تسجيل اسمك في قاعة الأبطال (Hall of Fame) بلقب "${t.rewardTitle}"!`,
+          "success",
+        );
+      }
+
+      res.json({ ok: true, status: "completed", championId, runnerUpId, thirdPlaceId });
+      return;
+    }
+
+    // Generate next knockout round matches
+    const { questions } = await buildFrozenRoundQuestions(
+      t.track as "ar" | "en",
+      t.scopeType,
+      t.scopeUnit,
+      t.scopeLesson,
+      t.questionsPerRound,
+      usedQuestionIds,
+    );
+
+    const [nextRound] = await db
+      .insert(tournamentRoundsTable)
+      .values({
+        tournamentId: t.id,
+        roundCode: nextCode,
+        roundOrder: getRoundOrder(nextCode),
+        questionSnapshot: questions,
+        opensAt: now,
+        closesAt,
+        status: "active",
+      })
+      .returning();
+
+    const advancingIds: number[] = [];
+    for (let i = 0; i < resolvedMatches.length; i += 2) {
+      const p1 = resolvedMatches[i]?.winnerId ?? null;
+      const p2 = resolvedMatches[i + 1]?.winnerId ?? null;
+      if (p1) advancingIds.push(p1);
+      if (p2) advancingIds.push(p2);
+      const isBye = (p1 !== null && p2 === null) || (p2 !== null && p1 === null);
+      await db.insert(tournamentMatchesTable).values({
+        tournamentId: t.id,
+        roundId: nextRound.id,
+        matchOrder: Math.floor(i / 2),
+        player1Id: p1,
+        player2Id: p2,
+        winnerId: isBye ? (p1 ?? p2) : null,
+        winReason: isBye ? "bye" : null,
+        status: isBye ? "completed" : p1 && p2 ? "pending" : "void",
+      });
+    }
+
+    // Parallel 3rd-place match when advancing from Semi-Finals to Final
+    if (currentCode === "sf" && t.thirdPlaceEnabled && resolvedMatches.length >= 2) {
+      const l1 = resolvedMatches[0]?.loserId ?? null;
+      const l2 = resolvedMatches[1]?.loserId ?? null;
+      if (l1 || l2) {
+        const [thirdRound] = await db
+          .insert(tournamentRoundsTable)
+          .values({
+            tournamentId: t.id,
+            roundCode: "third_place",
+            roundOrder: getRoundOrder("third_place"),
+            questionSnapshot: questions,
+            opensAt: now,
+            closesAt,
+            status: "active",
+          })
+          .returning();
+        const isBye = (l1 !== null && l2 === null) || (l2 !== null && l1 === null);
+        await db.insert(tournamentMatchesTable).values({
+          tournamentId: t.id,
+          roundId: thirdRound.id,
+          matchOrder: 0,
+          player1Id: l1,
+          player2Id: l2,
+          winnerId: isBye ? (l1 ?? l2) : null,
+          winReason: isBye ? "bye" : null,
+          status: isBye ? "completed" : "pending",
+        });
+      }
+    }
+
+    await notifyStudentsIdempotent(
+      advancingIds,
+      `تأهلت إلى ${getRoundDisplayNameAr(nextCode)} 🏆`,
+      `مواجهتك القادمة في "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
+      "success",
+    );
+
+    res.json({ ok: true, nextRound: nextCode, advancingCount: advancingIds.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/:id/cancel
+router.post("/admin/tournaments/:id/cancel", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || "إلغاء من الإدارة").trim();
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || !canTransitionTournamentStatus(t.status as TournamentStatus, "cancelled")) {
+      res.status(400).json({ error: "لا يمكن إلغاء هذه البطولة." });
+      return;
+    }
+
+    await db.update(tournamentsTable).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tournamentsTable.id, t.id));
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: t.id,
+      actorType: "admin",
+      action: "cancel",
+      reason,
+    });
+
+    res.json({ ok: true, status: "cancelled" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/admin/tournaments/matches/:matchId/override
+router.post("/admin/tournaments/matches/:matchId/override", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const matchId = Number(req.params.matchId);
+    const winnerId = Number(req.body?.winnerId);
+    const reason = String(req.body?.reason || "").trim();
+    if (!reason) {
+      res.status(400).json({ error: "يجب ذكر سبب التدخل الإداري." });
+      return;
+    }
+
+    const [m] = await db.select().from(tournamentMatchesTable).where(eq(tournamentMatchesTable.id, matchId)).limit(1);
+    if (!m || (winnerId !== m.player1Id && winnerId !== m.player2Id)) {
+      res.status(400).json({ error: "الفائز المختار ليس ضمن طرفي المباراة." });
+      return;
+    }
+
+    await db
+      .update(tournamentMatchesTable)
+      .set({ winnerId, winReason: "admin_override", status: "completed", updatedAt: new Date() })
+      .where(eq(tournamentMatchesTable.id, m.id));
+
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: m.tournamentId,
+      actorType: "admin",
+      action: "match_override",
+      reason,
+      metadata: { matchId: m.id, winnerId },
+    });
+
+    res.json({ ok: true, matchId: m.id, winnerId });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
