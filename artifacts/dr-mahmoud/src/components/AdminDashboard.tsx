@@ -81,6 +81,7 @@ import {
   QrCode,
   Printer,
   Bot,
+  Trophy,
 } from "lucide-react";
 import { AdminLaunchpadView } from "./admin/dashboard/AdminLaunchpadView";
 import { AdminMonitorAgentTab } from "./admin/dashboard/AdminMonitorAgentTab";
@@ -268,6 +269,7 @@ export function parseAdminUrl(pathname: string, search = ""): { activeTab: Admin
       return { activeTab: "student-analytics", learningSubTab: "students" };
     case "duels-analytics":
     case "duels":
+    case "tournaments":
       return { activeTab: "duels-analytics", learningSubTab: "students" };
     case "guest-challengers":
     case "guests":
@@ -345,6 +347,11 @@ export default function AdminDashboard() {
   }, []);
 
   const [activeTab, setActiveTabState] = useState<AdminTopTab>(initialRoute?.activeTab || "hub");
+  const [duelsInitialSubView, setDuelsInitialSubView] = useState<"analytics" | "tournaments">(() =>
+    typeof window !== "undefined" && window.location.pathname.toLowerCase().includes("/tournaments")
+      ? "tournaments"
+      : "analytics",
+  );
   const [learningSubTab, setLearningSubTabState] = useState<AdminLearningTab>(initialRoute?.learningSubTab || "students");
   const [isExpressExamOpen, setIsExpressExamOpen] = useState(false);
 
@@ -1962,6 +1969,22 @@ export default function AdminDashboard() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDuelsInitialSubView("tournaments");
+                handleTabChange("duels-analytics");
+              }}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                activeTab === "duels-analytics" && duelsInitialSubView === "tournaments"
+                  ? "bg-[#0B1736] text-[#F4B740] border-[#F4B740]/50"
+                  : "bg-[#0B1736]/90 text-[#F4B740] border-[#F4B740]/30 hover:bg-[#0B1736]"
+              }`}
+              aria-label="إدارة البطولات — ساحة الأبطال"
+              title="إدارة البطولات (ساحة الأبطال)"
+            >
+              <Trophy className="w-4 h-4" />
+            </button>
             {adminRole === "superadmin" && (
               <button
                 type="button"
@@ -2113,6 +2136,24 @@ export default function AdminDashboard() {
                 >
                   <Users className="w-3.5 h-3.5 text-emerald-600" />
                   <span>الطلاب</span>
+                </button>
+
+                {/* 5. Champions Arena — Tournaments Quick Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuelsInitialSubView("tournaments");
+                    handleTabChange("duels-analytics");
+                  }}
+                  className={`px-3 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer border shadow-xs ${
+                    activeTab === "duels-analytics" && duelsInitialSubView === "tournaments"
+                      ? "bg-[#0B1736] text-[#F4B740] border-[#F4B740]/60 ring-2 ring-[#F4B740]/25"
+                      : "bg-[#0B1736] hover:bg-[#10214a] text-[#F4B740] border-[#F4B740]/35"
+                  }`}
+                  title="ساحة الأبطال — إدارة البطولات الدورية"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#F4B740]" />
+                  <span>البطولات</span>
                 </button>
 
                 {adminRole === "superadmin" && (
@@ -2277,7 +2318,9 @@ export default function AdminDashboard() {
                 />
               )}
               {activeTab === "student-analytics" && <StudentAnalyticsTab />}
-              {activeTab === "duels-analytics" && <DuelsAnalyticsTab />}
+              {activeTab === "duels-analytics" && (
+                <DuelsAnalyticsTab initialSubView={duelsInitialSubView} />
+              )}
           {activeTab === "guest-challengers" && <GuestChallengersTab />}
           {activeTab === "diagnostic-analytics" && <DiagnosticAdminTab />}
           {activeTab === "platform-reviews" && <PlatformReviewsAdminTab />}

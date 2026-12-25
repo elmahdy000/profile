@@ -150,8 +150,13 @@ interface DuelsAnalyticsResponse {
   }>;
 }
 
-export const DuelsAnalyticsTab: React.FC = () => {
-  const [subView, setSubView] = useState<"analytics" | "tournaments">("analytics");
+export const DuelsAnalyticsTab: React.FC<{ initialSubView?: "analytics" | "tournaments" }> = ({
+  initialSubView = "analytics",
+}) => {
+  const [subView, setSubView] = useState<"analytics" | "tournaments">(initialSubView);
+  useEffect(() => {
+    setSubView(initialSubView);
+  }, [initialSubView]);
   const [track, setTrack] = useState<"all" | "ar" | "en">("all");
   const [stuckTrackFilter, setStuckTrackFilter] = useState<"all" | "ar" | "en">("all");
   const [subject, setSubject] = useState<string>("");

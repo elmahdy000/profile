@@ -111,6 +111,10 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   };
 
   const runAction = async (id: number, action: "publish" | "start-qualifiers" | "advance-round" | "cancel", okMsg: string) => {
+    if (action === "cancel") {
+      const ok = window.confirm("هل أنت متأكد من إلغاء هذه البطولة؟ لا يمكن التراجع عن الإلغاء.");
+      if (!ok) return;
+    }
     setBusyId(id);
     try {
       await adminApi(`/api/admin/tournaments/${id}/${action}`, { method: "POST" });

@@ -719,7 +719,7 @@ router.post("/learning/tournaments/:id/register", requireStudent, async (req, re
     if (inserted.length > 0) {
       await notifyStudentsIdempotent(
         [student.id],
-        `تم تسجيلك في ${t.title} 🏆`,
+        `تم تسجيلك في ${t.title}`,
         `تم تأكيد تسجيلك بنجاح! ستبدأ التصفيات بعد إغلاق التسجيل مباشرةً.`,
         "success",
       );
@@ -868,7 +868,11 @@ router.post("/learning/tournaments/:id/answer-qualifier", requireStudent, async 
 
     const q = snapshot[canonicalIdx];
     const optOrder = reg.qualifierOptionOrders[displayIndex] ?? [];
-    const canonicalSelected = optOrder[selectedDisplayOption] ?? -1;
+    if (!Number.isInteger(selectedDisplayOption) || selectedDisplayOption < 0 || selectedDisplayOption >= optOrder.length) {
+      res.status(400).json({ error: "الاختيار غير صالح." });
+      return;
+    }
+    const canonicalSelected = optOrder[selectedDisplayOption];
     const isCorrect = canonicalSelected === q.correctIndex;
 
     const allowedMs = t.perQuestionSec * 1000;
@@ -1054,7 +1058,11 @@ router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, asy
 
     const q = snapshot[canonicalIdx];
     const optOrder = optOrders[displayIndex] ?? [];
-    const canonicalSelected = optOrder[selectedDisplayOption] ?? -1;
+    if (!Number.isInteger(selectedDisplayOption) || selectedDisplayOption < 0 || selectedDisplayOption >= optOrder.length) {
+      res.status(400).json({ error: "الاختيار غير صالح." });
+      return;
+    }
+    const canonicalSelected = optOrder[selectedDisplayOption];
     const isCorrect = canonicalSelected === q.correctIndex;
 
     const allowedMs = t.perQuestionSec * 1000;
@@ -1304,7 +1312,7 @@ router.post("/admin/tournaments/:id/publish", requireAdmin, async (req, res, nex
 
     await notifyStudentsIdempotent(
       targetIds,
-      `بطولة جديدة مفتوحة للتسجيل: ${t.title} 🏆`,
+      `بطولة جديدة مفتوحة للتسجيل: ${t.title}`,
       `سجّل الآن في ساحة الأبطال قبل إغلاق التسجيل! الجائزة: ${t.rewardTitle}.`,
       "info",
     );
@@ -1390,7 +1398,7 @@ router.post("/admin/tournaments/:id/start-qualifiers", requireAdmin, async (req,
 
     await notifyStudentsIdempotent(
       regs.map((r) => r.studentId),
-      `بدأت التصفيات: ${t.title} ⚔️`,
+      `بدأت التصفيات: ${t.title}`,
       `لديك ${t.roundWindowHours} ساعة لإتمام جولة التصفيات (${t.questionsPerRound} سؤال). ابدأ الآن من ساحة الأبطال!`,
       "info",
     );
@@ -1543,7 +1551,7 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
 
       await notifyStudentsIdempotent(
         qualifiers.map((q) => q.studentId),
-        `مبروك! تأهلت إلى ${getRoundDisplayNameAr(firstRoundCode)} 🏆`,
+        `مبروك! تأهلت إلى ${getRoundDisplayNameAr(firstRoundCode)}`,
         `مواجهتك في بطولة "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
         "success",
       );
@@ -1680,7 +1688,7 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
       if (championId) {
         await notifyStudentsIdempotent(
           [championId],
-          `مبروك يا بطل! تُوّجت بلقب ${t.title} 🥇`,
+          `مبروك يا بطل! تُوّجت بلقب ${t.title}`,
           `تم تسجيل اسمك في قاعة الأبطال (Hall of Fame) بلقب "${t.rewardTitle}"!`,
           "success",
         );
@@ -1765,7 +1773,7 @@ router.post("/admin/tournaments/:id/advance-round", requireAdmin, async (req, re
 
     await notifyStudentsIdempotent(
       advancingIds,
-      `تأهلت إلى ${getRoundDisplayNameAr(nextCode)} 🏆`,
+      `تأهلت إلى ${getRoundDisplayNameAr(nextCode)}`,
       `مواجهتك القادمة في "${t.title}" جاهزة الآن! لديك ${t.roundWindowHours} ساعة لإنهاء المباراة.`,
       "success",
     );
