@@ -57,6 +57,23 @@ const pages = [
   },
 ];
 
+const SR_ONLY_STYLE =
+  "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
+
+function buildBootShell(seoInnerHtml) {
+  return (
+    `<div id="root">` +
+    `<div dir="rtl" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#F8FAFC;font-family:Cairo,sans-serif;padding:24px;text-align:center">` +
+    `<div style="width:44px;height:44px;border-radius:50%;border:3.5px solid #E2E8F0;border-top-color:#2563EB;animation:agySpin .8s linear infinite;margin-bottom:14px"></div>` +
+    `<div style="font-size:15px;font-weight:800;color:#0B1533">منصة د. محمود المهدي</div>` +
+    `<div style="font-size:12px;font-weight:600;color:#64748B;margin-top:4px">جاري تحضير المنصة...</div>` +
+    `<style>@keyframes agySpin{to{transform:rotate(360deg)}}</style>` +
+    `</div>` +
+    `<main dir="rtl" style="${SR_ONLY_STYLE}">${seoInnerHtml}</main>` +
+    `</div>`
+  );
+}
+
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 function swap(html, pattern, replacement) {
@@ -80,7 +97,7 @@ function render(p) {
   h = swap(h, /<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${img}" />`);
   const inner = [`<h1>${esc(p.h1)}</h1>`, ...p.body.map(([t, x]) => `<${t}>${esc(x)}</${t}>`),
     `<p><a href="${SITE}/">الرئيسية</a></p>`].join("");
-  h = swap(h, /<div id="root"><\/div>/, `<div id="root"><main dir="rtl" style="max-width:720px;margin:0 auto;padding:24px;font-family:Cairo,sans-serif">${inner}</main></div>`);
+  h = swap(h, /<div id="root"><\/div>/, buildBootShell(inner));
   return h;
 }
 
@@ -91,11 +108,13 @@ for (const p of pages) {
   console.log(`Generated SEO entry: dist/public/${p.route}/index.html`);
 }
 
-// Home page: add real text inside #root too (keeps its own head).
+// Home page: branded boot loader + screen-reader/SEO text inside #root.
 const home = swap(
   sourceHtml,
   /<div id="root"><\/div>/,
-  `<div id="root"><main dir="rtl" style="max-width:720px;margin:0 auto;padding:24px;font-family:Cairo,sans-serif"><h1>د. محمود المهدي | مدرس برمجة البكالوريا المصرية أونلاين</h1><p>شرح وتأسيس البرمجة لطلاب البكالوريا المصرية أولى وثانية ثانوي، حصص أونلاين لكل محافظات مصر وحضوريًا في الزقازيق.</p></main></div>`,
+  buildBootShell(
+    `<h1>د. محمود المهدي | مدرس برمجة البكالوريا المصرية أونلاين</h1><p>شرح وتأسيس البرمجة لطلاب البكالوريا المصرية أولى وثانية ثانوي، حصص أونلاين لكل محافظات مصر وحضوريًا في الزقازيق.</p>`,
+  ),
 );
 await writeFile(resolve(outputRoot, "index.html"), home, "utf8");
 

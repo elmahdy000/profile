@@ -407,6 +407,14 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      window.addEventListener("vite:preloadError", function () {
+        if (!sessionStorage.getItem("__agy_chunk_reload")) {
+          sessionStorage.setItem("__agy_chunk_reload", "1");
+          window.location.reload();
+        }
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
