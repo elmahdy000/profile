@@ -14,7 +14,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed top-4 right-4 z-[100] flex max-h-screen w-full flex-col gap-2 p-0 sm:max-w-[420px]",
+      "fixed inset-x-3 top-3 z-[100] flex max-h-screen flex-col gap-2 p-0 sm:inset-x-auto sm:top-4 sm:right-4 sm:w-full sm:max-w-[390px]",
       className
     )}
     {...props}
@@ -96,7 +96,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-lg p-1 text-foreground/40 opacity-0 transition-all hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 group-[.destructive]:text-red-400 group-[.destructive]:hover:text-red-600",
+      "absolute left-2 top-2 rounded-lg p-1 text-foreground/50 opacity-75 sm:opacity-0 transition-all hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring group-hover:opacity-100 group-[.destructive]:text-red-400 group-[.destructive]:hover:text-red-600",
       className
     )}
     toast-close=""

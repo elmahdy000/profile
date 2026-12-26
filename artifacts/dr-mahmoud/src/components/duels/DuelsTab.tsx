@@ -104,6 +104,13 @@ import type {
   DuelResultResponse,
 } from "./types";
 
+type IncomingChallengeInfo = {
+  duelId: number;
+  challengerName: string;
+  unit: string;
+  lesson: string;
+};
+
 type DuelsView = "map" | "lobby" | "arena" | "result" | "leaderboard" | "history" | "report" | "achievements" | "tug_of_war" | "fill_blank" | "matching_game" | "tournaments";
 
 const ARABIC_OPTION_LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
@@ -405,12 +412,17 @@ export function DuelsTab({
   const [hubAvailableCount, setHubAvailableCount] = useState<number>(0);
   const [loadingHubPeers, setLoadingHubPeers] = useState<boolean>(false);
   const [hubChallengeLessonKey, setHubChallengeLessonKey] = useState<string>("");
-  const [incomingChallenge, setIncomingChallenge] = useState<{
-    duelId: number;
-    challengerName: string;
-    unit: string;
-    lesson: string;
-  } | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallengeInfo | null>(null);
+  const [queuedChallenges, setQueuedChallenges] = useState<IncomingChallengeInfo[]>([]);
+  const incomingChallengeRef = useRef<IncomingChallengeInfo | null>(null);
+  incomingChallengeRef.current = incomingChallenge;
+  // Promote the next waiting challenge automatically when the current one is gone
+  useEffect(() => {
+    if (!incomingChallenge && queuedChallenges.length > 0) {
+      setIncomingChallenge(queuedChallenges[0]);
+      setQueuedChallenges(queuedChallenges.slice(1));
+    }
+  }, [incomingChallenge, queuedChallenges]);
   const [outgoingChallenges, setOutgoingChallenges] = useState<
     Array<{
       duelId: number;
@@ -773,16 +785,21 @@ export function DuelsTab({
         if (isActivelyInGameRef.current) {
           return;
         }
-        setIncomingChallenge({
+        const incoming: IncomingChallengeInfo = {
           duelId: Number(evt.payload.duelId),
           challengerName: String(evt.payload.challengerName || "منافس"),
           unit: String(evt.payload.unit || ""),
           lesson: String(evt.payload.lesson || ""),
-        });
-        toast({
-          title: "تحدي جديد وصلك الآن",
-          description: `${evt.payload.challengerName} يتحداك في ${evt.payload.lesson}`,
-        });
+        };
+        const current = incomingChallengeRef.current;
+        if (current && current.duelId !== incoming.duelId) {
+          // Never overwrite the challenge the student is looking at: queue the new one quietly
+          setQueuedChallenges((prev) =>
+            prev.some((c) => c.duelId === incoming.duelId) ? prev : [...prev, incoming],
+          );
+        } else {
+          setIncomingChallenge(incoming);
+        }
       } else if (evt.payload?.isGroupBattle) {
         if (evt.type === "duel:declined") {
           toast({ title: "تم إلغاء البطولة الجماعية من صاحب الغرفة" });
@@ -873,6 +890,7 @@ export function DuelsTab({
         if (declinedId > 0) {
           setOutgoingChallenges((prev) => prev.filter((c) => c.duelId !== declinedId));
           setIncomingChallenge((prev) => (prev && prev.duelId === declinedId ? null : prev));
+          setQueuedChallenges((prev) => prev.filter((c) => c.duelId !== declinedId));
         } else {
           setOutgoingChallenges([]);
         }
@@ -896,6 +914,21 @@ export function DuelsTab({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  // Respond immediately to notification clicks (even when already inside DuelsTab)
+  useEffect(() => {
+    const onNav = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ subview?: string }>).detail;
+      if (detail?.subview === "tournaments") {
+        setView("tournaments");
+      } else {
+        setView("map");
+        void loadOverview(selectedSubject || undefined);
+      }
+    };
+    window.addEventListener("duels:navigate", onNav);
+    return () => window.removeEventListener("duels:navigate", onNav);
+  }, [loadOverview, selectedSubject]);
 
   const loadHubPeers = useCallback(
     async (queryText = hubPeerQuery, subj = selectedSubject || overview?.activeSubject || "") => {
@@ -2260,6 +2293,7 @@ export function DuelsTab({
         { method: "POST" },
       );
       setIncomingChallenge(null);
+      setQueuedChallenges([]);
       if (acceptRes?.status && acceptRes.status !== "active") {
         void loadOverview(activeSubject || undefined);
         toast({
@@ -2845,6 +2879,11 @@ export function DuelsTab({
                 {incomingChallenge.unit ? `${incomingChallenge.unit} · ` : ""}
                 {incomingChallenge.lesson}
               </p>
+              {queuedChallenges.length > 0 && (
+                <p className="text-[11px] font-bold text-[#2563EB] mt-1">
+                  + {queuedChallenges.length} تحديات تانية مستنية بعد القرار ده
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">

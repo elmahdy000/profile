@@ -258,10 +258,71 @@ async function cropAvatar(file: File): Promise<Blob> {
 }
 
 
+const GROUPED_CHALLENGES_ID = -999;
+
+export function isChallengeNotification(n: { title: string; message?: string; type?: string | null }): boolean {
+  const type = (n.type || "").toLowerCase();
+  if (!type.startsWith("duel")) return false;
+  return /تحدي|تحدى|يتحداك|مبارزة/.test(n.title || "");
+}
+
+let lastNotifSoundAt = 0;
+let lastLearningRefreshAt = 0;
+const notifToastState: {
+  handle: ReturnType<typeof toast> | null;
+  count: number;
+  lastAt: number;
+} = { handle: null, count: 0, lastAt: 0 };
+
+function shortNotifText(text: string, max = 90): string {
+  const flat = String(text || "").replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+// Shows ONE quiet toast; further notifications within 8s update the same toast instead of stacking.
+function showCoalescedNotificationToast(
+  notif: { id: number; title: string; message: string; type?: string | null },
+  openOne: () => void,
+  openAll: () => void,
+) {
+  const now = Date.now();
+  if (notifToastState.handle && now - notifToastState.lastAt < 8000) {
+    notifToastState.count += 1;
+    notifToastState.lastAt = now;
+    notifToastState.handle.update({
+      id: notifToastState.handle.id,
+      open: true,
+      title: `عندك ${notifToastState.count} إشعارات جديدة`,
+      description: "اضغط هنا لفتح قائمة الإشعارات",
+      onClick: openAll,
+      action: (
+        <ToastAction altText="الإشعارات" onClick={openAll}>
+          افتح الإشعارات
+        </ToastAction>
+      ),
+    });
+    return;
+  }
+  notifToastState.count = 1;
+  notifToastState.lastAt = now;
+  const target = getNotificationTarget(notif);
+  notifToastState.handle = toast({
+    title: shortNotifText(notif.title, 60),
+    description: shortNotifText(notif.message, 90),
+    onClick: openOne,
+    action: (
+      <ToastAction altText="فتح" onClick={openOne}>
+        {target.label}
+      </ToastAction>
+    ),
+  });
+}
+
 export function getNotificationTarget(notification: { title: string; message: string; type?: string | null }): {
   tab: "dashboard" | "next-session" | "lessons" | "essay-exams" | "summaries" | "files" | "quizzes" | "homework" | "self-assessment" | "duels" | "profile" | "external";
   label: string;
   url?: string;
+  subview?: "tournaments";
 } {
   const type = (notification.type || "").toLowerCase();
   const titleMsg = (notification.title + " " + notification.message).toLowerCase();
@@ -285,10 +346,17 @@ export function getNotificationTarget(notification: { title: string; message: st
 
   // 2.2. Duels & Challenges (must run BEFORE "درس" / "أسئلة" checks so challenge text routes to Duels)
   if (
-    type.startsWith("duel") ||
-    type === "challenge" ||
+    type === "tournament_guide" ||
     titleMsg.includes("ساحة الأبطال") ||
     titleMsg.includes("بطولة") ||
+    titleMsg.includes("التصفيات") ||
+    titleMsg.includes("كأس التفوق")
+  ) {
+    return { tab: "duels", label: "ساحة الأبطال", subview: "tournaments" };
+  }
+  if (
+    type.startsWith("duel") ||
+    type === "challenge" ||
     titleMsg.includes("تحدي") ||
     titleMsg.includes("تحدى") ||
     titleMsg.includes("يتحداك") ||
@@ -296,7 +364,7 @@ export function getNotificationTarget(notification: { title: string; message: st
     titleMsg.includes("ساحة التحدي") ||
     titleMsg.includes("ساحة الألعاب")
   ) {
-    return { tab: "duels", label: "ساحة التحدي ⚔️" };
+    return { tab: "duels", label: "ساحة التحدي" };
   }
 
   // 2.5. Next Session (الحصة الجاية)
@@ -632,6 +700,7 @@ export function StudentPlatform() {
   const [copiedCode, setCopiedCode] = useState(false);
   const latestNotificationIdRef = useRef(0);
   const handleNotificationClickRef = useRef<(n: StudentNotification) => void>(() => {});
+  const openNotificationsRef = useRef<() => void>(() => {});
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [eduLesson,setEduLesson]=useState<{unit?:string;lesson?:string}>();
   const openEduCoach=useCallback((unit?:string,lesson?:string)=>{
@@ -1793,8 +1862,15 @@ export function StudentPlatform() {
         if (latestId) latestNotificationIdRef.current = latestId;
         const notif: StudentNotification | undefined = payload.notification;
 
-        playNotificationSound();
-        void loadLearningData();
+        const nowTs = Date.now();
+        if (nowTs - lastNotifSoundAt > 4000) {
+          lastNotifSoundAt = nowTs;
+          playNotificationSound();
+        }
+        if (nowTs - lastLearningRefreshAt > 5000) {
+          lastLearningRefreshAt = nowTs;
+          void loadLearningData();
+        }
 
         if (notif && notif.title) {
           // Prepend to notifications list
@@ -1803,20 +1879,11 @@ export function StudentPlatform() {
             return [notif, ...prev];
           });
 
-          const target = getNotificationTarget(notif);
-          toast({
-            title: `🔔 ${notif.title}`,
-            description: notif.message,
-            action: (
-              <ToastAction
-                altText="فتح"
-                onClick={() => handleNotificationClickRef.current(notif)}
-              >
-                {target.label} ←
-              </ToastAction>
-            ),
-            onClick: () => handleNotificationClickRef.current(notif),
-          });
+          showCoalescedNotificationToast(
+            notif,
+            () => handleNotificationClickRef.current(notif),
+            () => openNotificationsRef.current(),
+          );
 
           // Also trigger browser OS notification if window is minimized or inactive
           if (
@@ -1832,26 +1899,6 @@ export function StudentPlatform() {
               });
             } catch {}
           }
-        } else {
-          toast({
-            title: "تحديث جديد متاح 🚀",
-            description: "تم تحديث محتوى الحساب والدروس الآن.",
-            action: (
-              <ToastAction
-                altText="مشاهدة الدروس"
-                onClick={() => {
-                  setTab("lessons");
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-              >
-                مشاهدة الدروس ←
-              </ToastAction>
-            ),
-            onClick: () => {
-              setTab("lessons");
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            },
-          });
         }
       } catch {}
     };
@@ -1925,27 +1972,26 @@ export function StudentPlatform() {
 
         const rows = await api<StudentNotification[]>("/api/learning/notifications");
         const latestId = Math.max(0, ...rows.map((item) => item.id));
-        if (latestNotificationIdRef.current > 0 && latestId > latestNotificationIdRef.current) {
+        const prevLatestId = latestNotificationIdRef.current;
+        if (prevLatestId > 0 && latestId > prevLatestId) {
           latestNotificationIdRef.current = latestId;
           setNotifications(rows);
-          playNotificationSound();
-          void loadLearningData();
-          const newest = rows[0];
-          if (newest) {
-            const target = getNotificationTarget(newest);
-            toast({
-              title: `🔔 ${newest.title}`,
-              description: newest.message,
-              action: (
-                <ToastAction
-                  altText="فتح"
-                  onClick={() => handleNotificationClickRef.current(newest)}
-                >
-                  {target.label} ←
-                </ToastAction>
-              ),
-              onClick: () => handleNotificationClickRef.current(newest),
-            });
+          const nowTs = Date.now();
+          if (nowTs - lastNotifSoundAt > 4000) {
+            lastNotifSoundAt = nowTs;
+            playNotificationSound();
+          }
+          if (nowTs - lastLearningRefreshAt > 5000) {
+            lastLearningRefreshAt = nowTs;
+            void loadLearningData();
+          }
+          const freshRows = rows.filter((r) => r.id > prevLatestId && !r.readAt).slice(0, 5).reverse();
+          for (const fresh of freshRows) {
+            showCoalescedNotificationToast(
+              fresh,
+              () => handleNotificationClickRef.current(fresh),
+              () => openNotificationsRef.current(),
+            );
           }
         } else {
           latestNotificationIdRef.current = latestId;
@@ -2029,8 +2075,21 @@ export function StudentPlatform() {
     }
   };
 
+  const markGroupedChallengesRead = () => {
+    const group = notifications.filter((n) => !n.readAt && isChallengeNotification(n));
+    const ids = new Set(group.map((n) => n.id));
+    setNotifications((current) => current.filter((n) => !ids.has(n.id)));
+    group.forEach((n) => {
+      void api(`/api/learning/notifications/${n.id}/read`, { method: "PATCH" }).catch(() => undefined);
+    });
+  };
+
   const handleNotificationClick = (notification: StudentNotification) => {
-    void markNotificationRead(notification);
+    if (notification.id === GROUPED_CHALLENGES_ID) {
+      markGroupedChallengesRead();
+    } else {
+      void markNotificationRead(notification);
+    }
     setShowNotifications(false);
 
     const target = getNotificationTarget(notification);
@@ -2045,12 +2104,40 @@ export function StudentPlatform() {
 
     if (target.tab !== "external") {
       setTab(target.tab);
+      if (target.tab === "duels") {
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("duels:navigate", { detail: { subview: target.subview ?? "map" } }),
+          );
+        }, 50);
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
   handleNotificationClickRef.current = handleNotificationClick;
+  openNotificationsRef.current = () => setShowNotifications(true);
 
   const unreadNotifications = notifications.filter((item) => !item.readAt).length;
+
+  // Group several pending challenges into ONE calm row so the bell never floods the student
+  const pendingChallengeNotifs = notifications.filter((n) => !n.readAt && isChallengeNotification(n));
+  const displayNotifications: StudentNotification[] =
+    pendingChallengeNotifs.length > 1
+      ? [
+          {
+            id: GROUPED_CHALLENGES_ID,
+            title: `عندك ${pendingChallengeNotifs.length} تحديات مستنية ردك`,
+            message: pendingChallengeNotifs
+              .slice(0, 3)
+              .map((n) => shortNotifText(n.message || n.title, 60))
+              .join("\n"),
+            type: "duel",
+            createdAt: pendingChallengeNotifs[0].createdAt,
+            readAt: null,
+          } as StudentNotification,
+          ...notifications.filter((n) => !pendingChallengeNotifs.includes(n)),
+        ]
+      : notifications;
 
   const copyStudentCode = () => {
     if (!student?.accessCode) return;
@@ -2574,13 +2661,13 @@ export function StudentPlatform() {
                       )}
 
                       <div className="max-h-80 overflow-y-auto p-1.5 space-y-1">
-                        {notifications.length === 0 ? (
+                        {displayNotifications.length === 0 ? (
                           <div className="py-8 text-center text-muted-foreground space-y-1">
                             <CheckCircle2 className="h-6 w-6 mx-auto text-emerald-500/70" />
                             <p className="text-[13px] font-semibold text-foreground">مفيش إشعارات جديدة</p>
                             <p className="text-[11px]">تم قراءة ومراجعة جميع التنبيهات</p>
                           </div>
-                        ) : notifications.map((notification) => {
+                        ) : displayNotifications.map((notification) => {
                           const target = getNotificationTarget(notification);
                           const isTrophy = notification.type === "tournament_guide";
                           const isDuel = target.tab === "duels";
@@ -2608,7 +2695,7 @@ export function StudentPlatform() {
                                   />
                                 ) : (
                                   <span
-                                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full animate-pulse ${
+                                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
                                       isDuel ? "bg-emerald-500" : "bg-blue-600"
                                     }`}
                                   />
@@ -2623,7 +2710,7 @@ export function StudentPlatform() {
                                   </strong>
                                   <span
                                     className={`block text-[11.5px] leading-5 break-words whitespace-pre-line ${
-                                      isTrophy ? "text-slate-200 line-clamp-3" : "text-muted-foreground"
+                                      isTrophy ? "text-slate-200 line-clamp-3" : "text-muted-foreground line-clamp-2"
                                     }`}
                                   >
                                     <bdi>{notification.message}</bdi>
@@ -2656,7 +2743,11 @@ export function StudentPlatform() {
                                 title="إخفاء الإشعار"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  void markNotificationRead(notification);
+                                  if (notification.id === GROUPED_CHALLENGES_ID) {
+                                    markGroupedChallengesRead();
+                                  } else {
+                                    void markNotificationRead(notification);
+                                  }
                                 }}
                                 className={`grid h-6 w-6 place-items-center rounded-lg transition-colors shrink-0 ${
                                   isTrophy
