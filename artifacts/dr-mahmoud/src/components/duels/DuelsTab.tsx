@@ -921,8 +921,12 @@ export function DuelsTab({
     void loadOverview();
   }, [loadOverview]);
 
-  // Respond immediately to notification clicks (even when already inside DuelsTab)
+  // Respond immediately to notification clicks (even when already inside DuelsTab or lazy-mounted)
   useEffect(() => {
+    if (typeof window !== "undefined" && (window as any).__pendingDuelsSubview === "tournaments") {
+      (window as any).__pendingDuelsSubview = null;
+      setView("tournaments");
+    }
     const onNav = (evt: Event) => {
       const detail = (evt as CustomEvent<{ subview?: string; tournamentId?: number | null }>).detail;
       if (detail?.subview === "tournaments") {

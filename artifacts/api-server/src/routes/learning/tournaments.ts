@@ -3331,7 +3331,7 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
       return;
     }
 
-    const [regs, rounds, matches] = await Promise.all([
+    const [regs, rounds, matches, hofRows] = await Promise.all([
       db
         .select()
         .from(tournamentRegistrationsTable)
@@ -3346,13 +3346,20 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
         .select()
         .from(tournamentMatchesTable)
         .where(eq(tournamentMatchesTable.tournamentId, t.id))
-        .orderBy(asc(tournamentMatchesTable.matchOrder)),
+        .orderBy(asc(tournamentMatchesTable.roundId), asc(tournamentMatchesTable.matchOrder)),
+      db
+        .select()
+        .from(tournamentHallOfFameTable)
+        .where(eq(tournamentHallOfFameTable.tournamentId, t.id))
+        .limit(1),
     ]);
 
+    const hof = hofRows[0] ?? null;
     const studentIds = Array.from(
       new Set([
         ...regs.map((r) => r.studentId),
         ...matches.flatMap((m) => [m.player1Id, m.player2Id].filter((v): v is number => v !== null)),
+        ...[hof?.championId, hof?.runnerUpId, hof?.thirdPlaceId].filter((v): v is number => typeof v === "number"),
       ]),
     );
     const studentRows =
@@ -3363,55 +3370,147 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
             .where(inArray(studentsTable.id, studentIds))
         : [];
     const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+    const roundMap = new Map(rounds.map((r) => [r.id, r]));
 
     const startedCount = regs.filter((r) => Boolean(r.qualifierStartedAt)).length;
     const completedCount = regs.filter((r) => Boolean(r.qualifierCompletedAt)).length;
     const notStartedCount = Math.max(0, regs.length - startedCount);
+    const qualifiedCount = regs.filter((r) => r.qualified).length;
     const activeRounds = rounds.filter((r) => r.status === "active");
     const activeRound =
       activeRounds.find((r) => r.roundCode === "final") ?? activeRounds[0] ?? null;
     const activeRoundIds = new Set(activeRounds.map((r) => r.id));
 
+    const countTimeouts = (ans: TournamentAttemptAnswer[] | null | undefined) =>
+      (ans || []).filter((a) => a.selectedOptionIndex === -1).length;
+
+    const allMatches = matches.map((m) => {
+      const rnd = roundMap.get(m.roundId);
+      const rCode = (rnd?.roundCode ?? "r16") as TournamentRoundCode;
+      return {
+        id: m.id,
+        roundId: m.roundId,
+        roundCode: rCode,
+        roundNameAr: getRoundDisplayNameAr(rCode),
+        matchOrder: m.matchOrder,
+        status: m.status,
+        winnerId: m.winnerId,
+        winReason: m.winReason,
+        totalQuestions: t.questionsPerRound,
+        player1: m.player1Id
+          ? {
+              id: m.player1Id,
+              name: nameMap.get(m.player1Id) ?? `طالب #${m.player1Id}`,
+              played: Boolean(m.player1PlayedAt),
+              score: m.player1Score,
+              correctCount: m.player1CorrectCount,
+              answeredCount: (m.player1Answers || []).length,
+              timeoutCount: countTimeouts(m.player1Answers),
+            }
+          : null,
+        player2: m.player2Id
+          ? {
+              id: m.player2Id,
+              name: nameMap.get(m.player2Id) ?? `طالب #${m.player2Id}`,
+              played: Boolean(m.player2PlayedAt),
+              score: m.player2Score,
+              correctCount: m.player2CorrectCount,
+              answeredCount: (m.player2Answers || []).length,
+              timeoutCount: countTimeouts(m.player2Answers),
+            }
+          : null,
+      };
+    });
+
     const activeMatches =
       activeRoundIds.size > 0
-        ? matches
-            .filter((m) => activeRoundIds.has(m.roundId))
-            .map((m) => ({
-            id: m.id,
-            matchOrder: m.matchOrder,
-            status: m.status,
-            winReason: m.winReason,
-            player1: m.player1Id
-              ? {
-                  id: m.player1Id,
-                  name: nameMap.get(m.player1Id) ?? `طالب #${m.player1Id}`,
-                  played: Boolean(m.player1PlayedAt),
-                  score: m.player1Score,
-                }
-              : null,
-            player2: m.player2Id
-              ? {
-                  id: m.player2Id,
-                  name: nameMap.get(m.player2Id) ?? `طالب #${m.player2Id}`,
-                  played: Boolean(m.player2PlayedAt),
-                  score: m.player2Score,
-                }
-              : null,
-          }))
-      : [];
+        ? allMatches.filter((m) => activeRoundIds.has(m.roundId))
+        : [];
+
+    const groupMap = new Map<
+      number,
+      Array<{
+        studentId: number;
+        name: string;
+        score: number;
+        correctCount: number;
+        answeredCount: number;
+        started: boolean;
+        completed: boolean;
+        qualified: boolean;
+        seed: number | null;
+      }>
+    >();
+    for (const r of regs) {
+      if (!r.groupNumber) continue;
+      if (!groupMap.has(r.groupNumber)) groupMap.set(r.groupNumber, []);
+      groupMap.get(r.groupNumber)!.push({
+        studentId: r.studentId,
+        name: nameMap.get(r.studentId) ?? `طالب #${r.studentId}`,
+        score: r.qualifierScore,
+        correctCount: r.qualifierCorrectCount,
+        answeredCount: (r.qualifierAnswers || []).length,
+        started: Boolean(r.qualifierStartedAt),
+        completed: Boolean(r.qualifierCompletedAt),
+        qualified: r.qualified,
+        seed: r.seed,
+      });
+    }
+    const groups = Array.from(groupMap.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([groupNumber, students]) => ({
+        groupNumber,
+        students: students.sort(
+          (a, b) =>
+            (a.qualified === b.qualified ? 0 : a.qualified ? -1 : 1) ||
+            b.score - a.score ||
+            b.correctCount - a.correctCount ||
+            b.answeredCount - a.answeredCount,
+        ),
+      }));
 
     res.json({
       tournament: {
         id: t.id,
         title: t.title,
+        description: t.description,
         status: t.status,
         track: t.track,
+        format: t.format,
+        bracketSize: t.bracketSize,
+        rewardTitle: t.rewardTitle,
         scopeType: t.scopeType,
         scopeUnit: t.scopeUnit,
         scopeLesson: t.scopeLesson,
         questionsPerRound: t.questionsPerRound,
         perQuestionSec: t.perQuestionSec,
+        startsAt: t.startsAt,
+        registrationClosesAt: t.registrationClosesAt,
       },
+      hallOfFame: hof
+        ? {
+            champion: hof.championId
+              ? { id: hof.championId, name: nameMap.get(hof.championId) ?? `طالب #${hof.championId}` }
+              : null,
+            runnerUp: hof.runnerUpId
+              ? { id: hof.runnerUpId, name: nameMap.get(hof.runnerUpId) ?? `طالب #${hof.runnerUpId}` }
+              : null,
+            thirdPlace: hof.thirdPlaceId
+              ? { id: hof.thirdPlaceId, name: nameMap.get(hof.thirdPlaceId) ?? `طالب #${hof.thirdPlaceId}` }
+              : null,
+            championTitle: hof.championTitle,
+            totalParticipants: hof.totalParticipants,
+            crownedAt: hof.crownedAt,
+          }
+        : null,
+      rounds: rounds.map((r) => ({
+        id: r.id,
+        roundCode: r.roundCode,
+        roundNameAr: getRoundDisplayNameAr(r.roundCode as TournamentRoundCode),
+        status: r.status,
+        opensAt: r.opensAt,
+        closesAt: r.closesAt,
+      })),
       activeRound: activeRound
         ? {
             roundCode: activeRound.roundCode,
@@ -3427,11 +3526,14 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
         startedCount,
         completedCount,
         notStartedCount,
+        qualifiedCount,
         pendingMatchesCount: activeMatches.filter((m) => m.status !== "completed" && m.status !== "void").length,
       },
+      groups,
       participants: regs.map((r) => ({
         studentId: r.studentId,
         name: nameMap.get(r.studentId) ?? `طالب #${r.studentId}`,
+        groupNumber: r.groupNumber,
         qualifierStarted: Boolean(r.qualifierStartedAt),
         qualifierCompleted: Boolean(r.qualifierCompletedAt),
         qualifierScore: r.qualifierScore,
@@ -3441,6 +3543,7 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
         eliminatedRound: r.eliminatedRound,
       })),
       activeMatches,
+      allMatches,
     });
   } catch (err) {
     next(err);

@@ -30,7 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
-import { AdminLiveMatchesWall } from "./AdminLiveMatchesWall";
+import { AdminTournamentDetailPage } from "./AdminTournamentDetailPage";
 import {
   ChampionshipCertificateModal,
   type CertificateData,
@@ -280,7 +280,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [hof, setHof] = useState<HofEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [showLiveControl, setShowLiveControl] = useState(false);
+  const [selectedTournamentId, setSelectedTournamentId] = useState<number | null>(null);
   const [certData, setCertData] = useState<CertificateData | null>(null);
   const [monitorFilter, setMonitorFilter] = useState<"all" | "qualified" | "completed" | "not_started">("all");
   const [monitorSearch, setMonitorSearch] = useState("");
@@ -591,22 +591,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     }
   };
 
-  const openMonitor = async (id: number) => {
-    setMonitorLoading(true);
-    try {
-      const res = await adminApi<MonitorResponse>(`/api/admin/tournaments/${id}/monitor`);
-      setMonitorData(res);
-      void adminApi<{ tournaments: AdminTournamentRow[] }>("/api/admin/tournaments")
-        .then((r) => setList(r.tournaments || []))
-        .catch(() => undefined);
-    } catch (err) {
-      toast({
-        variant: "destructive",
-        description: err instanceof Error ? err.message : "تعذّر تحميل المتابعة الحية",
-      });
-    } finally {
-      setMonitorLoading(false);
-    }
+  const openMonitor = (id: number) => {
+    setSelectedTournamentId(id);
   };
 
   const handleRemind = async (id: number) => {
@@ -1424,6 +1410,20 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     );
   }
 
+  // ── DEDICATED SINGLE-TOURNAMENT FULL PAGE ────────────────────────────────
+  if (selectedTournamentId !== null) {
+    return (
+      <AdminTournamentDetailPage
+        tournamentId={selectedTournamentId}
+        adminApi={adminApi}
+        onBack={() => {
+          setSelectedTournamentId(null);
+          void load();
+        }}
+      />
+    );
+  }
+
   // ── MAIN EXECUTIVE DASHBOARD ─────────────────────────────────────────────
   return (
     <div className="space-y-5 font-['Alexandria',sans-serif] text-[#172033]" dir="rtl">
@@ -1434,34 +1434,16 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             إدارة البطولات — ساحة الأبطال
           </h2>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-            نظرة تنفيذية شاملة على البطولات النشطة والمشاركين وقاعة الأبطال
+            اضغط على أي بطولة لفتح صفحتها المستقلة (المواجهات، المجموعات، المشاركون، والشهادات)
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => setShowLiveControl((v) => !v)}
-            className={`h-10 px-4 rounded-xl font-black gap-2 cursor-pointer ${
-              showLiveControl
-                ? "bg-[#0B1533] text-[#F5B800] border-[#0B1533] hover:bg-[#13224f]"
-                : "border-[#2563EB]/40 text-[#2563EB] hover:bg-[#2563EB]/5"
-            }`}
-          >
-            <Radio className="h-4 w-4 animate-pulse" />
-            {showLiveControl ? "إخفاء غرفة المباريات" : "مراقبة كل المباريات لايف"}
-          </Button>
-          <Button
-            onClick={() => setWizardOpen(true)}
-            className="h-10 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-2 shadow-sm cursor-pointer"
-          >
-            <Plus className="h-4 w-4" /> بطولة جديدة
-          </Button>
-        </div>
+        <Button
+          onClick={() => setWizardOpen(true)}
+          className="h-10 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-2 shadow-sm cursor-pointer"
+        >
+          <Plus className="h-4 w-4" /> بطولة جديدة
+        </Button>
       </div>
-
-      {showLiveControl && (
-        <AdminLiveMatchesWall adminApi={adminApi} onClose={() => setShowLiveControl(false)} />
-      )}
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1920,16 +1902,25 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     )}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    fireVictoryConfetti();
-                    playVictorySound(true, "zagharouta");
-                  }}
-                  className="w-full rounded-xl bg-[#F5B800]/15 hover:bg-[#F5B800]/25 border border-[#F5B800]/40 py-2 text-xs font-black text-[#F5B800] cursor-pointer"
-                >
-                  🎉 تشغيل الزغاريد والاحتفال بالأبطال
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fireVictoryConfetti();
+                      playVictorySound(true, "zagharouta");
+                    }}
+                    className="rounded-xl bg-[#F5B800]/15 hover:bg-[#F5B800]/25 border border-[#F5B800]/40 py-2 text-xs font-black text-[#F5B800] cursor-pointer"
+                  >
+                    🎉 الزغاريد والاحتفال
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTournamentId(entry.tournamentId)}
+                    className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 py-2 text-xs font-black text-white cursor-pointer"
+                  >
+                    فتح صفحة البطولة ←
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -1975,7 +1966,10 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 key={t.id}
                 className="rounded-2xl bg-white border border-slate-200 hover:border-[#2563EB]/50 p-5 space-y-4 shadow-xs transition-all"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div
+                  onClick={() => setSelectedTournamentId(t.id)}
+                  className="flex items-start justify-between gap-3 cursor-pointer group"
+                >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="h-14 w-14 rounded-2xl bg-[#0B1533] border border-[#F5B800]/30 overflow-hidden shrink-0 shadow-xs">
                       <img
@@ -2042,11 +2036,10 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
                   <Button
                     size="sm"
-                    variant="outline"
-                    onClick={() => void openMonitor(t.id)}
-                    className="rounded-xl border-slate-200 text-[#172033] hover:bg-[#F5F7FB] font-bold gap-1.5 cursor-pointer"
+                    onClick={() => setSelectedTournamentId(t.id)}
+                    className="rounded-xl bg-[#0B1533] hover:bg-[#13224f] text-[#F5B800] font-black gap-1.5 cursor-pointer"
                   >
-                    <Activity className="h-3.5 w-3.5 text-[#2563EB]" /> متابعة
+                    فتح صفحة البطولة <ArrowLeft className="h-3.5 w-3.5" />
                   </Button>
                   {t.status === "draft" && (
                     <Button

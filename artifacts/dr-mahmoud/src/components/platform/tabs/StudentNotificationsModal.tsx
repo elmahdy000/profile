@@ -226,13 +226,16 @@ export function StudentNotificationsModal({
     try {
       await onMarkOneRead(item);
       if (goTab && onNavigateTab) {
+        if (openTournamentsArena && typeof window !== "undefined") {
+          (window as any).__pendingDuelsSubview = "tournaments";
+        }
         onNavigateTab(goTab);
         if (openTournamentsArena && typeof window !== "undefined") {
           window.setTimeout(() => {
             window.dispatchEvent(
               new CustomEvent("duels:navigate", { detail: { subview: "tournaments" } }),
             );
-          }, 140);
+          }, 180);
         }
       }
     } finally {
