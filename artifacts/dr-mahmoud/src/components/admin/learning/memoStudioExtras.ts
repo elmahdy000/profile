@@ -422,17 +422,15 @@ export interface WatermarkLayerOptions {
 
 export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
   const mode = opts.type || "text";
-  const safeOpacity = Math.max(0.02, Math.min(0.20, opts.opacity ?? 0.08));
+  // Use the original logo untouched, at a genuinely faint print-safe opacity so text stays sharp
+  const safeOpacity = Math.max(0.02, Math.min(0.08, opts.opacity ?? 0.05));
   const safeSize = Math.max(40, Math.min(155, opts.logoSizeMm || 95));
   const cleanText = (opts.text || "").trim();
-  const rawLogo = (opts.logoUrl || "").trim();
-  // Use the pre-processed true-RGBA transparent watermark when the default dark-bg logo is selected
-  const cleanLogo = rawLogo === "/logo.webp" ? "/logo-watermark.webp" : rawLogo;
-  const isTransparentAsset = cleanLogo === "/logo-watermark.webp";
+  const cleanLogo = (opts.logoUrl || "").trim();
 
   const circularLogoHtml = `
-    <div style="width:${safeSize}mm;height:${safeSize}mm;border-radius:50%;overflow:hidden;opacity:${safeOpacity};flex-shrink:0;">
-      <img src="${esc(cleanLogo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;${isTransparentAsset ? "" : "filter:grayscale(100%) contrast(90%);"}transform:scale(1.02);" />
+    <div style="width:${safeSize}mm;height:${safeSize}mm;border-radius:50%;overflow:hidden;opacity:${safeOpacity};flex-shrink:0;clip-path:circle(48.5% at 50% 50%);">
+      <img src="${esc(cleanLogo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;transform:scale(1.03);" />
     </div>
   `;
 
