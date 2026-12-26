@@ -26,6 +26,7 @@ import {
   triggerTournamentCountdownAlarm,
   unlockTournamentAudio,
 } from "./duelEffects";
+import { useDuelsSocket } from "./useDuelsSocket";
 
 interface SpotlightTournament {
   id: number;
@@ -148,6 +149,12 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
     const pollId = window.setInterval(() => void fetchSpotlight(), 4000);
     return () => window.clearInterval(pollId);
   }, [fetchSpotlight]);
+
+  useDuelsSocket((evt) => {
+    if (evt.type === "tournament:update") {
+      void fetchSpotlight();
+    }
+  });
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(Date.now()), 1000);

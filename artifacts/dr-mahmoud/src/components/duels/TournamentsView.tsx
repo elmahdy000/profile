@@ -14,6 +14,7 @@ import {
   Loader2,
   Medal,
   Play,
+  Radio,
   ShieldCheck,
   Sparkles,
   Swords,
@@ -29,6 +30,8 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { LiveSpectatorModal } from "./LiveSpectatorModal";
+import { LiveArenaWall } from "./LiveArenaWall";
+import { useDuelsSocket } from "./useDuelsSocket";
 import {
   isGameSoundMuted,
   playTournamentReadyAlarm,
@@ -453,6 +456,7 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [cursor, setCursor] = useState(0);
   const [secLeft, setSecLeft] = useState(20);
   const [submitting, setSubmitting] = useState(false);
+  const [showLiveWall, setShowLiveWall] = useState(false);
   const timeoutFiredKeyRef = useRef<string>("");
 
   // Suppress global notification toasts & background noise while student is actively answering
@@ -556,6 +560,15 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
     return () => window.clearInterval(id);
   }, [attempt, review, vsMatch, silentRefresh]);
 
+  useDuelsSocket(
+    (evt) => {
+      if (evt.type === "tournament:update" && !attempt && !review && !vsMatch) {
+        void silentRefresh();
+      }
+    },
+    { enabled: !attempt && !review && !vsMatch },
+  );
+
   useEffect(() => {
     if (!attempt) return;
     const t = window.setInterval(() => {
@@ -588,7 +601,7 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
         mode === "qualifier"
           ? `/api/learning/tournaments/${id}/play-qualifier`
           : `/api/learning/tournaments/matches/${id}/play`;
-      const res = await studentApi<ActiveAttempt>(url, { method: "POST" });
+      const res = await studentApi<ActiveAttempt & { autoTimedOutCount?: number }>(url, { method: "POST" });
       setVsMatch(null);
       if (res.finished) {
         toast({
@@ -598,6 +611,12 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
         await loadDetail(res.tournamentId);
         await loadList();
         return;
+      }
+      if (res.autoTimedOutCount && res.autoTimedOutCount > 0) {
+        toast({
+          title: `انتهى وقت ${res.autoTimedOutCount} سؤال أثناء انقطاعك`,
+          description: "محدش حل مكانك — الأسئلة اللي عدى وقتها اتحسبت تلقائياً، كمّل باقي الأسئلة دلوقتي!",
+        });
       }
       const firstUnanswered = res.questions.findIndex((q) => !q.answered);
       timeoutFiredKeyRef.current = "";
@@ -1097,8 +1116,8 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
       : null;
 
     return (
-      <div className="max-w-4xl mx-auto p-3 sm:p-4 space-y-4" dir="rtl">
-        <div className="flex items-center justify-between gap-2">
+      <div className={`${showLiveWall ? "max-w-7xl" : "max-w-4xl"} mx-auto p-3 sm:p-4 space-y-4 transition-all`} dir="rtl">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -1107,12 +1126,27 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
               setDetail(null);
               setVsMatch(null);
               setReview(null);
+              setShowLiveWall(false);
             }}
             className="gap-1.5 font-extrabold text-[#1746E8] cursor-pointer"
           >
             <ArrowRight className="h-4 w-4" /> كل البطولات
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(t.status === "qualifiers" || t.status === "knockout" || t.status === "completed") && (
+              <button
+                type="button"
+                onClick={() => setShowLiveWall((w) => !w)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors cursor-pointer ${
+                  showLiveWall
+                    ? "bg-[#FF7816] text-white border-[#FF7816]"
+                    : "bg-[#0B1736] text-[#F4B740] border-[#F4B740]/45 hover:bg-[#10214a]"
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5 animate-pulse" />
+                {showLiveWall ? "إغلاق البث الواسع" : "شاشة البث المباشر (الكل لايف)"}
+              </button>
+            )}
             {(t.status === "registration_open" || t.status === "qualifiers" || t.status === "knockout") && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#16A36A]/10 text-[#16A36A] border border-[#16A36A]/25 text-[11px] font-black">
                 <span className="h-2 w-2 rounded-full bg-[#16A36A] animate-pulse" />
@@ -1124,6 +1158,15 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
             </span>
           </div>
         </div>
+
+        {/* Wide Broadcast Wall (All Live & Finished Matches at once) */}
+        {showLiveWall && (
+          <LiveArenaWall
+            tournamentId={t.id}
+            onSpectateMatch={(mid) => setSpectateMatchId(mid)}
+            onClose={() => setShowLiveWall(false)}
+          />
+        )}
 
         {/* Sculpted Hero Card */}
         <div className="rounded-3xl bg-[#0B1736] border border-[#F4B740]/30 text-white p-5 sm:p-6 shadow-xl">

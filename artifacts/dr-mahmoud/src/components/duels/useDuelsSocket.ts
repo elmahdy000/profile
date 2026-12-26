@@ -11,6 +11,7 @@ export interface IncomingDuelEvent {
     | "duel:finished"
     | "duel:declined"
     | "duel:lobby_update"
+    | "tournament:update"
     | "pong";
   payload?: Record<string, unknown>;
 }

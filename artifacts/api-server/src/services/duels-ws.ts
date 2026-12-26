@@ -37,6 +37,7 @@ export interface DuelWsEvent {
     | "duel:finished"
     | "duel:declined"
     | "duel:lobby_update"
+    | "tournament:update"
     | "pong";
   payload?: Record<string, unknown>;
 }
@@ -272,4 +273,33 @@ export function emitDuelEventToStudents(studentIds: Array<number | null | undefi
   for (const id of unique) {
     emitDuelEventToStudent(id, event);
   }
+}
+
+const tournamentBroadcastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** Throttled global WebSocket broadcast so live tournament screens update immediately without DB/WS spam */
+export function broadcastTournamentUpdate(
+  tournamentId: number,
+  reason: string,
+  extra?: Record<string, unknown>,
+) {
+  if (tournamentBroadcastTimers.has(tournamentId)) return;
+  const timer = setTimeout(() => {
+    tournamentBroadcastTimers.delete(tournamentId);
+    const evt: DuelWsEvent = {
+      type: "tournament:update",
+      payload: {
+        tournamentId,
+        reason,
+        ts: Date.now(),
+        ...(extra ?? {}),
+      },
+    };
+    for (const set of studentSockets.values()) {
+      for (const ws of set) {
+        safeSend(ws, evt);
+      }
+    }
+  }, 350);
+  tournamentBroadcastTimers.set(tournamentId, timer);
 }

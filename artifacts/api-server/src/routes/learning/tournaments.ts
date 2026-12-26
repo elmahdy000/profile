@@ -20,6 +20,7 @@ import {
 import { requireAdmin } from "../../middleware/auth";
 import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
 import { getStudentTrack, normalizeQuestionPrompt } from "./shared";
+import { broadcastTournamentUpdate } from "../../services/duels-ws";
 import {
   buildSeededPairs,
   canTransitionTournamentStatus,
@@ -972,6 +973,187 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
   }
 });
 
+// GET /api/learning/tournaments/:id/live-wall (Cached 1.5s Broadcast Wall for all live & finished matches)
+const liveWallCache = new Map<number, { ts: number; data: Record<string, unknown> }>();
+
+router.get("/learning/tournaments/:id/live-wall", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف البطولة غير صالح." });
+      return;
+    }
+
+    const cached = liveWallCache.get(id);
+    if (cached && Date.now() - cached.ts < 1500) {
+      if ((cached.data as { track?: string }).track !== track) {
+        res.status(404).json({ error: "البطولة غير متاحة لمسارك الدراسي." });
+        return;
+      }
+      res.json(cached.data);
+      return;
+    }
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.track !== track || t.status === "draft") {
+      res.status(404).json({ error: "البطولة غير متاحة." });
+      return;
+    }
+
+    const [rounds, regs, matches] = await Promise.all([
+      db
+        .select()
+        .from(tournamentRoundsTable)
+        .where(eq(tournamentRoundsTable.tournamentId, t.id))
+        .orderBy(asc(tournamentRoundsTable.roundOrder)),
+      db
+        .select({
+          studentId: tournamentRegistrationsTable.studentId,
+          seed: tournamentRegistrationsTable.seed,
+          groupNumber: tournamentRegistrationsTable.groupNumber,
+          qualifierScore: tournamentRegistrationsTable.qualifierScore,
+          qualifierCorrectCount: tournamentRegistrationsTable.qualifierCorrectCount,
+          qualifierAnswers: tournamentRegistrationsTable.qualifierAnswers,
+          qualifierStartedAt: tournamentRegistrationsTable.qualifierStartedAt,
+          qualifierCompletedAt: tournamentRegistrationsTable.qualifierCompletedAt,
+          name: studentsTable.name,
+        })
+        .from(tournamentRegistrationsTable)
+        .innerJoin(studentsTable, eq(tournamentRegistrationsTable.studentId, studentsTable.id))
+        .where(eq(tournamentRegistrationsTable.tournamentId, t.id)),
+      db
+        .select()
+        .from(tournamentMatchesTable)
+        .where(eq(tournamentMatchesTable.tournamentId, t.id))
+        .orderBy(asc(tournamentMatchesTable.roundId), asc(tournamentMatchesTable.matchOrder)),
+    ]);
+
+    const regMap = new Map(regs.map((r) => [r.studentId, r]));
+    const roundMap = new Map(rounds.map((r) => [r.id, r]));
+    const knockoutRounds = rounds.filter((r) => r.roundCode !== "qualifiers");
+    const activeRound =
+      knockoutRounds.find((r) => r.status === "active") ??
+      [...knockoutRounds].reverse().find((r) => r.status === "completed") ??
+      rounds.find((r) => r.status === "active") ??
+      rounds[0] ??
+      null;
+
+    const totalQ = t.questionsPerRound || 10;
+    const buildWallPlayer = (
+      pid: number | null,
+      startedAt: Date | null,
+      playedAt: Date | null,
+      answers: TournamentAttemptAnswer[],
+      score: number,
+      correctCount: number,
+    ) => {
+      if (!pid) return null;
+      const r = regMap.get(pid);
+      const dots: Array<"correct" | "wrong" | "pending"> = Array.from({ length: totalQ }, (_, i) => {
+        const a = answers[i];
+        if (!a) return "pending";
+        return a.isCorrect ? "correct" : "wrong";
+      });
+      return {
+        id: pid,
+        name: r?.name ?? `طالب #${pid}`,
+        seed: r?.seed ?? null,
+        score,
+        correctCount,
+        answeredCount: answers.length,
+        totalQuestions: totalQ,
+        started: Boolean(startedAt),
+        finished: Boolean(playedAt),
+        dots,
+      };
+    };
+
+    const wallMatches = matches
+      .filter((m) => !activeRound || activeRound.roundCode === "qualifiers" || m.roundId === activeRound.id)
+      .map((m) => {
+        const rnd = roundMap.get(m.roundId);
+        return {
+          id: m.id,
+          roundCode: rnd?.roundCode ?? "qualifiers",
+          roundNameAr: rnd ? getRoundDisplayNameAr(rnd.roundCode as TournamentRoundCode) : "",
+          matchPosition: m.matchOrder,
+          status: m.status,
+          winnerId: m.winnerId,
+          winReason: m.winReason,
+          totalQuestions: totalQ,
+          player1: buildWallPlayer(
+            m.player1Id,
+            m.player1StartedAt,
+            m.player1PlayedAt,
+            m.player1Answers || [],
+            m.player1Score,
+            m.player1CorrectCount,
+          ),
+          player2: buildWallPlayer(
+            m.player2Id,
+            m.player2StartedAt,
+            m.player2PlayedAt,
+            m.player2Answers || [],
+            m.player2Score,
+            m.player2CorrectCount,
+          ),
+        };
+      });
+
+    const groupMap = new Map<
+      number,
+      Array<{
+        studentId: number;
+        name: string;
+        score: number;
+        correctCount: number;
+        answeredCount: number;
+        finished: boolean;
+      }>
+    >();
+    for (const r of regs) {
+      if (!r.groupNumber) continue;
+      if (!groupMap.has(r.groupNumber)) groupMap.set(r.groupNumber, []);
+      groupMap.get(r.groupNumber)!.push({
+        studentId: r.studentId,
+        name: r.name,
+        score: r.qualifierScore,
+        correctCount: r.qualifierCorrectCount,
+        answeredCount: (r.qualifierAnswers || []).length,
+        finished: Boolean(r.qualifierCompletedAt),
+      });
+    }
+    const groups = Array.from(groupMap.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([groupNumber, rows]) => ({
+        groupNumber,
+        students: rows
+          .sort((a, b) => b.score - a.score || b.correctCount - a.correctCount || b.answeredCount - a.answeredCount)
+          .slice(0, 6),
+      }));
+
+    const payload = {
+      track: t.track,
+      tournamentId: t.id,
+      title: t.title,
+      status: t.status,
+      activeRoundCode: activeRound?.roundCode ?? null,
+      activeRoundNameAr: activeRound ? getRoundDisplayNameAr(activeRound.roundCode as TournamentRoundCode) : null,
+      totalQuestions: totalQ,
+      matches: wallMatches,
+      groups,
+      updatedAt: new Date().toISOString(),
+    };
+    liveWallCache.set(id, { ts: Date.now(), data: payload });
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/learning/tournaments/:id/register
 router.post("/learning/tournaments/:id/register", requireStudent, async (req, res, next) => {
   try {
@@ -1093,6 +1275,7 @@ router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (r
     let totalTimeMs = reg.qualifierTimeMs;
     let remainingSec = t.perQuestionSec;
     let finished = false;
+    let autoTimedOutCount = 0;
 
     if (!qOrder || !optOrders || !startedAt) {
       qOrder = fisherYatesShuffle(snapshot.map((_, i) => i));
@@ -1112,6 +1295,7 @@ router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (r
         })
         .where(eq(tournamentRegistrationsTable.id, reg.id));
     } else {
+      const beforeLen = answers.length;
       const rec = reconcileCurrentQuestionExpiry(
         qOrder,
         answers,
@@ -1120,6 +1304,7 @@ router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (r
         nowMs,
       );
       answers = rec.answers;
+      autoTimedOutCount = Math.max(0, answers.length - beforeLen);
       totalTimeMs += rec.timeDeltaMs;
       remainingSec = rec.remainingSec;
       finished = rec.finished;
@@ -1149,6 +1334,7 @@ router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (r
       startedAt,
       totalQuestions: snapshot.length,
       answeredCount: answers.length,
+      autoTimedOutCount,
       score: reg.qualifierScore,
       questions: buildPublicAttemptQuestions(snapshot, qOrder, optOrders, answers),
     });
@@ -1303,6 +1489,7 @@ router.post("/learning/tournaments/:id/answer-qualifier", requireStudent, async 
       res.status(txOut.status).json({ error: txOut.error });
       return;
     }
+    broadcastTournamentUpdate(t.id, "answer_update");
     res.json(txOut.payload);
   } catch (err) {
     next(err);
@@ -1358,6 +1545,7 @@ router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async
     const qStartedAt = isP1 ? m.player1QuestionStartedAt : m.player2QuestionStartedAt;
     let remainingSec = t.perQuestionSec;
     let finished = false;
+    let autoTimedOutCount = 0;
 
     if (!qOrder || !optOrders || !startedAt) {
       qOrder = fisherYatesShuffle(snapshot.map((_, i) => i));
@@ -1389,6 +1577,7 @@ router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async
         )
         .where(eq(tournamentMatchesTable.id, m.id));
     } else {
+      const beforeLen = answers.length;
       const rec = reconcileCurrentQuestionExpiry(
         qOrder,
         answers,
@@ -1397,6 +1586,7 @@ router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async
         nowMs,
       );
       answers = rec.answers;
+      autoTimedOutCount = Math.max(0, answers.length - beforeLen);
       totalTimeMs += rec.timeDeltaMs;
       remainingSec = rec.remainingSec;
       finished = rec.finished;
@@ -1475,6 +1665,7 @@ router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async
       startedAt,
       totalQuestions: snapshot.length,
       answeredCount: answers.length,
+      autoTimedOutCount,
       score: isP1 ? m.player1Score : m.player2Score,
       questions: buildPublicAttemptQuestions(snapshot, qOrder, optOrders, answers),
     });
@@ -1690,6 +1881,7 @@ router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, asy
       res.status(txOut.status).json({ error: txOut.error });
       return;
     }
+    broadcastTournamentUpdate(t.id, "answer_update");
     res.json(txOut.payload);
   } catch (err) {
     next(err);

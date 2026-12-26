@@ -6,7 +6,7 @@ interface Props { children: ReactNode }
 interface State { hasError: boolean; isUpdating: boolean; message: string; showDetails: boolean }
 
 function isDeployChunkError(message: string): boolean {
-  return /Failed to fetch dynamically imported module|Loading chunk|Importing a module script failed|Cannot read properties of undefined/i.test(
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|dynamically imported module|Unable to preload CSS|Loading chunk|Importing a module script failed|Cannot read properties of undefined/i.test(
     message || "",
   );
 }
