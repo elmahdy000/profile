@@ -205,7 +205,7 @@ const STATUS_META: Record<
     progress: 62,
   },
   knockout: {
-    label: "خروج المغلوب",
+    label: "الأدوار النهائية",
     cls: "bg-[#0B1533] text-[#F5B800] border border-[#0B1533]",
     progress: 82,
   },

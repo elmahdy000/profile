@@ -72,6 +72,7 @@ export const tournamentsTable = pgTable(
     perQuestionSec: integer("per_question_sec").notNull().default(20),
     roundWindowHours: integer("round_window_hours").notNull().default(24),
     roundWindowMinutes: integer("round_window_minutes").notNull().default(1440),
+    groupMode: varchar("group_mode", { length: 24 }).notNull().default("simultaneous"), // simultaneous | sequential
     thirdPlaceEnabled: boolean("third_place_enabled").notNull().default(true),
     minParticipants: integer("min_participants").notNull().default(2),
     maxParticipants: integer("max_participants").notNull().default(500),
@@ -114,6 +115,7 @@ export const tournamentRegistrationsTable = pgTable(
     qualifierTotalQuestions: integer("qualifier_total_questions").notNull().default(0),
     qualifierTimeMs: integer("qualifier_time_ms").notNull().default(0),
     seed: integer("seed"),
+    groupNumber: integer("group_number"),
     qualified: boolean("qualified").notNull().default(false),
     eliminatedRound: varchar("eliminated_round", { length: 16 }),
   },

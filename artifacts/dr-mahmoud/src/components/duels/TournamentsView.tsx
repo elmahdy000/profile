@@ -99,9 +99,32 @@ interface DetailResponse {
     qualifierScore: number;
     qualifierCorrectCount: number;
     seed: number | null;
+    groupNumber?: number | null;
     qualified: boolean;
     eliminatedRound: string | null;
   } | null;
+  groups?: Array<{
+    groupNumber: number;
+    labelAr: string;
+    advanceCount: number;
+    membersCount: number;
+    startedCount: number;
+    completedCount: number;
+    standings: Array<{
+      groupRank: number;
+      studentId: number;
+      name: string;
+      score: number;
+      correctCount: number;
+      answeredCount: number;
+      totalQuestions: number;
+      timeMs: number;
+      started: boolean;
+      completed: boolean;
+      qualified: boolean;
+      inQualifyingZone: boolean;
+    }>;
+  }>;
   roundProgress?: {
     roundCode: string;
     roundNameAr: string;
@@ -246,7 +269,7 @@ const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
     cls: "bg-[#FF7816]/12 text-[#FF7816] border border-[#FF7816]/25",
   },
   knockout: {
-    label: "أدوار خروج المغلوب",
+    label: "الأدوار النهائية",
     cls: "bg-[#1746E8]/12 text-[#1746E8] border border-[#1746E8]/25",
   },
   completed: {
@@ -388,7 +411,7 @@ function formatExactCairoTime(iso: string): string {
 }
 
 export function TournamentsView({ onBack, initialTournamentId = null }: TournamentsViewProps) {
-  const { toast } = useToast();
+  const { toast, dismiss } = useToast();
   const [tab, setTab] = useState<"list" | "hof">("list");
   const [loading, setLoading] = useState(true);
   const [tournaments, setTournaments] = useState<TournamentSummary[]>([]);
@@ -400,6 +423,7 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [spectateMatchId, setSpectateMatchId] = useState<number | null>(null);
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [detailRoundTab, setDetailRoundTab] = useState<string>("qualifiers");
+  const [selectedGroupNum, setSelectedGroupNum] = useState<number | null>(null);
   const [busyAction, setBusyAction] = useState(false);
 
   // Pre-match Head-to-Head VS screen
@@ -415,6 +439,16 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [secLeft, setSecLeft] = useState(20);
   const [submitting, setSubmitting] = useState(false);
   const timeoutFiredKeyRef = useRef<string>("");
+
+  // Suppress global notification toasts & background noise while student is actively answering
+  useEffect(() => {
+    const active = Boolean(attempt);
+    (window as any).__drMahmoudInActiveGame = active;
+    if (active) dismiss();
+    return () => {
+      if (active) (window as any).__drMahmoudInActiveGame = false;
+    };
+  }, [attempt, dismiss]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -450,6 +484,9 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
           res.rounds.find((r) => r.status === "active") ||
           res.rounds[res.rounds.length - 1];
         if (activeR) setDetailRoundTab(activeR.roundCode);
+        if (res.myRegistration?.groupNumber) {
+          setSelectedGroupNum((prev) => prev ?? res.myRegistration?.groupNumber ?? null);
+        }
       } catch (err) {
         toast({
           variant: "destructive",
@@ -1391,13 +1428,150 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
                   : "text-muted-foreground hover:bg-background"
               }`}
             >
-              {r.roundNameAr}
+              {r.roundCode === "qualifiers" && detail.groups && detail.groups.length > 1
+                ? "دور المجموعات"
+                : r.roundNameAr}
             </button>
           ))}
         </div>
 
-        {/* Qualifiers Leaderboard */}
-        {detailRoundTab === "qualifiers" && (
+        {/* Interactive Live Group Stage Room + Qualifiers Leaderboard */}
+        {detailRoundTab === "qualifiers" && detail.groups && detail.groups.length > 1 ? (
+          (() => {
+            const myG = detail.myRegistration?.groupNumber ?? null;
+            const activeGNum = selectedGroupNum ?? myG ?? detail.groups[0].groupNumber;
+            const activeGroup =
+              detail.groups.find((g) => g.groupNumber === activeGNum) ?? detail.groups[0];
+            return (
+              <div className="space-y-3">
+                {/* Group Switcher Pills */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {detail.groups.map((g) => {
+                    const isMine = myG === g.groupNumber;
+                    const isSel = activeGroup.groupNumber === g.groupNumber;
+                    return (
+                      <button
+                        key={g.groupNumber}
+                        type="button"
+                        onClick={() => setSelectedGroupNum(g.groupNumber)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                          isSel
+                            ? "bg-[#0B1736] text-[#F4B740] border border-[#F4B740]/50 shadow-xs"
+                            : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <span>{isMine ? `مجموعتي (${g.groupNumber})` : g.labelAr}</span>
+                        <span className="text-[10px] opacity-80 tabular-nums">
+                          {g.completedCount}/{g.membersCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Group Arena Header */}
+                <div className="rounded-2xl border border-[#1746E8]/25 bg-card p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-black text-sm text-foreground flex items-center gap-2">
+                      <span>{activeGroup.labelAr}</span>
+                      {myG === activeGroup.groupNumber && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#1746E8]/10 text-[#1746E8] text-[10px] font-black">
+                          أنت هنا
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-semibold text-muted-foreground">
+                      يتأهل أول <strong className="text-[#16A36A]">{activeGroup.advanceCount}</strong> طلاب من هذه المجموعة مباشرة لدور الـ 16
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 font-bold tabular-nums text-[11px]">
+                    <span className="text-[#1746E8]">بدأوا: {activeGroup.startedCount}</span>
+                    <span className="text-[#16A36A]">أتموا: {activeGroup.completedCount} / {activeGroup.membersCount}</span>
+                  </div>
+                </div>
+
+                {/* Live Standings inside Group */}
+                <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs divide-y divide-border">
+                  {activeGroup.standings.map((row) => {
+                    const isMe = detail.myRegistration?.studentId === row.studentId;
+                    const isZone = row.inQualifyingZone;
+                    const isChase = !isZone && row.groupRank <= activeGroup.advanceCount + 2 && (row.completed || row.answeredCount > 0);
+                    const pct =
+                      row.totalQuestions > 0
+                        ? Math.min(100, Math.round((row.answeredCount / row.totalQuestions) * 100))
+                        : 0;
+                    return (
+                      <div
+                        key={row.studentId}
+                        className={`p-3 flex items-center justify-between gap-3 text-xs transition-colors ${
+                          isZone
+                            ? "bg-[#16A36A]/6"
+                            : isMe
+                              ? "bg-[#1746E8]/5"
+                              : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span
+                            className={`h-7 w-7 rounded-lg font-black grid place-items-center shrink-0 tabular-nums ${
+                              isZone
+                                ? "bg-[#16A36A] text-white"
+                                : isChase
+                                  ? "bg-[#FF7816]/15 text-[#FF7816]"
+                                  : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {row.groupRank}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`font-extrabold truncate ${isMe ? "text-[#1746E8]" : ""}`}>
+                                {row.name}
+                              </span>
+                              {isZone && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#16A36A]/15 text-[#16A36A] text-[10px] font-black shrink-0">
+                                  منطقة التأهل
+                                </span>
+                              )}
+                              {isChase && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#FF7816]/15 text-[#FF7816] text-[10px] font-black shrink-0">
+                                  قريب جداً
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="w-24 h-1.5 rounded-full bg-muted overflow-hidden">
+                                <div
+                                  className={`h-full transition-all duration-300 ${isZone ? "bg-[#16A36A]" : "bg-[#1746E8]"}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] font-bold text-muted-foreground tabular-nums">
+                                {row.completed
+                                  ? `أتم الحل (${row.correctCount} صح)`
+                                  : row.started
+                                    ? `يحل الآن ${row.answeredCount}/${row.totalQuestions}`
+                                    : "لم يبدأ بعد"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-left shrink-0 tabular-nums">
+                          <div className="text-sm font-black text-[#1746E8]">{row.score} ن</div>
+                          {row.timeMs > 0 && (
+                            <div className="text-[10px] font-bold text-muted-foreground">
+                              {Math.round(row.timeMs / 1000)}ث
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()
+        ) : detailRoundTab === "qualifiers" && (
           <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
             {detail.qualifiersLeaderboard.length === 0 ? (
               <div className="p-8 text-center text-sm font-bold text-muted-foreground">

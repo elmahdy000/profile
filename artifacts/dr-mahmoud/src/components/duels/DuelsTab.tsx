@@ -319,6 +319,12 @@ export function DuelsTab({
   const isActivelyInGame = view === "arena" || (activeGroupDuelId !== null && !activeGroupFromHistory);
   const isActivelyInGameRef = useRef<boolean>(isActivelyInGame);
   isActivelyInGameRef.current = isActivelyInGame;
+  useEffect(() => {
+    (window as any).__drMahmoudInActiveGame = isActivelyInGame;
+    return () => {
+      if (isActivelyInGame) (window as any).__drMahmoudInActiveGame = false;
+    };
+  }, [isActivelyInGame]);
 
   const syncSprintTimers = useCallback((activeRemainingMs: number, freezeRemainingMs: number = 0) => {
     const nowLocal = Date.now();

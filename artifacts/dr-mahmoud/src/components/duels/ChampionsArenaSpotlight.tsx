@@ -171,9 +171,9 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
           : MOTIVATION_OPEN[quoteIdx % MOTIVATION_OPEN.length];
         const statusBadge =
           t.status === "qualifiers"
-            ? { label: "التصفيات شغالة", cls: "bg-[#FF7816] text-white" }
+            ? { label: "دور المجموعات شغال", cls: "bg-[#FF7816] text-white" }
             : t.status === "knockout"
-              ? { label: "خروج المغلوب لايف", cls: "bg-[#FF7816] text-white" }
+              ? { label: "الأدوار النهائية لايف", cls: "bg-[#FF7816] text-white" }
               : t.status === "registration_closed"
                 ? { label: "بتبدأ قريب", cls: "bg-[#F4B740] text-[#0B1736]" }
                 : { label: "بطولة قادمة — سجّل الآن", cls: "bg-[#16A36A] text-white" };

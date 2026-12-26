@@ -1865,28 +1865,33 @@ export function StudentPlatform() {
         if (latestId) latestNotificationIdRef.current = latestId;
         const notif: StudentNotification | undefined = payload.notification;
 
+        const inGameNow = Boolean((window as any).__drMahmoudInActiveGame);
+        const isDuelOrTourn = Boolean(notif && String(notif.type || "").startsWith("duel"));
         const nowTs = Date.now();
-        if (nowTs - lastNotifSoundAt > 4000) {
+        if (!inGameNow && nowTs - lastNotifSoundAt > 4000) {
           lastNotifSoundAt = nowTs;
           playNotificationSound();
         }
-        if (nowTs - lastLearningRefreshAt > 5000) {
+        // Skip heavy full-platform data re-fetch during gameplay or for lightweight duel/tournament alerts
+        if (!inGameNow && !isDuelOrTourn && nowTs - lastLearningRefreshAt > 12000) {
           lastLearningRefreshAt = nowTs;
           void loadLearningData();
         }
 
         if (notif && notif.title) {
-          // Prepend to notifications list
+          // Prepend quietly to bell list
           setNotifications((prev) => {
             if (prev.some((item) => item.id === notif.id)) return prev;
             return [notif, ...prev];
           });
 
-          showCoalescedNotificationToast(
-            notif,
-            () => handleNotificationClickRef.current(notif),
-            () => openNotificationsRef.current(),
-          );
+          if (!inGameNow) {
+            showCoalescedNotificationToast(
+              notif,
+              () => handleNotificationClickRef.current(notif),
+              () => openNotificationsRef.current(),
+            );
+          }
 
           // Also trigger browser OS notification if window is minimized or inactive
           if (
@@ -1979,22 +1984,26 @@ export function StudentPlatform() {
         if (prevLatestId > 0 && latestId > prevLatestId) {
           latestNotificationIdRef.current = latestId;
           setNotifications(rows);
+          const inGameNow = Boolean((window as any).__drMahmoudInActiveGame);
+          const freshRows = rows.filter((r) => r.id > prevLatestId && !r.readAt).slice(0, 5).reverse();
+          const allLight = freshRows.every((r) => String(r.type || "").startsWith("duel"));
           const nowTs = Date.now();
-          if (nowTs - lastNotifSoundAt > 4000) {
+          if (!inGameNow && nowTs - lastNotifSoundAt > 4000) {
             lastNotifSoundAt = nowTs;
             playNotificationSound();
           }
-          if (nowTs - lastLearningRefreshAt > 5000) {
+          if (!inGameNow && !allLight && nowTs - lastLearningRefreshAt > 12000) {
             lastLearningRefreshAt = nowTs;
             void loadLearningData();
           }
-          const freshRows = rows.filter((r) => r.id > prevLatestId && !r.readAt).slice(0, 5).reverse();
-          for (const fresh of freshRows) {
-            showCoalescedNotificationToast(
-              fresh,
-              () => handleNotificationClickRef.current(fresh),
-              () => openNotificationsRef.current(),
-            );
+          if (!inGameNow) {
+            for (const fresh of freshRows) {
+              showCoalescedNotificationToast(
+                fresh,
+                () => handleNotificationClickRef.current(fresh),
+                () => openNotificationsRef.current(),
+              );
+            }
           }
         } else {
           latestNotificationIdRef.current = latestId;
