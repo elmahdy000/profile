@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowRight,
   Award,
+  BellRing,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -19,6 +20,8 @@ import {
   Target,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -26,6 +29,13 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { LiveSpectatorModal } from "./LiveSpectatorModal";
+import {
+  isGameSoundMuted,
+  playTournamentReadyAlarm,
+  setGameSoundMuted,
+  triggerTournamentCountdownAlarm,
+  unlockTournamentAudio,
+} from "./duelEffects";
 
 interface TournamentsViewProps {
   onBack: () => void;
@@ -299,12 +309,14 @@ function StartCountdown({
   compact = false,
   doneLabel = "البطولة بتبدأ دلوقتي...",
   accent = "gold",
+  tournamentId,
   onZero,
 }: {
   targetIso: string;
   compact?: boolean;
   doneLabel?: string;
   accent?: "gold" | "blue" | "orange";
+  tournamentId?: number;
   onZero?: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -315,11 +327,14 @@ function StartCountdown({
   }, []);
   const diff = Math.max(0, new Date(targetIso).getTime() - now);
   useEffect(() => {
+    if (tournamentId && diff <= 10 * 60 * 1000) {
+      triggerTournamentCountdownAlarm(tournamentId, diff);
+    }
     if (diff === 0 && onZero && firedZeroRef.current !== targetIso) {
       firedZeroRef.current = targetIso;
       onZero();
     }
-  }, [diff, onZero, targetIso]);
+  }, [diff, onZero, targetIso, tournamentId]);
   const total = Math.floor(diff / 1000);
   const d = Math.floor(total / 86400);
   const h = Math.floor((total % 86400) / 3600);
@@ -1161,13 +1176,35 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
                   )}
                 </div>
                 {(t.status === "registration_open" || t.status === "registration_closed") && (
-                  <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-2">
-                    <div className="text-[11px] font-black text-slate-300">
-                      فاضل على بداية البطولة ({formatExactCairoTime(t.startsAt)})
+                  <div className="rounded-2xl bg-[#FF7816]/10 border border-[#F4B740]/50 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-black text-[#F4B740]">
+                        <BellRing className="h-4 w-4 text-[#FF9E57] animate-bounce" />
+                        <span>استعد للمنافسة! فاضل على بداية البطولة ({formatExactCairoTime(t.startsAt)})</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !isGameSoundMuted();
+                          setGameSoundMuted(next);
+                          if (!next) {
+                            unlockTournamentAudio();
+                            playTournamentReadyAlarm("warning");
+                          }
+                          void silentRefresh();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 px-2.5 py-1 text-[11px] font-black text-white"
+                      >
+                        {isGameSoundMuted() ? (
+                          <><VolumeX className="h-3.5 w-3.5 text-rose-300" /> تفعيل صوت الإنذار</>
+                        ) : (
+                          <><Volume2 className="h-3.5 w-3.5 text-[#F4B740]" /> صوت الإنذار شغال</>
+                        )}
+                      </button>
                     </div>
-                    <StartCountdown targetIso={t.startsAt} onZero={() => void silentRefresh()} />
-                    <div className="text-[11px] font-medium text-slate-300">
-                      بين كل جولة والتانية استراحة دقيقة واحدة، والجولة بتقفل أول ما الكل يخلص أو لما وقتها يخلص.
+                    <StartCountdown targetIso={t.startsAt} tournamentId={t.id} onZero={() => void silentRefresh()} />
+                    <div className="text-[11px] font-medium text-slate-200">
+                      خليك جاهز في الصفحة — صوت الإنذار هينبهك تلقائياً قبل البداية، وبين كل جولة والتانية استراحة دقيقة واحدة.
                     </div>
                   </div>
                 )}

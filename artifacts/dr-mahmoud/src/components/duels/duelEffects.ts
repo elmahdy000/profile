@@ -311,3 +311,83 @@ export function getComboBadge(combo: number): { label: string; tone: string } | 
   }
   return null;
 }
+
+export function unlockTournamentAudio(): boolean {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+    return ctx.state === "running";
+  } catch {
+    return false;
+  }
+}
+
+export function isTournamentAudioReady(): boolean {
+  return Boolean(audioCtx && audioCtx.state === "running");
+}
+
+/** Crisp competition readiness alarm (never harsh, respects mute) */
+export function playTournamentReadyAlarm(kind: "warning" | "final_tick" | "go" = "warning"): void {
+  if (isGameSoundMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  if (kind === "final_tick") {
+    playTone(880, 0.08, "triangle", 0.14, 0);
+    return;
+  }
+
+  if (kind === "go") {
+    playTone(523.25, 0.12, "triangle", 0.16, 0);
+    playTone(659.25, 0.12, "triangle", 0.16, 0.09);
+    playTone(783.99, 0.14, "triangle", 0.17, 0.18);
+    playTone(1046.5, 0.35, "triangle", 0.18, 0.28);
+    return;
+  }
+
+  // "warning": energetic two-pulse readiness chime
+  playTone(659.25, 0.13, "triangle", 0.15, 0);
+  playTone(880, 0.14, "triangle", 0.15, 0.12);
+  playTone(1046.5, 0.22, "triangle", 0.16, 0.24);
+  playTone(880, 0.12, "sine", 0.12, 0.55);
+  playTone(1046.5, 0.24, "triangle", 0.16, 0.67);
+}
+
+/** Deduplicated milestone alarm across Spotlight & TournamentsView */
+export function triggerTournamentCountdownAlarm(tournamentId: number, remainingMs: number): void {
+  if (typeof window === "undefined" || isGameSoundMuted()) return;
+  const markAndCheck = (milestone: string): boolean => {
+    const key = `drelmahdy_t_alarm_${tournamentId}_${milestone}`;
+    try {
+      if (window.sessionStorage.getItem(key) === "1") return false;
+      window.sessionStorage.setItem(key, "1");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (remainingMs <= 0) {
+    if (markAndCheck("go")) playTournamentReadyAlarm("go");
+    return;
+  }
+  const sec = Math.ceil(remainingMs / 1000);
+  if (sec <= 10) {
+    if (markAndCheck(`s_${sec}`)) playTournamentReadyAlarm("final_tick");
+    return;
+  }
+  if (sec <= 60) {
+    if (markAndCheck("1m")) playTournamentReadyAlarm("warning");
+    return;
+  }
+  if (sec <= 300) {
+    if (markAndCheck("5m")) playTournamentReadyAlarm("warning");
+    return;
+  }
+  if (sec <= 600) {
+    if (markAndCheck("10m")) playTournamentReadyAlarm("warning");
+  }
+}

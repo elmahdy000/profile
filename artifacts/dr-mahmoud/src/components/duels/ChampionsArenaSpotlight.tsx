@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Award,
+  BellRing,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -13,8 +14,18 @@ import {
   Sparkles,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { studentApi } from "@/components/kholasa/kholasa-api";
+import {
+  isGameSoundMuted,
+  isTournamentAudioReady,
+  playTournamentReadyAlarm,
+  setGameSoundMuted,
+  triggerTournamentCountdownAlarm,
+  unlockTournamentAudio,
+} from "./duelEffects";
 
 interface SpotlightTournament {
   id: number;
@@ -148,6 +159,22 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
     return () => window.clearInterval(rot);
   }, []);
 
+  const [muted, setMuted] = useState(() => isGameSoundMuted());
+  const [audioReady, setAudioReady] = useState(() => isTournamentAudioReady());
+
+  useEffect(() => {
+    const unlock = () => {
+      const ok = unlockTournamentAudio();
+      if (ok) setAudioReady(true);
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   const upcomingAndLive = tournaments.filter(
     (t) =>
       t.status === "registration_open" ||
@@ -158,6 +185,28 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
   const primary = upcomingAndLive[0] ?? null;
   const extraTournaments = upcomingAndLive.slice(1);
   const latestHof = hof[0] ?? null;
+
+  useEffect(() => {
+    if (!primary || muted) return;
+    const isLive = primary.status === "qualifiers" || primary.status === "knockout";
+    if (isLive) return;
+    const diff = new Date(primary.startsAt).getTime() - nowMs;
+    if (diff <= 10 * 60 * 1000 && diff > -15_000) {
+      triggerTournamentCountdownAlarm(primary.id, Math.max(0, diff));
+    }
+  }, [primary, nowMs, muted]);
+
+  const handleToggleAlarmSound = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextMuted = !muted;
+    setGameSoundMuted(nextMuted);
+    setMuted(nextMuted);
+    if (!nextMuted) {
+      unlockTournamentAudio();
+      setAudioReady(true);
+      playTournamentReadyAlarm("warning");
+    }
+  };
 
   return (
     <div className="space-y-2" dir="rtl">
@@ -234,29 +283,134 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
                 </div>
               </div>
 
-              {/* Compact 1-line Motivational Strip */}
-              <div className="rounded-xl bg-[#1746E8]/25 border border-sky-400/25 px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-sky-100">
-                <Flame className="h-3.5 w-3.5 text-[#FF9E57] shrink-0" />
-                <span className="truncate">{quote}</span>
-              </div>
+              {/* Prominent Countdown & Readiness Strip */}
+              {(() => {
+                const diffMs = Math.max(0, new Date(t.startsAt).getTime() - nowMs);
+                const totalSec = Math.floor(diffMs / 1000);
+                const d = Math.floor(totalSec / 86400);
+                const h = Math.floor((totalSec % 86400) / 3600);
+                const m = Math.floor((totalSec % 3600) / 60);
+                const s = totalSec % 60;
+                const pad = (n: number) => String(n).padStart(2, "0");
+                const isSoon = !isLive && diffMs <= 15 * 60 * 1000;
+
+                if (isLive) {
+                  return (
+                    <div className="rounded-xl bg-[#FF7816]/20 border border-[#FF7816]/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BellRing className="h-4 w-4 text-[#FF9E57] animate-bounce shrink-0" />
+                        <span className="text-xs font-black text-white">
+                          المنافسة شغالة دلوقتي — {quote}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleToggleAlarmSound}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-[10px] font-bold text-slate-100 shrink-0"
+                        title={muted ? "تفعيل صوت التنبيه" : "كتم صوت التنبيه"}
+                      >
+                        {muted ? <VolumeX className="h-3 w-3 text-rose-300" /> : <Volume2 className="h-3 w-3 text-[#F4B740]" />}
+                        <span>{muted ? "صامت" : "الصوت شغال"}</span>
+                      </button>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    className={`rounded-xl px-3 py-2.5 border transition-colors ${
+                      isSoon
+                        ? "bg-[#FF7816]/15 border-[#F4B740]/80 shadow-inner"
+                        : "bg-[#1746E8]/20 border-sky-400/25"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isSoon ? (
+                          <BellRing className="h-4 w-4 text-[#F4B740] animate-bounce shrink-0" />
+                        ) : (
+                          <Flame className="h-4 w-4 text-[#FF9E57] shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white">
+                            {isSoon
+                              ? "استعد يا بطل! المنافسة بتبدأ قريب جداً"
+                              : "فاضل على انطلاق البطولة"}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-200 truncate">
+                            {isSoon
+                              ? "خليك جاهز جوا البطولة — الأسئلة بتفتح أوتوماتيك أول ما العداد يخلص!"
+                              : quote}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1 text-center tabular-nums" dir="ltr">
+                          {d > 0 && (
+                            <div className="rounded-lg bg-[#081128] border border-[#F4B740]/45 px-2 py-1 min-w-[38px]">
+                              <div className="text-sm font-black text-[#F4B740] leading-none">{d}</div>
+                              <div className="text-[9px] font-bold text-slate-300 mt-0.5">يوم</div>
+                            </div>
+                          )}
+                          {(h > 0 || d > 0) && (
+                            <div className="rounded-lg bg-[#081128] border border-[#F4B740]/45 px-2 py-1 min-w-[38px]">
+                              <div className="text-sm font-black text-[#F4B740] leading-none">{pad(h)}</div>
+                              <div className="text-[9px] font-bold text-slate-300 mt-0.5">ساعة</div>
+                            </div>
+                          )}
+                          <div className="rounded-lg bg-[#081128] border border-[#F4B740]/55 px-2 py-1 min-w-[38px]">
+                            <div className="text-sm font-black text-white leading-none">{pad(m)}</div>
+                            <div className="text-[9px] font-bold text-slate-300 mt-0.5">دقيقة</div>
+                          </div>
+                          <div className="rounded-lg bg-[#081128] border border-[#FF7816]/70 px-2 py-1 min-w-[38px]">
+                            <div className="text-sm font-black text-[#FF9E57] leading-none">{pad(s)}</div>
+                            <div className="text-[9px] font-bold text-slate-300 mt-0.5">ثانية</div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleToggleAlarmSound}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-black border transition-colors ${
+                            muted
+                              ? "bg-white/10 border-white/20 text-slate-200 hover:bg-white/20"
+                              : audioReady
+                                ? "bg-[#16A36A]/25 border-[#16A36A]/60 text-emerald-200 hover:bg-[#16A36A]/35"
+                                : "bg-[#F4B740]/20 border-[#F4B740]/70 text-[#F4B740] hover:bg-[#F4B740]/30"
+                          }`}
+                          title={muted ? "تفعيل صوت الإنذار" : "اختبار / كتم صوت الإنذار"}
+                        >
+                          {muted ? (
+                            <VolumeX className="h-3.5 w-3.5" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                          <span className="hidden sm:inline">
+                            {muted ? "صامت" : audioReady ? "الإنذار مفعّل" : "تفعيل الإنذار"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Compact Stats + CTA Row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-bold text-slate-200 tabular-nums">
                   <span className="inline-flex items-center gap-1">
                     <Users className="h-3 w-3 text-[#F4B740]" />
-                    {t.registeredCount}
+                    {t.registeredCount} مسجّل
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <ShieldCheck className="h-3 w-3 text-[#16A36A]" />
-                    {t.questionsPerRound}س
+                    {t.questionsPerRound} سؤال
                   </span>
-                  {!isLive && (
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3 w-3 text-[#FF9E57]" />
-                      <MiniCountdown targetIso={t.startsAt} nowMs={nowMs} />
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3 text-[#FF9E57]" />
+                    {t.perQuestionSec} ث/سؤال
+                  </span>
                 </div>
 
                 <span className="inline-flex items-center gap-1 rounded-xl bg-[#FF7816] hover:bg-[#e5680f] text-white px-3 py-1.5 text-[11px] font-black shadow-sm shrink-0">
