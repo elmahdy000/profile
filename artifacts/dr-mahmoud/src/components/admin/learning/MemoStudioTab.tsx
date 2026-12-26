@@ -107,7 +107,7 @@ interface NormalizedQuestion {
 }
 
 interface MemoSettings {
-  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "booklet" | "custom";
+  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "booklet" | "sheet_classic" | "custom";
   fitMode: "fill" | "contain" | "cover";
   topMm: number; // For page 1
   continuationTopMm: number; // For page 2+
@@ -341,6 +341,36 @@ interface ThemeConfig {
 
 const getThemeConfig = (style: MemoSettings["templateStyle"]): ThemeConfig => {
   switch (style) {
+    case "sheet_classic":
+      return {
+        accentColor: "#7f3f38",
+        secondaryAccent: "#9b564d",
+        softTint: "#faf5f4",
+        cardBorderColor: "#d6b8b3",
+        cardBorderRight: "2px solid #7f3f38",
+        numBadgeBg: "#7f3f38",
+        numBadgeColor: "#ffffff",
+        numBadgeBorder: "1px solid #7f3f38",
+        headerBorder: "1.5px solid #7f3f38",
+        headerTopAccent: "#7f3f38",
+        badgeBg: "#7f3f38",
+        badgeColor: "#ffffff",
+        badgeBorder: "1px solid #7f3f38",
+        sealBg: "#ffffff",
+        sealBorder: "1.5px solid #7f3f38",
+        sealShadow: "none",
+        crestBg: "#faf5f4",
+        crestBorder: "1px solid #7f3f38",
+        crestColor: "#7f3f38",
+        drTextColor: "#7f3f38",
+        drSubTextColor: "#7f3f38",
+        drPillBg: "#faf5f4",
+        drPillColor: "#7f3f38",
+        drPillBorder: "1px solid #d6b8b3",
+        pageNumberBg: "#faf5f4",
+        pageNumberColor: "#7f3f38",
+        pageNumberBorder: "1px solid #d6b8b3",
+      };
     case "booklet":
       return {
         accentColor: "#0f2952",
@@ -1166,11 +1196,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const densityConfig = getDensityMetrics(settings.density);
 
     const isBooklet = settings.templateStyle === "booklet";
+    const isSheetClassic = settings.templateStyle === "sheet_classic";
 
     const sectionBannerHtml = sectionHeader
-      ? isBooklet
-        ? `<div style="margin-top:2.2mm;margin-bottom:${Math.max(1.2, densityConfig.qGap - 0.3)}mm;padding:1.4mm 3mm;background:#0f2952;border-radius:1.4mm;font-size:0.95em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;display:flex;align-items:center;justify-content:space-between;gap:2mm;"><span style="min-width:0;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</span><span style="font-size:0.78em;font-weight:600;color:#e2e8f0;white-space:nowrap;">${settings.contentDir === "rtl" ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</span></div>`
-        : `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</div>`
+      ? isSheetClassic
+        ? `<div style="margin-top:1.8mm;margin-bottom:${Math.max(1.2, densityConfig.qGap)}mm;padding:1.2mm 3mm;background:#7f3f38;border-radius:999px;font-size:0.92em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:center;break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</div>`
+        : isBooklet
+          ? `<div style="margin-top:2.2mm;margin-bottom:${Math.max(1.2, densityConfig.qGap - 0.3)}mm;padding:1.4mm 3mm;background:#0f2952;border-radius:1.4mm;font-size:0.95em;font-weight:800;color:#ffffff;direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;display:flex;align-items:center;justify-content:space-between;gap:2mm;"><span style="min-width:0;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</span><span style="font-size:0.78em;font-weight:600;color:#e2e8f0;white-space:nowrap;">${settings.contentDir === "rtl" ? "د. محمود المهدي" : "Dr. Mahmoud Elmahdy"}</span></div>`
+          : `<div style="margin-top:2.5mm;margin-bottom:${densityConfig.qGap}mm;padding:1.4mm 2.8mm;background:${theme.accentColor}12;border-${settings.contentDir === "rtl" ? "right" : "left"}:3px solid ${theme.accentColor};border-radius:1mm;font-size:0.96em;font-weight:800;color:${theme.accentColor};direction:${settings.contentDir};text-align:${settings.contentDir === "rtl" ? "right" : "left"};break-after:avoid;page-break-after:avoid;line-height:1.35;">${formatBidiSectionTitleHtml(sectionHeader, true)}</div>`
       : "";
 
     if (q.type === "TEXT") {
@@ -1231,7 +1264,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
                     : (ENGLISH_LETTERS[i] ?? String.fromCharCode(65 + i));
                   return `
                     <div style="display:flex;gap:1.4mm;align-items:baseline;break-inside:avoid;direction:${stmtDir};text-align:${stmtAlign};width:100%;">
-                      <span style="font:700 0.92em Tahoma,Arial,sans-serif;color:${theme.accentColor};flex-shrink:0;">${letter})</span>
+                      <span style="font:700 0.92em Tahoma,Arial,sans-serif;color:${theme.accentColor};flex-shrink:0;">${isSheetClassic ? `(${letter})` : `${letter})`}</span>
                       <span style="flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400;line-height:1.48;unicode-bidi:plaintext;text-align:${stmtAlign};">${escapeMemoHtml(cleanOptText)}</span>
                     </div>`;
                 })
@@ -1284,7 +1317,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:${densityConfig.qGap}mm;">${sectionBannerHtml}<article style="box-sizing:border-box;width:100%;max-width:100%;${containerStyle}position:relative;word-break:normal;overflow-wrap:anywhere;direction:${stmtDir};text-align:${stmtAlign};">
       <div style="display:flex;align-items:flex-start;gap:2mm;min-width:0;width:100%;box-sizing:border-box;direction:${stmtDir};">
-        <span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:7.8mm;text-align:${stmtAlign};line-height:inherit;">${qNumber}.</span>
+        ${isSheetClassic ? `<span style="flex:0 0 auto;width:5.4mm;height:5.4mm;border-radius:50%;background:#7f3f38;color:#ffffff;font:800 0.8em Tahoma,Arial,sans-serif;display:inline-flex;align-items:center;justify-content:center;margin-top:0.4mm;">${qNumber}</span>` : `<span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:7.8mm;text-align:${stmtAlign};line-height:inherit;">${qNumber}.</span>`}
         <div style="min-width:0;flex:1;box-sizing:border-box;text-align:${stmtAlign};direction:${stmtDir};">
           <div>
             ${settings.showQuestionType ? `<span style="display:inline-block;color:${theme.secondaryAccent};font-size:0.75em;font-weight:700;margin-inline-end:1.5mm;">[${typeLabel}]</span>` : ""}
@@ -1501,8 +1534,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const p1HeaderMeasuredH = useMemo(() => {
     if (!settings.headerEnabled) return 0;
     const badgeText =
-      settings.templateStyle === "booklet"
-        ? "بوكلت اختبار مضغوط"
+      settings.templateStyle === "sheet_classic"
+        ? "ورقة أسئلة ثنائية الأعمدة"
+        : settings.templateStyle === "booklet"
+          ? "بوكلت اختبار مضغوط"
         : settings.templateStyle === "exam"
           ? "ورقة اختبار رسمي"
           : settings.templateStyle === "tech"
@@ -2642,7 +2677,20 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           const showBadge = settings.showDocTypeBadge !== false;
           const showTitle = settings.showMainTitle !== false;
           const showSub = settings.showSubHeader !== false;
-          p1HeaderHtml = `<div class="p1-head">${showBrand || showBadge ? `<div class="p1-top"><span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span><span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? effectiveBadge : modelBadgeText}</span></div>` : ""}${showTitle || (showSub && cleanSub) ? `<div class="p1-titles">${showTitle ? `<div class="p1-title">${cleanTitle}</div>` : ""}${showSub && cleanSub ? `<div class="p1-sub">${cleanSub}</div>` : ""}</div>` : ""}</div>`;
+          if (settings.templateStyle === "sheet_classic") {
+            p1HeaderHtml = `<div class="p1-head" style="border-bottom:1.5px solid #7f3f38;padding-bottom:2.2mm;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:2mm;margin-bottom:1mm;">
+                <span style="font-size:8.4pt;font-weight:800;color:#7f3f38;">${showBrand ? "د. محمود المهدي" : ""}</span>
+                <img src="/logo.webp" alt="" style="width:10.5mm;height:10.5mm;border-radius:50%;object-fit:cover;border:1.2px solid #7f3f38;display:block;" />
+                <span style="font-size:7.6pt;font-weight:700;color:#64748b;">${showBrand ? "الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
+              </div>
+              ${showTitle ? `<div class="p1-title" style="color:#0f172a;font-size:13pt;">${cleanTitle}</div>` : ""}
+              ${showSub && cleanSub ? `<div class="p1-sub" style="color:#475569;">${cleanSub}</div>` : ""}
+              ${showBadge ? `<div style="text-align:center;margin-top:1.4mm;"><span style="display:inline-block;padding:0.7mm 4mm;border-radius:999px;background:#7f3f38;color:#ffffff;font-size:7.6pt;font-weight:800;">${effectiveBadge}</span></div>` : ""}
+            </div>`;
+          } else {
+            p1HeaderHtml = `<div class="p1-head">${showBrand || showBadge ? `<div class="p1-top"><span>${showBrand ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي" : ""}</span><span style="color:${settings.showAnswers ? "#92400e" : theme.accentColor};">${showBadge ? effectiveBadge : modelBadgeText}</span></div>` : ""}${showTitle || (showSub && cleanSub) ? `<div class="p1-titles">${showTitle ? `<div class="p1-title">${cleanTitle}</div>` : ""}${showSub && cleanSub ? `<div class="p1-sub">${cleanSub}</div>` : ""}</div>` : ""}</div>`;
+          }
         }
 
         const htmlChunks: string[] = [];
@@ -2691,7 +2739,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             : "";
 
           htmlChunks.push(
-            `<div class="print-page${isP1 ? " print-page-p1" : ""}">${watermarkHtml}<div class="p-head">${pHeader}${pStudent}${pExamMeta}</div><div class="p-body">${questionsBody}${pageData.trailerHtml || ""}</div>${footerBlock}</div>`
+            `<div class="print-page${isP1 ? " print-page-p1" : ""}" style="${settings.templateStyle === "sheet_classic" ? "outline:1.5px solid #7f3f38;outline-offset:-5mm;border-radius:2mm;" : ""}">${watermarkHtml}<div class="p-head">${pHeader}${pStudent}${pExamMeta}</div><div class="p-body">${questionsBody}${pageData.trailerHtml || ""}</div>${footerBlock}</div>`
           );
         }
 
@@ -4539,6 +4587,7 @@ ${htmlChunks.join("")}
                   {(
                     [
                       { id: "minimal", label: "بسيط وأنيق" },
+                      { id: "sheet_classic", label: "الورقة المصرية (عمودين)" },
                       { id: "booklet", label: "بوكلت مضغوط" },
                       { id: "exam", label: "اختبار رسمي" },
                       { id: "tech", label: "أزرق هادئ" },
@@ -4549,7 +4598,20 @@ ${htmlChunks.join("")}
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setSettings((s) => ({ ...s, templateStyle: t.id }))}
+                      onClick={() =>
+                        setSettings((s) =>
+                          t.id === "sheet_classic"
+                            ? {
+                                ...s,
+                                templateStyle: t.id,
+                                layoutColumns: 2,
+                                optionLayout: "two",
+                                density: "compact",
+                                cardStyle: "none",
+                              }
+                            : { ...s, templateStyle: t.id },
+                        )
+                      }
                       className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${settings.templateStyle === t.id
                           ? "bg-primary text-white font-black shadow-xs"
                           : "bg-muted/40 border border-border text-muted-foreground hover:text-foreground"
@@ -6077,6 +6139,9 @@ ${htmlChunks.join("")}
                           position: "relative",
                           display: "flex",
                           flexDirection: "column",
+                          ...(settings.templateStyle === "sheet_classic" && !isCoverPage
+                            ? { outline: "1.5px solid #7f3f38", outlineOffset: "-5mm", borderRadius: "2mm" }
+                            : {}),
                         }}
                       >
                         {isCoverPage && pageData.rawHtml ? (
@@ -6125,18 +6190,44 @@ ${htmlChunks.join("")}
                                       color: theme.drSubTextColor,
                                     }}
                                   >
-                                    <span>
-                                      {settings.showTopBrandLine !== false
-                                        ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي"
-                                        : ""}
-                                    </span>
-                                    <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
-                                      {settings.showDocTypeBadge !== false
-                                        ? settings.showAnswers
-                                          ? "نموذج إجابة المعلم"
-                                          : badgeText
-                                        : ""}
-                                    </span>
+                                    {settings.templateStyle === "sheet_classic" ? (
+                                      <>
+                                        <span>{settings.showTopBrandLine !== false ? "د. محمود المهدي" : ""}</span>
+                                        <img
+                                          src="/logo.webp"
+                                          alt=""
+                                          style={{
+                                            width: "10.5mm",
+                                            height: "10.5mm",
+                                            borderRadius: "50%",
+                                            objectFit: "cover",
+                                            border: "1.2px solid #7f3f38",
+                                          }}
+                                        />
+                                        <span style={{ color: settings.showAnswers ? "#92400e" : "#64748b" }}>
+                                          {settings.showDocTypeBadge !== false
+                                            ? settings.showAnswers
+                                              ? "نموذج إجابة المعلم"
+                                              : badgeText
+                                            : ""}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span>
+                                          {settings.showTopBrandLine !== false
+                                            ? "د. محمود المهدي • الحاسب الآلي والذكاء الاصطناعي"
+                                            : ""}
+                                        </span>
+                                        <span style={{ color: settings.showAnswers ? "#92400e" : theme.accentColor }}>
+                                          {settings.showDocTypeBadge !== false
+                                            ? settings.showAnswers
+                                              ? "نموذج إجابة المعلم"
+                                              : badgeText
+                                            : ""}
+                                        </span>
+                                      </>
+                                    )}
                                   </div>
                                 )}
                                 {(settings.showMainTitle !== false || settings.showSubHeader !== false) && (
