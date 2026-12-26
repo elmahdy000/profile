@@ -422,14 +422,15 @@ export interface WatermarkLayerOptions {
 
 export function buildWatermarkLayerHtml(opts: WatermarkLayerOptions): string {
   const mode = opts.type || "text";
-  const safeOpacity = Math.max(0.02, Math.min(0.25, opts.opacity ?? 0.06));
+  // Keep watermark genuinely faint so dark question text stays 100% crisp and readable
+  const safeOpacity = Math.max(0.02, Math.min(0.12, (opts.opacity ?? 0.06) * 0.65));
   const safeSize = Math.max(40, Math.min(155, opts.logoSizeMm || 95));
   const cleanText = (opts.text || "").trim();
   const cleanLogo = (opts.logoUrl || "").trim();
 
   const circularLogoHtml = `
     <div style="width:${safeSize}mm;height:${safeSize}mm;border-radius:50%;overflow:hidden;opacity:${safeOpacity};flex-shrink:0;clip-path:circle(48.5% at 50% 50%);">
-      <img src="${esc(cleanLogo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;filter:grayscale(15%);transform:scale(1.03);" />
+      <img src="${esc(cleanLogo)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;filter:grayscale(100%) brightness(155%) contrast(82%);transform:scale(1.03);" />
     </div>
   `;
 
@@ -605,7 +606,7 @@ export function buildEssayAnswerSpaceHtml(opts: {
           .map(() => `<div style="border-bottom:1px dashed #cbd5e1;width:100%;height:5.8mm;"></div>`)
           .join("");
 
-  return `<div style="break-inside:avoid;page-break-inside:avoid;margin-top:2.2mm;margin-bottom:0.8mm;border:1.1px solid ${opts.borderColor};border-${opts.isArabic ? "right" : "left"}:3px solid ${opts.accentColor};border-radius:1.6mm;background:#f8fafc;padding:1.6mm 2.8mm 2.2mm;width:100%;box-sizing:border-box;direction:${dir};text-align:${align};">
+  return `<div style="break-inside:avoid;page-break-inside:avoid;margin-top:2.2mm;margin-bottom:0.8mm;border:1.1px solid ${opts.borderColor};border-${opts.isArabic ? "right" : "left"}:3px solid ${opts.accentColor};border-radius:1.6mm;background:rgba(248,250,252,0.68);padding:1.6mm 2.8mm 2.2mm;width:100%;box-sizing:border-box;direction:${dir};text-align:${align};">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:2mm;padding-bottom:1mm;border-bottom:1px solid ${opts.borderColor};margin-bottom:0.6mm;">
       <span style="font-size:0.78em;font-weight:800;color:${opts.accentColor};">✍️ ${label}</span>
       ${scoreBox}
