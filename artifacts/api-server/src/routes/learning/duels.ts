@@ -563,9 +563,40 @@ interface CatalogLesson {
   questionBankIds: number[];
 }
 
+let catalogMetaCache: { ts: number; rows: Array<any> } | null = null;
+async function getCachedCatalogRows() {
+  const now = Date.now();
+  if (catalogMetaCache && now - catalogMetaCache.ts < 60_000) {
+    return catalogMetaCache.rows;
+  }
+  const rows = await db
+    .select({
+      id: questionBankTable.id,
+      stage: questionBankTable.stage,
+      stages: questionBankTable.stages,
+      subject: questionBankTable.subject,
+      unit: questionBankTable.unit,
+      lesson: questionBankTable.lesson,
+      question: sql<any>`jsonb_build_object(
+        'questionType', ${questionBankTable.question}->>'questionType',
+        'prompt', left(coalesce(${questionBankTable.question}->>'prompt', ''), 120),
+        'options', coalesce(${questionBankTable.question}->'options', '[]'::jsonb),
+        'pairs', coalesce(${questionBankTable.question}->'pairs', '[]'::jsonb),
+        'unit', ${questionBankTable.question}->>'unit',
+        'lesson', ${questionBankTable.question}->>'lesson'
+      )`,
+    })
+    .from(questionBankTable);
+  catalogMetaCache = { ts: now, rows };
+  return rows;
+}
+
+const championMapCache = new Map<string, { ts: number; map: Map<string, { studentId: number; name: string; avatarUrl: string | null; bestScore: number }> }>();
+const leaderboardSharedCache = new Map<string, { ts: number; data: any }>();
+
 async function getStudentDuelCatalog(student: ApprovedStudent, requestedSubject?: string) {
   const track = getStudentTrack(student);
-  const allRows = await db.select().from(questionBankTable);
+  const allRows = await getCachedCatalogRows();
 
   const trackRows = allRows.filter((row) => isRowForStudentTrack(row, student));
   const subjectsSet = new Set<string>();
@@ -1443,43 +1474,48 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
       }
     }
 
-    // Lesson champions (highest bestScore per lesson across the same subject & track)
-    const championRows = await db
-      .select({
-        unit: duelLessonProgressTable.unit,
-        lesson: duelLessonProgressTable.lesson,
-        studentId: duelLessonProgressTable.studentId,
-        bestScore: duelLessonProgressTable.bestScore,
-        bestTimeMs: duelLessonProgressTable.bestTimeMs,
-        name: studentsTable.name,
-        avatarUrl: studentsTable.avatarUrl,
-      })
-      .from(duelLessonProgressTable)
-      .innerJoin(studentsTable, eq(duelLessonProgressTable.studentId, studentsTable.id))
-      .where(
-        and(
-          eq(duelLessonProgressTable.subject, catalog.activeSubject),
-          eq(duelLessonProgressTable.track, catalog.track),
-          gt(duelLessonProgressTable.bestScore, 0),
-          eq(studentsTable.status, "approved"),
-        ),
-      )
-      .orderBy(desc(duelLessonProgressTable.bestScore), asc(duelLessonProgressTable.bestTimeMs));
+    // Lesson champions (10s shared cache per subject+track)
+    const champCacheKey = `${catalog.activeSubject}|||${catalog.track}`;
+    const champCached = championMapCache.get(champCacheKey);
+    let championMap: Map<string, { studentId: number; name: string; avatarUrl: string | null; bestScore: number }>;
+    if (champCached && Date.now() - champCached.ts < 10_000) {
+      championMap = champCached.map;
+    } else {
+      const championRows = await db
+        .select({
+          unit: duelLessonProgressTable.unit,
+          lesson: duelLessonProgressTable.lesson,
+          studentId: duelLessonProgressTable.studentId,
+          bestScore: duelLessonProgressTable.bestScore,
+          bestTimeMs: duelLessonProgressTable.bestTimeMs,
+          name: studentsTable.name,
+          avatarUrl: studentsTable.avatarUrl,
+        })
+        .from(duelLessonProgressTable)
+        .innerJoin(studentsTable, eq(duelLessonProgressTable.studentId, studentsTable.id))
+        .where(
+          and(
+            eq(duelLessonProgressTable.subject, catalog.activeSubject),
+            eq(duelLessonProgressTable.track, catalog.track),
+            gt(duelLessonProgressTable.bestScore, 0),
+            eq(studentsTable.status, "approved"),
+          ),
+        )
+        .orderBy(desc(duelLessonProgressTable.bestScore), asc(duelLessonProgressTable.bestTimeMs));
 
-    const championMap = new Map<
-      string,
-      { studentId: number; name: string; avatarUrl: string | null; bestScore: number }
-    >();
-    for (const row of championRows) {
-      const key = `${row.unit}|||${row.lesson}`;
-      if (!championMap.has(key)) {
-        championMap.set(key, {
-          studentId: row.studentId,
-          name: row.name,
-          avatarUrl: row.avatarUrl,
-          bestScore: row.bestScore,
-        });
+      championMap = new Map();
+      for (const row of championRows) {
+        const key = `${row.unit}|||${row.lesson}`;
+        if (!championMap.has(key)) {
+          championMap.set(key, {
+            studentId: row.studentId,
+            name: row.name,
+            avatarUrl: row.avatarUrl,
+            bestScore: row.bestScore,
+          });
+        }
       }
+      championMapCache.set(champCacheKey, { ts: Date.now(), map: championMap });
     }
 
     // Student's unique answered/mastered questionBankIds across all games (single fast query)
@@ -5737,6 +5773,29 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
       return;
     }
 
+    const lbKey = `${subject}|||${track}|||${period}|||${weekKey}`;
+    const lbCached = leaderboardSharedCache.get(lbKey);
+    if (lbCached && Date.now() - lbCached.ts < 10_000) {
+      const { ranked, top10, weeklyAwards } = lbCached.data;
+      const myRank = ranked.find((r: any) => r.studentId === student.id) ?? null;
+      const personAhead = myRank && myRank.rank > 1 ? ranked[myRank.rank - 2] : null;
+      const pointsToNextRank =
+        personAhead && myRank ? Math.max(1, personAhead.points - myRank.points + 1) : 0;
+      res.json({
+        subject,
+        track,
+        period,
+        weekKey,
+        totalParticipants: ranked.length,
+        top10,
+        myRank,
+        nextRankNumber: personAhead?.rank ?? null,
+        pointsToNextRank,
+        weeklyAwards,
+      });
+      return;
+    }
+
     const rows = await db
       .select({
         studentId: duelProfilesTable.studentId,
@@ -5881,6 +5940,16 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
       }
     }
 
+    const weeklyAwardsObj = {
+      fastest: fastestAward,
+      mistakeCloser: mistakeAward,
+      starCollector: starAward,
+    };
+    leaderboardSharedCache.set(lbKey, {
+      ts: Date.now(),
+      data: { ranked, top10, weeklyAwards: weeklyAwardsObj },
+    });
+
     res.json({
       subject,
       track,
@@ -5891,11 +5960,7 @@ router.get("/learning/duels/leaderboard", requireStudent, requireDuelsAccess, as
       myRank,
       nextRankNumber: personAhead?.rank ?? null,
       pointsToNextRank,
-      weeklyAwards: {
-        fastest: fastestAward,
-        mistakeCloser: mistakeAward,
-        starCollector: starAward,
-      },
+      weeklyAwards: weeklyAwardsObj,
     });
   } catch (err) {
     next(err);
