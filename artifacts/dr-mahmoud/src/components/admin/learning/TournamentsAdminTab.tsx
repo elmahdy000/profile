@@ -19,6 +19,7 @@ import {
   Medal,
   Play,
   Plus,
+  Radio,
   Send,
   ShieldCheck,
   Trophy,
@@ -29,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
+import { AdminLiveMatchesWall } from "./AdminLiveMatchesWall";
 
 interface TournamentsAdminTabProps {
   adminApi: <T = any>(path: string, opts?: RequestInit) => Promise<T>;
@@ -273,6 +275,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [hof, setHof] = useState<HofEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [showLiveControl, setShowLiveControl] = useState(false);
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
 
   // Wizard Mode (when open, "بطولة جديدة" button hides!)
@@ -1426,13 +1429,31 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             نظرة تنفيذية شاملة على البطولات النشطة والمشاركين وقاعة الأبطال
           </p>
         </div>
-        <Button
-          onClick={() => setWizardOpen(true)}
-          className="h-10 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-2 shadow-sm cursor-pointer"
-        >
-          <Plus className="h-4 w-4" /> بطولة جديدة
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setShowLiveControl((v) => !v)}
+            className={`h-10 px-4 rounded-xl font-black gap-2 cursor-pointer ${
+              showLiveControl
+                ? "bg-[#0B1533] text-[#F5B800] border-[#0B1533] hover:bg-[#13224f]"
+                : "border-[#2563EB]/40 text-[#2563EB] hover:bg-[#2563EB]/5"
+            }`}
+          >
+            <Radio className="h-4 w-4 animate-pulse" />
+            {showLiveControl ? "إخفاء غرفة المباريات" : "مراقبة كل المباريات لايف"}
+          </Button>
+          <Button
+            onClick={() => setWizardOpen(true)}
+            className="h-10 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-black gap-2 shadow-sm cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> بطولة جديدة
+          </Button>
+        </div>
       </div>
+
+      {showLiveControl && (
+        <AdminLiveMatchesWall adminApi={adminApi} onClose={() => setShowLiveControl(false)} />
+      )}
 
       {/* 4 Executive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

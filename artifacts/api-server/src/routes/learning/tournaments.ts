@@ -1,7 +1,9 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import {
   db,
+  duelsTable,
+  duelParticipantsTable,
   questionBankTable,
   studentsTable,
   studentNotificationsTable,
@@ -2248,6 +2250,243 @@ router.get("/admin/tournaments/hall-of-fame", requireAdmin, async (_req, res, ne
 });
 
 // GET /api/admin/tournaments
+// GET /api/admin/tournaments/live-control (All live & recent duels + tournament matches + anomaly flags, cached 1.5s)
+let adminLiveControlCache: { ts: number; data: Record<string, unknown> } | null = null;
+
+router.get("/admin/tournaments/live-control", requireAdmin, async (_req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    if (adminLiveControlCache && Date.now() - adminLiveControlCache.ts < 1500) {
+      res.json(adminLiveControlCache.data);
+      return;
+    }
+
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const [recentDuels, activeTournaments] = await Promise.all([
+      db
+        .select({
+          id: duelsTable.id,
+          mode: duelsTable.mode,
+          subject: duelsTable.subject,
+          track: duelsTable.track,
+          unit: duelsTable.unit,
+          lesson: duelsTable.lesson,
+          status: duelsTable.status,
+          totalQuestions: duelsTable.totalQuestions,
+          winnerId: duelsTable.winnerId,
+          createdAt: duelsTable.createdAt,
+          startedAt: duelsTable.startedAt,
+        })
+        .from(duelsTable)
+        .where(
+          and(
+            inArray(duelsTable.status, ["active", "completed"]),
+            gt(duelsTable.createdAt, twoHoursAgo),
+          ),
+        )
+        .orderBy(desc(duelsTable.createdAt))
+        .limit(60),
+      db
+        .select()
+        .from(tournamentsTable)
+        .where(inArray(tournamentsTable.status, ["qualifiers", "knockout", "completed"]))
+        .orderBy(desc(tournamentsTable.updatedAt))
+        .limit(5),
+    ]);
+
+    const duelIds = recentDuels.map((d) => d.id);
+    const tIds = activeTournaments.map((t) => t.id);
+
+    const [duelParts, tMatches, tRounds, tRegs] = await Promise.all([
+      duelIds.length > 0
+        ? db
+            .select({
+              duelId: duelParticipantsTable.duelId,
+              studentId: duelParticipantsTable.studentId,
+              name: studentsTable.name,
+              score: duelParticipantsTable.score,
+              correctCount: duelParticipantsTable.correctCount,
+              currentIndex: duelParticipantsTable.currentIndex,
+              finishedAt: duelParticipantsTable.finishedAt,
+            })
+            .from(duelParticipantsTable)
+            .innerJoin(studentsTable, eq(duelParticipantsTable.studentId, studentsTable.id))
+            .where(inArray(duelParticipantsTable.duelId, duelIds))
+        : Promise.resolve([]),
+      tIds.length > 0
+        ? db
+            .select()
+            .from(tournamentMatchesTable)
+            .where(inArray(tournamentMatchesTable.tournamentId, tIds))
+            .orderBy(desc(tournamentMatchesTable.updatedAt))
+            .limit(80)
+        : Promise.resolve([]),
+      tIds.length > 0
+        ? db
+            .select()
+            .from(tournamentRoundsTable)
+            .where(inArray(tournamentRoundsTable.tournamentId, tIds))
+        : Promise.resolve([]),
+      tIds.length > 0
+        ? db
+            .select({
+              tournamentId: tournamentRegistrationsTable.tournamentId,
+              studentId: tournamentRegistrationsTable.studentId,
+              name: studentsTable.name,
+              qualifierScore: tournamentRegistrationsTable.qualifierScore,
+              qualifierCorrectCount: tournamentRegistrationsTable.qualifierCorrectCount,
+              qualifierAnswers: tournamentRegistrationsTable.qualifierAnswers,
+              qualifierStartedAt: tournamentRegistrationsTable.qualifierStartedAt,
+              qualifierCompletedAt: tournamentRegistrationsTable.qualifierCompletedAt,
+            })
+            .from(tournamentRegistrationsTable)
+            .innerJoin(studentsTable, eq(tournamentRegistrationsTable.studentId, studentsTable.id))
+            .where(inArray(tournamentRegistrationsTable.tournamentId, tIds))
+        : Promise.resolve([]),
+    ]);
+
+    const tMap = new Map(activeTournaments.map((t) => [t.id, t]));
+    const roundMap = new Map(tRounds.map((r) => [r.id, r]));
+    const nameMap = new Map<number, string>();
+    for (const r of tRegs) nameMap.set(r.studentId, r.name);
+    for (const p of duelParts) nameMap.set(p.studentId, p.name);
+
+    const missingIds = Array.from(
+      new Set(
+        tMatches
+          .flatMap((m) => [m.player1Id, m.player2Id])
+          .filter((id): id is number => typeof id === "number" && !nameMap.has(id)),
+      ),
+    );
+    if (missingIds.length > 0) {
+      const extraStudents = await db
+        .select({ id: studentsTable.id, name: studentsTable.name })
+        .from(studentsTable)
+        .where(inArray(studentsTable.id, missingIds));
+      for (const s of extraStudents) nameMap.set(s.id, s.name);
+    }
+
+    const partsByDuel = new Map<number, Array<(typeof duelParts)[number]>>();
+    for (const p of duelParts) {
+      if (!partsByDuel.has(p.duelId)) partsByDuel.set(p.duelId, []);
+      partsByDuel.get(p.duelId)!.push(p);
+    }
+
+    const alerts: Array<{ kind: string; studentName: string; detail: string; targetType: "duel" | "tournament"; targetId: number }> = [];
+
+    const duelsOut = recentDuels.map((d) => {
+      const players = (partsByDuel.get(d.id) || []).map((p) => ({
+        studentId: p.studentId,
+        name: p.name,
+        score: p.score,
+        correctCount: p.correctCount,
+        currentIndex: p.currentIndex,
+        finished: Boolean(p.finishedAt),
+      }));
+      return {
+        id: d.id,
+        mode: d.mode,
+        track: d.track,
+        unit: d.unit,
+        lesson: d.lesson,
+        status: d.status,
+        totalQuestions: d.totalQuestions,
+        winnerId: d.winnerId,
+        createdAt: d.createdAt,
+        players,
+      };
+    });
+
+    const countTimeouts = (ans: TournamentAttemptAnswer[] | null | undefined) =>
+      (ans || []).filter((a) => a.selectedOptionIndex === -1).length;
+
+    const matchesOut = tMatches.map((m) => {
+      const t = tMap.get(m.tournamentId);
+      const rnd = roundMap.get(m.roundId);
+      const totalQ = t?.questionsPerRound ?? 10;
+      const p1Timeouts = countTimeouts(m.player1Answers);
+      const p2Timeouts = countTimeouts(m.player2Answers);
+      if (p1Timeouts >= 3 && m.player1CorrectCount === 0 && m.player1Id) {
+        alerts.push({
+          kind: "timeout_streak",
+          studentName: nameMap.get(m.player1Id) ?? `طالب #${m.player1Id}`,
+          detail: `${p1Timeouts} أسئلة انتهى وقتها بدون إجابة (${t?.title ?? "بطولة"})`,
+          targetType: "tournament",
+          targetId: m.id,
+        });
+      }
+      if (p2Timeouts >= 3 && m.player2CorrectCount === 0 && m.player2Id) {
+        alerts.push({
+          kind: "timeout_streak",
+          studentName: nameMap.get(m.player2Id) ?? `طالب #${m.player2Id}`,
+          detail: `${p2Timeouts} أسئلة انتهى وقتها بدون إجابة (${t?.title ?? "بطولة"})`,
+          targetType: "tournament",
+          targetId: m.id,
+        });
+      }
+      return {
+        id: m.id,
+        tournamentId: m.tournamentId,
+        tournamentTitle: t?.title ?? `بطولة #${m.tournamentId}`,
+        roundNameAr: rnd ? getRoundDisplayNameAr(rnd.roundCode as TournamentRoundCode) : "",
+        matchOrder: m.matchOrder,
+        status: m.status,
+        winnerId: m.winnerId,
+        winReason: m.winReason,
+        totalQuestions: totalQ,
+        player1: m.player1Id
+          ? {
+              id: m.player1Id,
+              name: nameMap.get(m.player1Id) ?? `طالب #${m.player1Id}`,
+              score: m.player1Score,
+              correctCount: m.player1CorrectCount,
+              answeredCount: (m.player1Answers || []).length,
+              timeoutCount: p1Timeouts,
+              finished: Boolean(m.player1PlayedAt),
+            }
+          : null,
+        player2: m.player2Id
+          ? {
+              id: m.player2Id,
+              name: nameMap.get(m.player2Id) ?? `طالب #${m.player2Id}`,
+              score: m.player2Score,
+              correctCount: m.player2CorrectCount,
+              answeredCount: (m.player2Answers || []).length,
+              timeoutCount: p2Timeouts,
+              finished: Boolean(m.player2PlayedAt),
+            }
+          : null,
+      };
+    });
+
+    for (const r of tRegs) {
+      const t = tMap.get(r.tournamentId);
+      if (!t || t.status !== "qualifiers") continue;
+      const toCnt = countTimeouts(r.qualifierAnswers);
+      if (toCnt >= 3 && r.qualifierCorrectCount === 0) {
+        alerts.push({
+          kind: "qualifier_timeouts",
+          studentName: r.name,
+          detail: `${toCnt} أسئلة انتهى وقتها في تصفيات ${t.title}`,
+          targetType: "tournament",
+          targetId: t.id,
+        });
+      }
+    }
+
+    const payload = {
+      duels: duelsOut,
+      tournamentMatches: matchesOut,
+      alerts: alerts.slice(0, 25),
+      updatedAt: new Date().toISOString(),
+    };
+    adminLiveControlCache = { ts: Date.now(), data: payload };
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/admin/tournaments", requireAdmin, async (_req, res, next) => {
   try {
     await ensureTournamentTables();
