@@ -107,7 +107,7 @@ interface NormalizedQuestion {
 }
 
 interface MemoSettings {
-  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "booklet" | "sheet_classic" | "custom";
+  templateStyle: "royal" | "exam" | "tech" | "emerald" | "minimal" | "booklet" | "sheet_classic" | "modern_cards" | "quiz_pro" | "english_ed" | "custom";
   fitMode: "fill" | "contain" | "cover";
   topMm: number; // For page 1
   continuationTopMm: number; // For page 2+
@@ -341,6 +341,96 @@ interface ThemeConfig {
 
 const getThemeConfig = (style: MemoSettings["templateStyle"]): ThemeConfig => {
   switch (style) {
+    case "modern_cards":
+      return {
+        accentColor: "#1e3a8a",
+        secondaryAccent: "#2563eb",
+        softTint: "#eff6ff",
+        cardBorderColor: "#bfdbfe",
+        cardBorderRight: "3px solid #1e3a8a",
+        numBadgeBg: "#eff6ff",
+        numBadgeColor: "#1e3a8a",
+        numBadgeBorder: "1px solid #93c5fd",
+        headerBorder: "2px solid #1e3a8a",
+        headerTopAccent: "#1e3a8a",
+        badgeBg: "#1e3a8a",
+        badgeColor: "#ffffff",
+        badgeBorder: "1px solid #1e3a8a",
+        sealBg: "#ffffff",
+        sealBorder: "1px solid #1e3a8a",
+        sealShadow: "none",
+        crestBg: "#eff6ff",
+        crestBorder: "1px solid #93c5fd",
+        crestColor: "#1e3a8a",
+        drTextColor: "#1e3a8a",
+        drSubTextColor: "#2563eb",
+        drPillBg: "#eff6ff",
+        drPillColor: "#1e3a8a",
+        drPillBorder: "1px solid #bfdbfe",
+        pageNumberBg: "#eff6ff",
+        pageNumberColor: "#1e3a8a",
+        pageNumberBorder: "1px solid #bfdbfe",
+      };
+    case "quiz_pro":
+      return {
+        accentColor: "#111827",
+        secondaryAccent: "#b45309",
+        softTint: "#fffbeb",
+        cardBorderColor: "#d1d5db",
+        cardBorderRight: "2.5px solid #b45309",
+        numBadgeBg: "#111827",
+        numBadgeColor: "#ffffff",
+        numBadgeBorder: "1px solid #111827",
+        headerBorder: "2px double #111827",
+        headerTopAccent: "#b45309",
+        badgeBg: "#fffbeb",
+        badgeColor: "#92400e",
+        badgeBorder: "1px solid #fcd34d",
+        sealBg: "#ffffff",
+        sealBorder: "1.5px solid #111827",
+        sealShadow: "none",
+        crestBg: "#fffbeb",
+        crestBorder: "1px solid #f59e0b",
+        crestColor: "#92400e",
+        drTextColor: "#111827",
+        drSubTextColor: "#b45309",
+        drPillBg: "#fffbeb",
+        drPillColor: "#92400e",
+        drPillBorder: "1px solid #fcd34d",
+        pageNumberBg: "#f3f4f6",
+        pageNumberColor: "#111827",
+        pageNumberBorder: "1px solid #d1d5db",
+      };
+    case "english_ed":
+      return {
+        accentColor: "#0f766e",
+        secondaryAccent: "#0d9488",
+        softTint: "#f0fdfa",
+        cardBorderColor: "#99f6e4",
+        cardBorderRight: "2.5px solid #0f766e",
+        numBadgeBg: "#f0fdfa",
+        numBadgeColor: "#0f766e",
+        numBadgeBorder: "1px solid #5eead4",
+        headerBorder: "1.5px solid #0f766e",
+        headerTopAccent: "#0f766e",
+        badgeBg: "#0f766e",
+        badgeColor: "#ffffff",
+        badgeBorder: "1px solid #0f766e",
+        sealBg: "#ffffff",
+        sealBorder: "1px solid #0f766e",
+        sealShadow: "none",
+        crestBg: "#f0fdfa",
+        crestBorder: "1px solid #5eead4",
+        crestColor: "#0f766e",
+        drTextColor: "#0f172a",
+        drSubTextColor: "#0f766e",
+        drPillBg: "#f0fdfa",
+        drPillColor: "#0f766e",
+        drPillBorder: "1px solid #99f6e4",
+        pageNumberBg: "#f0fdfa",
+        pageNumberColor: "#0f766e",
+        pageNumberBorder: "1px solid #99f6e4",
+      };
     case "sheet_classic":
       return {
         accentColor: "#7f3f38",
@@ -1120,7 +1210,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const studentStripHtml = useMemo(() => {
     const theme = getThemeConfig(settings.templateStyle);
     const isRtl = settings.contentDir === "rtl";
-    if (settings.templateStyle === "exam" || settings.templateStyle === "booklet") {
+    if (settings.templateStyle === "exam" || settings.templateStyle === "booklet" || settings.templateStyle === "quiz_pro") {
       return `<div style="border-bottom:1px solid ${theme.cardBorderColor};padding:1.2mm 0 2mm;display:grid;grid-template-columns:1.5fr 1fr 1fr 0.9fr;gap:2.5mm;font-size:8.5pt;color:#0f172a;margin-bottom:3.2mm;font-weight:600;">
         <div>${isRtl ? "الاسم:" : "Name:"} <span style="display:inline-block;width:28mm;border-bottom:1px dotted #64748b;"></span></div>
         <div>${isRtl ? "المجموعة:" : "Group:"} <span style="display:inline-block;width:18mm;border-bottom:1px dotted #64748b;"></span></div>
@@ -1317,7 +1407,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
 
     return `<div style="break-inside:avoid;page-break-inside:avoid;margin-bottom:${densityConfig.qGap}mm;">${sectionBannerHtml}<article style="box-sizing:border-box;width:100%;max-width:100%;${containerStyle}position:relative;word-break:normal;overflow-wrap:anywhere;direction:${stmtDir};text-align:${stmtAlign};">
       <div style="display:flex;align-items:flex-start;gap:2mm;min-width:0;width:100%;box-sizing:border-box;direction:${stmtDir};">
-        ${isSheetClassic ? `<span style="flex:0 0 auto;width:5.4mm;height:5.4mm;border-radius:50%;background:#7f3f38;color:#ffffff;font:800 0.8em Tahoma,Arial,sans-serif;display:inline-flex;align-items:center;justify-content:center;margin-top:0.4mm;">${qNumber}</span>` : `<span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:7.8mm;text-align:${stmtAlign};line-height:inherit;">${qNumber}.</span>`}
+        ${isSheetClassic ? `<span style="flex:0 0 auto;width:5.4mm;height:5.4mm;border-radius:50%;background:#7f3f38;color:#ffffff;font:800 0.8em Tahoma,Arial,sans-serif;display:inline-flex;align-items:center;justify-content:center;margin-top:0.4mm;">${qNumber}</span>` : settings.templateStyle === "modern_cards" || settings.templateStyle === "quiz_pro" ? `<span style="flex:0 0 auto;min-width:5.8mm;height:5.4mm;padding:0 1.2mm;border-radius:1.2mm;background:${theme.numBadgeBg};color:${theme.numBadgeColor};border:${theme.numBadgeBorder};font:800 0.82em Tahoma,Arial,sans-serif;display:inline-flex;align-items:center;justify-content:center;margin-top:0.3mm;">${qNumber}</span>` : `<span style="flex:0 0 auto;color:${theme.accentColor};font:700 0.98em Tahoma,Arial,sans-serif;min-width:7.8mm;text-align:${stmtAlign};line-height:inherit;">${qNumber}.</span>`}
         <div style="min-width:0;flex:1;box-sizing:border-box;text-align:${stmtAlign};direction:${stmtDir};">
           <div>
             ${settings.showQuestionType ? `<span style="display:inline-block;color:${theme.secondaryAccent};font-size:0.75em;font-weight:700;margin-inline-end:1.5mm;">[${typeLabel}]</span>` : ""}
@@ -1536,8 +1626,14 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
     const badgeText =
       settings.templateStyle === "sheet_classic"
         ? "ورقة أسئلة ثنائية الأعمدة"
-        : settings.templateStyle === "booklet"
-          ? "بوكلت اختبار مضغوط"
+        : settings.templateStyle === "modern_cards"
+          ? "مذكرة مراجعة منظمة"
+          : settings.templateStyle === "quiz_pro"
+            ? "اختبار تقييم سريع"
+            : settings.templateStyle === "english_ed"
+              ? "International Edition"
+              : settings.templateStyle === "booklet"
+                ? "بوكلت اختبار مضغوط"
         : settings.templateStyle === "exam"
           ? "ورقة اختبار رسمي"
           : settings.templateStyle === "tech"
@@ -2679,10 +2775,10 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
           const showSub = settings.showSubHeader !== false;
           if (settings.templateStyle === "sheet_classic") {
             p1HeaderHtml = `<div class="p1-head" style="border-bottom:1.5px solid #7f3f38;padding-bottom:2.2mm;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:2mm;margin-bottom:1mm;">
-                <span style="font-size:8.4pt;font-weight:800;color:#7f3f38;">${showBrand ? "د. محمود المهدي" : ""}</span>
-                <img src="/logo.webp" alt="" style="width:10.5mm;height:10.5mm;border-radius:50%;object-fit:cover;border:1.2px solid #7f3f38;display:block;" />
-                <span style="font-size:7.6pt;font-weight:700;color:#64748b;">${showBrand ? "الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
+              <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:2mm;margin-bottom:1.2mm;">
+                <span style="font-size:8.4pt;font-weight:800;color:#7f3f38;text-align:start;">${showBrand ? "د. محمود المهدي" : ""}</span>
+                <img src="/logo.webp" alt="" style="width:11mm;height:11mm;border-radius:50%;object-fit:cover;border:1.5px solid #7f3f38;display:block;justify-self:center;" />
+                <span style="font-size:7.6pt;font-weight:700;color:#64748b;text-align:end;">${showBrand ? "الحاسب الآلي والذكاء الاصطناعي" : ""}</span>
               </div>
               ${showTitle ? `<div class="p1-title" style="color:#0f172a;font-size:13pt;">${cleanTitle}</div>` : ""}
               ${showSub && cleanSub ? `<div class="p1-sub" style="color:#475569;">${cleanSub}</div>` : ""}
@@ -2739,7 +2835,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
             : "";
 
           htmlChunks.push(
-            `<div class="print-page${isP1 ? " print-page-p1" : ""}" style="${settings.templateStyle === "sheet_classic" ? "outline:1.5px solid #7f3f38;outline-offset:-5mm;border-radius:2mm;" : ""}">${watermarkHtml}<div class="p-head">${pHeader}${pStudent}${pExamMeta}</div><div class="p-body">${questionsBody}${pageData.trailerHtml || ""}</div>${footerBlock}</div>`
+            `<div class="print-page${isP1 ? " print-page-p1" : ""}" style="${settings.templateStyle === "sheet_classic" ? "outline:1.5px solid #7f3f38;outline-offset:-4mm;border-radius:2mm;" : ""}">${watermarkHtml}<div class="p-head">${pHeader}${pStudent}${pExamMeta}</div><div class="p-body">${questionsBody}${pageData.trailerHtml || ""}</div>${footerBlock}</div>`
           );
         }
 
@@ -4588,29 +4684,63 @@ ${htmlChunks.join("")}
                     [
                       { id: "minimal", label: "بسيط وأنيق" },
                       { id: "sheet_classic", label: "الورقة المصرية (عمودين)" },
+                      { id: "modern_cards", label: "المذكرة الحديثة" },
+                      { id: "quiz_pro", label: "ورقة اختبار سريعة" },
+                      { id: "english_ed", label: "تنسيق اللغات" },
                       { id: "booklet", label: "بوكلت مضغوط" },
                       { id: "exam", label: "اختبار رسمي" },
                       { id: "tech", label: "أزرق هادئ" },
                       { id: "emerald", label: "أخضر أكاديمي" },
-                      { id: "royal", label: "كلاسيك ذهبي" },
                     ] as const
                   ).map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() =>
-                        setSettings((s) =>
-                          t.id === "sheet_classic"
-                            ? {
-                                ...s,
-                                templateStyle: t.id,
-                                layoutColumns: 2,
-                                optionLayout: "two",
-                                density: "compact",
-                                cardStyle: "none",
-                              }
-                            : { ...s, templateStyle: t.id },
-                        )
+                        setSettings((s) => {
+                          if (t.id === "sheet_classic") {
+                            return {
+                              ...s,
+                              templateStyle: t.id,
+                              layoutColumns: 2,
+                              optionLayout: "two",
+                              density: "compact",
+                              cardStyle: "none",
+                            };
+                          }
+                          if (t.id === "modern_cards") {
+                            return {
+                              ...s,
+                              templateStyle: t.id,
+                              layoutColumns: 1,
+                              optionLayout: "two",
+                              density: "comfortable",
+                              cardStyle: "cards",
+                            };
+                          }
+                          if (t.id === "quiz_pro") {
+                            return {
+                              ...s,
+                              templateStyle: t.id,
+                              layoutColumns: 1,
+                              optionLayout: "two",
+                              density: "compact",
+                              cardStyle: "lines",
+                              studentFields: true,
+                            };
+                          }
+                          if (t.id === "english_ed") {
+                            return {
+                              ...s,
+                              templateStyle: t.id,
+                              layoutColumns: 1,
+                              optionLayout: "auto",
+                              density: "comfortable",
+                              cardStyle: "none",
+                            };
+                          }
+                          return { ...s, templateStyle: t.id };
+                        })
                       }
                       className={`py-1.5 px-2 rounded-lg text-xs font-bold transition cursor-pointer text-center ${settings.templateStyle === t.id
                           ? "bg-primary text-white font-black shadow-xs"
@@ -6140,7 +6270,7 @@ ${htmlChunks.join("")}
                           display: "flex",
                           flexDirection: "column",
                           ...(settings.templateStyle === "sheet_classic" && !isCoverPage
-                            ? { outline: "1.5px solid #7f3f38", outlineOffset: "-5mm", borderRadius: "2mm" }
+                            ? { outline: "1.5px solid #7f3f38", outlineOffset: "-4mm", borderRadius: "2mm" }
                             : {}),
                         }}
                       >
@@ -6179,37 +6309,50 @@ ${htmlChunks.join("")}
                               >
                                 {(settings.showTopBrandLine !== false || settings.showDocTypeBadge !== false) && (
                                   <div
-                                    style={{
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "space-between",
-                                      width: "100%",
-                                      marginBottom: "1.4mm",
-                                      fontSize: "7.8pt",
-                                      fontWeight: 700,
-                                      color: theme.drSubTextColor,
-                                    }}
+                                    style={
+                                      settings.templateStyle === "sheet_classic"
+                                        ? {
+                                            display: "grid",
+                                            gridTemplateColumns: "1fr auto 1fr",
+                                            alignItems: "center",
+                                            gap: "2mm",
+                                            width: "100%",
+                                            marginBottom: "1.4mm",
+                                            fontSize: "7.8pt",
+                                            fontWeight: 700,
+                                            color: theme.drSubTextColor,
+                                          }
+                                        : {
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            width: "100%",
+                                            marginBottom: "1.4mm",
+                                            fontSize: "7.8pt",
+                                            fontWeight: 700,
+                                            color: theme.drSubTextColor,
+                                          }
+                                    }
                                   >
                                     {settings.templateStyle === "sheet_classic" ? (
                                       <>
-                                        <span>{settings.showTopBrandLine !== false ? "د. محمود المهدي" : ""}</span>
+                                        <span style={{ textAlign: "start", fontWeight: 800 }}>
+                                          {settings.showTopBrandLine !== false ? "د. محمود المهدي" : ""}
+                                        </span>
                                         <img
                                           src="/logo.webp"
                                           alt=""
                                           style={{
-                                            width: "10.5mm",
-                                            height: "10.5mm",
+                                            width: "11mm",
+                                            height: "11mm",
                                             borderRadius: "50%",
                                             objectFit: "cover",
-                                            border: "1.2px solid #7f3f38",
+                                            border: "1.5px solid #7f3f38",
+                                            justifySelf: "center",
                                           }}
                                         />
-                                        <span style={{ color: settings.showAnswers ? "#92400e" : "#64748b" }}>
-                                          {settings.showDocTypeBadge !== false
-                                            ? settings.showAnswers
-                                              ? "نموذج إجابة المعلم"
-                                              : badgeText
-                                            : ""}
+                                        <span style={{ textAlign: "end", color: "#64748b" }}>
+                                          {settings.showTopBrandLine !== false ? "الحاسب الآلي والذكاء الاصطناعي" : ""}
                                         </span>
                                       </>
                                     ) : (
@@ -6301,6 +6444,23 @@ ${htmlChunks.join("")}
                                         className="hover:bg-amber-500/10 focus:bg-amber-500/10 rounded px-1 -mx-1 transition-colors"
                                       >
                                         {sanitizeMemoText(settings.subHeaderText) || "انقر هنا لكتابة العنوان الفرعي / تفاصيل المذكرة"}
+                                      </div>
+                                    )}
+                                    {settings.templateStyle === "sheet_classic" && settings.showDocTypeBadge !== false && (
+                                      <div style={{ textAlign: "center", marginTop: "1.4mm" }}>
+                                        <span
+                                          style={{
+                                            display: "inline-block",
+                                            padding: "0.7mm 4mm",
+                                            borderRadius: "999px",
+                                            background: "#7f3f38",
+                                            color: "#ffffff",
+                                            fontSize: "7.6pt",
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          {settings.showAnswers ? "نموذج إجابة المعلم" : badgeText}
+                                        </span>
                                       </div>
                                     )}
                                   </div>
