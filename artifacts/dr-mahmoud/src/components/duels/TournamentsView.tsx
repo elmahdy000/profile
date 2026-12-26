@@ -460,14 +460,16 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const timeoutFiredKeyRef = useRef<string>("");
 
   // Suppress global notification toasts & background noise while student is actively answering
+  const isInActiveAttempt = Boolean(attempt);
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
   useEffect(() => {
-    const active = Boolean(attempt);
-    (window as any).__drMahmoudInActiveGame = active;
-    if (active) dismiss();
+    (window as any).__drMahmoudInActiveGame = isInActiveAttempt;
+    if (isInActiveAttempt) dismissRef.current();
     return () => {
-      if (active) (window as any).__drMahmoudInActiveGame = false;
+      if (isInActiveAttempt) (window as any).__drMahmoudInActiveGame = false;
     };
-  }, [attempt, dismiss]);
+  }, [isInActiveAttempt]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
