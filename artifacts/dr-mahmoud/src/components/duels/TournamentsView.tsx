@@ -32,6 +32,8 @@ import { studentApi } from "@/components/kholasa/kholasa-api";
 import { LiveSpectatorModal } from "./LiveSpectatorModal";
 import { LiveArenaWall } from "./LiveArenaWall";
 import { useDuelsSocket } from "./useDuelsSocket";
+import { ChampionshipCertificateModal, type CertificateData } from "./ChampionshipCertificateModal";
+import { fireVictoryConfetti, playVictorySound } from "./duelEffects";
 import {
   isGameSoundMuted,
   playTournamentReadyAlarm,
@@ -457,6 +459,8 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [secLeft, setSecLeft] = useState(20);
   const [submitting, setSubmitting] = useState(false);
   const [showLiveWall, setShowLiveWall] = useState(false);
+  const [certData, setCertData] = useState<CertificateData | null>(null);
+  const celebratedIdRef = useRef<number | null>(null);
   const timeoutFiredKeyRef = useRef<string>("");
 
   // Suppress global notification toasts & background noise while student is actively answering
@@ -525,6 +529,18 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  useEffect(() => {
+    if (
+      detail?.tournament.status === "completed" &&
+      detail.hallOfFame &&
+      celebratedIdRef.current !== detail.tournament.id
+    ) {
+      celebratedIdRef.current = detail.tournament.id;
+      fireVictoryConfetti();
+      playVictorySound(false, "zagharouta");
+    }
+  }, [detail]);
 
   // Silent live refresh (3s realtime, zero flicker) while browsing
   const lastActiveRoundRef = useRef<string>("");
@@ -1472,30 +1488,111 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
 
         {/* Podium if Completed */}
         {detail.hallOfFame && (
-          <div className="rounded-2xl border border-[#F4B740]/40 bg-[#0B1736] text-white p-4 sm:p-5 grid grid-cols-3 gap-3 text-center shadow-md">
-            <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col items-center justify-center">
-              <Medal className="h-6 w-6 text-slate-300" />
-              <div className="text-[11px] font-bold text-slate-300 mt-1">الوصيف</div>
-              <div className="text-xs font-black truncate max-w-full mt-0.5">
-                {detail.hallOfFame.runnerUp?.name ?? "—"}
+          <div className="rounded-2xl border border-[#F4B740]/40 bg-[#0B1736] text-white p-4 sm:p-5 space-y-3 shadow-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-black text-[#F4B740]">
+                <Sparkles className="h-4 w-4" />
+                <span>منصة التتويج الرسمية — اضغط على أي بطل لعرض وتحميل شهادته!</span>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  fireVictoryConfetti();
+                  playVictorySound(true, "zagharouta");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F4B740]/15 hover:bg-[#F4B740]/25 border border-[#F4B740]/45 px-3 py-1.5 text-[11px] font-black text-[#F4B740] cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                تشغيل الزغاريد والاحتفال 🎉
+              </button>
             </div>
-            <div className="rounded-xl bg-[#F4B740]/15 border border-[#F4B740]/45 p-3 flex flex-col items-center justify-center shadow-inner">
-              <Crown className="h-7 w-7 text-[#F4B740]" />
-              <div className="text-[11px] font-black text-[#F4B740] mt-1">البطل</div>
-              <div className="text-sm font-black truncate max-w-full mt-0.5">
-                {detail.hallOfFame.champion?.name ?? "—"}
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex flex-col items-center justify-center">
-              <Award className="h-6 w-6 text-[#FF7816]" />
-              <div className="text-[11px] font-bold text-slate-300 mt-1">المركز الثالث</div>
-              <div className="text-xs font-black truncate max-w-full mt-0.5">
-                {detail.hallOfFame.thirdPlace?.name ?? "—"}
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+              <button
+                type="button"
+                disabled={!detail.hallOfFame.runnerUp}
+                onClick={() =>
+                  detail.hallOfFame?.runnerUp &&
+                  setCertData({
+                    studentName: detail.hallOfFame.runnerUp.name,
+                    rank: 2,
+                    tournamentTitle: t.title,
+                    rewardTitle: t.rewardTitle,
+                    totalParticipants: t.registeredCount || 95,
+                    crownedAt: detail.hallOfFame.crownedAt,
+                  })
+                }
+                className="rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 p-3 flex flex-col items-center justify-center cursor-pointer disabled:opacity-60"
+              >
+                <Medal className="h-6 w-6 text-slate-300" />
+                <div className="text-[11px] font-bold text-slate-300 mt-1">الوصيف</div>
+                <div className="text-xs font-black truncate max-w-full mt-0.5">
+                  {detail.hallOfFame.runnerUp?.name ?? "—"}
+                </div>
+                {detail.hallOfFame.runnerUp && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-black text-slate-200">
+                    شهادة المركز الثاني 🏅
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!detail.hallOfFame.champion}
+                onClick={() =>
+                  detail.hallOfFame?.champion &&
+                  setCertData({
+                    studentName: detail.hallOfFame.champion.name,
+                    rank: 1,
+                    tournamentTitle: t.title,
+                    rewardTitle: t.rewardTitle,
+                    totalParticipants: t.registeredCount || 95,
+                    crownedAt: detail.hallOfFame.crownedAt,
+                  })
+                }
+                className="rounded-xl bg-[#F4B740]/15 hover:bg-[#F4B740]/25 border border-[#F4B740]/55 p-3 flex flex-col items-center justify-center shadow-inner cursor-pointer disabled:opacity-60"
+              >
+                <Crown className="h-7 w-7 text-[#F4B740]" />
+                <div className="text-[11px] font-black text-[#F4B740] mt-1">البطل</div>
+                <div className="text-sm font-black truncate max-w-full mt-0.5">
+                  {detail.hallOfFame.champion?.name ?? "—"}
+                </div>
+                {detail.hallOfFame.champion && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#F4B740] px-2.5 py-0.5 text-[10px] font-black text-[#0B1736]">
+                    تحميل شهادة البطل 🏆
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!detail.hallOfFame.thirdPlace}
+                onClick={() =>
+                  detail.hallOfFame?.thirdPlace &&
+                  setCertData({
+                    studentName: detail.hallOfFame.thirdPlace.name,
+                    rank: 3,
+                    tournamentTitle: t.title,
+                    rewardTitle: t.rewardTitle,
+                    totalParticipants: t.registeredCount || 95,
+                    crownedAt: detail.hallOfFame.crownedAt,
+                  })
+                }
+                className="rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 p-3 flex flex-col items-center justify-center cursor-pointer disabled:opacity-60"
+              >
+                <Award className="h-6 w-6 text-[#FF7816]" />
+                <div className="text-[11px] font-bold text-slate-300 mt-1">المركز الثالث</div>
+                <div className="text-xs font-black truncate max-w-full mt-0.5">
+                  {detail.hallOfFame.thirdPlace?.name ?? "—"}
+                </div>
+                {detail.hallOfFame.thirdPlace && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-black text-amber-300">
+                    شهادة المركز الثالث 🏅
+                  </span>
+                )}
+              </button>
             </div>
           </div>
         )}
+
+        <ChampionshipCertificateModal data={certData} onClose={() => setCertData(null)} />
 
         {/* Stage Tabs */}
         <div className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800/70 p-1.5 rounded-2xl">

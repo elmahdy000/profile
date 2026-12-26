@@ -31,6 +31,11 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
 import { AdminLiveMatchesWall } from "./AdminLiveMatchesWall";
+import {
+  ChampionshipCertificateModal,
+  type CertificateData,
+} from "@/components/duels/ChampionshipCertificateModal";
+import { fireVictoryConfetti, playVictorySound } from "@/components/duels/duelEffects";
 
 interface TournamentsAdminTabProps {
   adminApi: <T = any>(path: string, opts?: RequestInit) => Promise<T>;
@@ -276,6 +281,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [showLiveControl, setShowLiveControl] = useState(false);
+  const [certData, setCertData] = useState<CertificateData | null>(null);
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
 
   // Wizard Mode (when open, "بطولة جديدة" button hides!)
@@ -1769,28 +1775,92 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-white/8 p-2.5">
+                  <button
+                    type="button"
+                    disabled={!entry.runnerUp}
+                    onClick={() =>
+                      entry.runnerUp &&
+                      setCertData({
+                        studentName: entry.runnerUp.name,
+                        rank: 2,
+                        tournamentTitle: entry.tournamentTitle,
+                        rewardTitle: entry.championTitle,
+                        totalParticipants: entry.totalParticipants,
+                        crownedAt: entry.crownedAt,
+                      })
+                    }
+                    className="rounded-xl bg-white/8 hover:bg-white/15 p-2.5 cursor-pointer disabled:opacity-60"
+                  >
                     <Medal className="h-4 w-4 mx-auto text-slate-300 mb-1" />
                     <div className="text-[10px] text-slate-300">الوصيف</div>
                     <div className="text-xs font-black truncate mt-0.5">
                       {entry.runnerUp?.name ?? "—"}
                     </div>
-                  </div>
-                  <div className="rounded-xl bg-[#F5B800]/20 border border-[#F5B800]/45 p-2.5">
+                    {entry.runnerUp && (
+                      <div className="text-[9px] font-black text-sky-300 mt-1">عرض الشهادة 🏅</div>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!entry.champion}
+                    onClick={() =>
+                      entry.champion &&
+                      setCertData({
+                        studentName: entry.champion.name,
+                        rank: 1,
+                        tournamentTitle: entry.tournamentTitle,
+                        rewardTitle: entry.championTitle,
+                        totalParticipants: entry.totalParticipants,
+                        crownedAt: entry.crownedAt,
+                      })
+                    }
+                    className="rounded-xl bg-[#F5B800]/20 hover:bg-[#F5B800]/30 border border-[#F5B800]/45 p-2.5 cursor-pointer disabled:opacity-60"
+                  >
                     <Crown className="h-4 w-4 mx-auto text-[#F5B800] mb-1" />
                     <div className="text-[10px] text-[#F5B800]">البطل</div>
                     <div className="text-xs font-black truncate mt-0.5">
                       {entry.champion?.name ?? "—"}
                     </div>
-                  </div>
-                  <div className="rounded-xl bg-white/8 p-2.5">
+                    {entry.champion && (
+                      <div className="text-[9px] font-black text-[#F5B800] mt-1">شهادة + زغاريد 🏆</div>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!entry.thirdPlace}
+                    onClick={() =>
+                      entry.thirdPlace &&
+                      setCertData({
+                        studentName: entry.thirdPlace.name,
+                        rank: 3,
+                        tournamentTitle: entry.tournamentTitle,
+                        rewardTitle: entry.championTitle,
+                        totalParticipants: entry.totalParticipants,
+                        crownedAt: entry.crownedAt,
+                      })
+                    }
+                    className="rounded-xl bg-white/8 hover:bg-white/15 p-2.5 cursor-pointer disabled:opacity-60"
+                  >
                     <Award className="h-4 w-4 mx-auto text-amber-400 mb-1" />
                     <div className="text-[10px] text-slate-300">الثالث</div>
                     <div className="text-xs font-black truncate mt-0.5">
                       {entry.thirdPlace?.name ?? "—"}
                     </div>
-                  </div>
+                    {entry.thirdPlace && (
+                      <div className="text-[9px] font-black text-amber-300 mt-1">عرض الشهادة 🏅</div>
+                    )}
+                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fireVictoryConfetti();
+                    playVictorySound(true, "zagharouta");
+                  }}
+                  className="w-full rounded-xl bg-[#F5B800]/15 hover:bg-[#F5B800]/25 border border-[#F5B800]/40 py-2 text-xs font-black text-[#F5B800] cursor-pointer"
+                >
+                  🎉 تشغيل الزغاريد والاحتفال بالأبطال
+                </button>
               </div>
             ))}
           </div>
@@ -1981,6 +2051,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
         fetcher={(url) => adminApi(url)}
         onClose={() => setWatchMatchId(null)}
       />
+
+      <ChampionshipCertificateModal data={certData} onClose={() => setCertData(null)} />
     </div>
   );
 }
