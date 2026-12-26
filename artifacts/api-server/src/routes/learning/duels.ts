@@ -1391,63 +1391,60 @@ router.get("/learning/duels/overview", requireStudent, requireDuelsAccess, async
     const student = res.locals.student as ApprovedStudent;
     const requestedSubject = typeof req.query.subject === "string" ? req.query.subject.trim() : undefined;
     const catalog = await getStudentDuelCatalog(student, requestedSubject);
-    const profile = await ensureDuelProfile(student.id, catalog.activeSubject, catalog.track);
+    const now = new Date();
 
-    const progressRows = await db
-      .select()
-      .from(duelLessonProgressTable)
-      .where(
-        and(
-          eq(duelLessonProgressTable.studentId, student.id),
-          eq(duelLessonProgressTable.subject, catalog.activeSubject),
-          eq(duelLessonProgressTable.track, catalog.track),
+    const [profile, progressRows, waitingRows, completedRuns] = await Promise.all([
+      ensureDuelProfile(student.id, catalog.activeSubject, catalog.track),
+      db
+        .select()
+        .from(duelLessonProgressTable)
+        .where(
+          and(
+            eq(duelLessonProgressTable.studentId, student.id),
+            eq(duelLessonProgressTable.subject, catalog.activeSubject),
+            eq(duelLessonProgressTable.track, catalog.track),
+          ),
         ),
-      );
+      db
+        .select({
+          unit: duelQueueTable.unit,
+          lesson: duelQueueTable.lesson,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(duelQueueTable)
+        .where(
+          and(
+            eq(duelQueueTable.subject, catalog.activeSubject),
+            eq(duelQueueTable.track, catalog.track),
+            eq(duelQueueTable.status, "waiting"),
+            gt(duelQueueTable.expiresAt, now),
+            ne(duelQueueTable.studentId, student.id),
+          ),
+        )
+        .groupBy(duelQueueTable.unit, duelQueueTable.lesson),
+      db
+        .select({
+          unit: duelsTable.unit,
+          lesson: duelsTable.lesson,
+          mode: duelsTable.mode,
+          totalQuestions: duelsTable.totalQuestions,
+          correctCount: duelParticipantsTable.correctCount,
+          currentIndex: duelParticipantsTable.currentIndex,
+        })
+        .from(duelParticipantsTable)
+        .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
+        .where(
+          and(
+            eq(duelParticipantsTable.studentId, student.id),
+            eq(duelsTable.subject, catalog.activeSubject),
+            eq(duelsTable.track, catalog.track),
+            eq(duelsTable.status, "completed"),
+          ),
+        ),
+    ]);
 
     const progressMap = new Map(progressRows.map((p) => [`${p.unit}|||${p.lesson}`, p]));
-
-    // Active waiting counts per lesson (including live non-expired queue entries)
-    const now = new Date();
-    const waitingRows = await db
-      .select({
-        unit: duelQueueTable.unit,
-        lesson: duelQueueTable.lesson,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(duelQueueTable)
-      .where(
-        and(
-          eq(duelQueueTable.subject, catalog.activeSubject),
-          eq(duelQueueTable.track, catalog.track),
-          eq(duelQueueTable.status, "waiting"),
-          gt(duelQueueTable.expiresAt, now),
-          ne(duelQueueTable.studentId, student.id),
-        ),
-      )
-      .groupBy(duelQueueTable.unit, duelQueueTable.lesson);
-
     const waitingMap = new Map(waitingRows.map((w) => [`${w.unit}|||${w.lesson}`, w.count]));
-
-    // Best accuracy stars per lesson for this student (single query, zero N+1)
-    const completedRuns = await db
-      .select({
-        unit: duelsTable.unit,
-        lesson: duelsTable.lesson,
-        mode: duelsTable.mode,
-        totalQuestions: duelsTable.totalQuestions,
-        correctCount: duelParticipantsTable.correctCount,
-        currentIndex: duelParticipantsTable.currentIndex,
-      })
-      .from(duelParticipantsTable)
-      .innerJoin(duelsTable, eq(duelParticipantsTable.duelId, duelsTable.id))
-      .where(
-        and(
-          eq(duelParticipantsTable.studentId, student.id),
-          eq(duelsTable.subject, catalog.activeSubject),
-          eq(duelsTable.track, catalog.track),
-          eq(duelsTable.status, "completed"),
-        ),
-      );
 
     const starsMap = new Map<string, number>();
     for (const run of completedRuns) {
