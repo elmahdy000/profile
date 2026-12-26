@@ -1599,6 +1599,136 @@ router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, asy
   }
 });
 
+// GET /api/learning/tournaments/matches/:matchId/spectate (Student Live Spectator — zero answer leak!)
+router.get("/learning/tournaments/matches/:matchId/spectate", requireStudent, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const matchId = Number(req.params.matchId);
+    if (!Number.isInteger(matchId) || matchId <= 0) {
+      res.status(400).json({ error: "معرّف المباراة غير صالح." });
+      return;
+    }
+
+    const [m] = await db
+      .select()
+      .from(tournamentMatchesTable)
+      .where(eq(tournamentMatchesTable.id, matchId))
+      .limit(1);
+    if (!m) {
+      res.status(404).json({ error: "المباراة غير موجودة." });
+      return;
+    }
+
+    const [[t], [round], regs] = await Promise.all([
+      db.select().from(tournamentsTable).where(eq(tournamentsTable.id, m.tournamentId)).limit(1),
+      db.select().from(tournamentRoundsTable).where(eq(tournamentRoundsTable.id, m.roundId)).limit(1),
+      db
+        .select({ studentId: tournamentRegistrationsTable.studentId, seed: tournamentRegistrationsTable.seed })
+        .from(tournamentRegistrationsTable)
+        .where(eq(tournamentRegistrationsTable.tournamentId, m.tournamentId)),
+    ]);
+    if (!t || !round || t.track !== track || t.status === "draft") {
+      res.status(404).json({ error: "المباراة غير متاحة لمسارك الدراسي." });
+      return;
+    }
+
+    const pIds = [m.player1Id, m.player2Id].filter((x): x is number => x !== null);
+    const studentRows =
+      pIds.length > 0
+        ? await db
+            .select({ id: studentsTable.id, name: studentsTable.name })
+            .from(studentsTable)
+            .where(inArray(studentsTable.id, pIds))
+        : [];
+    const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+    const seedMap = new Map(regs.map((r) => [r.studentId, r.seed]));
+
+    const snapshot = round.questionSnapshot || [];
+    const totalQ = snapshot.length || t.questionsPerRound;
+    const isCompleted = m.status === "completed" || m.status === "void" || round.status === "completed";
+
+    const buildPlayerWatch = (
+      pid: number | null,
+      startedAt: Date | null,
+      playedAt: Date | null,
+      answers: TournamentAttemptAnswer[],
+      score: number,
+      correctCount: number,
+    ) => {
+      if (!pid) return null;
+      const dots: Array<"correct" | "wrong" | "pending"> = Array.from({ length: totalQ }, (_, i) => {
+        const a = answers[i];
+        if (!a) return "pending";
+        return a.isCorrect ? "correct" : "wrong";
+      });
+      return {
+        id: pid,
+        name: nameMap.get(pid) ?? `طالب #${pid}`,
+        seed: seedMap.get(pid) ?? null,
+        started: Boolean(startedAt),
+        finished: Boolean(playedAt),
+        currentIndex: answers.length,
+        score,
+        correctCount,
+        dots,
+      };
+    };
+
+    const p1 = buildPlayerWatch(
+      m.player1Id,
+      m.player1StartedAt,
+      m.player1PlayedAt,
+      m.player1Answers || [],
+      m.player1Score,
+      m.player1CorrectCount,
+    );
+    const p2 = buildPlayerWatch(
+      m.player2Id,
+      m.player2StartedAt,
+      m.player2PlayedAt,
+      m.player2Answers || [],
+      m.player2Score,
+      m.player2CorrectCount,
+    );
+
+    const p1Len = (m.player1Answers || []).length;
+    const p2Len = (m.player2Answers || []).length;
+    const leadIdx = Math.min(Math.max(0, totalQ - 1), Math.max(p1Len, p2Len));
+    const leadOrder = p1Len >= p2Len ? m.player1QuestionOrder : m.player2QuestionOrder;
+    const canonicalLeadIdx = leadOrder && typeof leadOrder[leadIdx] === "number" ? leadOrder[leadIdx] : leadIdx;
+    const featQ = snapshot[canonicalLeadIdx] ?? snapshot[leadIdx] ?? snapshot[0];
+
+    res.json({
+      source: "tournament",
+      matchId: m.id,
+      title: t.title,
+      subtitle: `${getRoundDisplayNameAr(round.roundCode as TournamentRoundCode)} · مباراة #${m.matchOrder + 1}`,
+      status: m.status,
+      winnerId: m.winnerId,
+      winReason: m.winReason,
+      totalQuestions: totalQ,
+      perQuestionSec: t.perQuestionSec,
+      spectatorCount: 1,
+      isAdminView: false,
+      player1: p1,
+      player2: p2,
+      featuredQuestion: featQ
+        ? {
+            questionNumber: leadIdx + 1,
+            prompt: featQ.prompt,
+            lesson: featQ.lesson || "",
+            options: featQ.options || [],
+            correctIndex: isCompleted ? (featQ.correctIndex ?? null) : null,
+          }
+        : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/learning/tournaments/:id/review?context=qualifier|match&matchId=...
 // Strictly releases answer keys & approved explanations ONLY after the round is closed/completed!
 router.get("/learning/tournaments/:id/review", requireStudent, async (req, res, next) => {

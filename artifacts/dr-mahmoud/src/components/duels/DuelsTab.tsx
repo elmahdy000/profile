@@ -918,8 +918,11 @@ export function DuelsTab({
   // Respond immediately to notification clicks (even when already inside DuelsTab)
   useEffect(() => {
     const onNav = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ subview?: string }>).detail;
+      const detail = (evt as CustomEvent<{ subview?: string; tournamentId?: number | null }>).detail;
       if (detail?.subview === "tournaments") {
+        if (detail.tournamentId !== undefined) {
+          setOpenTournamentId(detail.tournamentId ?? null);
+        }
         setView("tournaments");
       } else {
         setView("map");

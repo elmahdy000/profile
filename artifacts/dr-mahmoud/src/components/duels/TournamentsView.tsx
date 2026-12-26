@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Clock,
   Crown,
+  Eye,
   Flame,
   Loader2,
   Medal,
@@ -24,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
+import { LiveSpectatorModal } from "./LiveSpectatorModal";
 
 interface TournamentsViewProps {
   onBack: () => void;
@@ -392,6 +394,10 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [tournaments, setTournaments] = useState<TournamentSummary[]>([]);
   const [hof, setHof] = useState<HofEntry[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(initialTournamentId);
+  useEffect(() => {
+    if (initialTournamentId) setSelectedId(initialTournamentId);
+  }, [initialTournamentId]);
+  const [spectateMatchId, setSpectateMatchId] = useState<number | null>(null);
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [detailRoundTab, setDetailRoundTab] = useState<string>("qualifiers");
   const [busyAction, setBusyAction] = useState(false);
@@ -1517,11 +1523,31 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
                       مراجعة أخطاء المباراة
                     </Button>
                   )}
+                  {!m.isMyMatch && m.player1 && m.player2 && m.status !== "void" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSpectateMatchId(m.id)}
+                      className="w-full rounded-xl gap-1.5 border-[#0B1736]/30 bg-[#0B1736]/5 hover:bg-[#0B1736] hover:text-[#F4B740] text-[#0B1736] dark:text-[#F4B740] dark:border-[#F4B740]/35 font-black cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      {m.status === "completed" ? "شاهد تفاصيل المواجهة" : "اتفرج لايف"}
+                    </Button>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
+        <LiveSpectatorModal
+          endpoint={
+            spectateMatchId !== null
+              ? `/api/learning/tournaments/matches/${spectateMatchId}/spectate`
+              : null
+          }
+          fetcher={studentApi}
+          onClose={() => setSpectateMatchId(null)}
+        />
       </div>
     );
   }

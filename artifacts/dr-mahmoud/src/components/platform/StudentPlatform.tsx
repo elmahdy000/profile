@@ -123,6 +123,9 @@ const MistakeHubTab = lazy(() =>
 const DuelsTab = lazy(() =>
   import("@/components/duels/DuelsTab").then((m) => ({ default: m.DuelsTab })),
 );
+const ChampionsArenaSpotlight = lazy(() =>
+  import("@/components/duels/ChampionsArenaSpotlight").then((m) => ({ default: m.ChampionsArenaSpotlight })),
+);
 const OfflineVaultTab = lazy(() =>
   import("./tabs/OfflineVaultTab").then((m) => ({ default: m.OfflineVaultTab })),
 );
@@ -2841,6 +2844,24 @@ export function StudentPlatform() {
                 transition={{ duration: 0.16, ease: "easeOut" }}
               >
             {tab === "dashboard" && !isUnpaid && <div ref={setEduSlot} />}
+            {tab === "dashboard" && !isUnpaid && canAccessDuelsBeta && (
+              <div className="mb-4">
+                <Suspense fallback={null}>
+                  <ChampionsArenaSpotlight
+                    onOpenArena={(tid) => {
+                      setTab("duels");
+                      window.setTimeout(() => {
+                        window.dispatchEvent(
+                          new CustomEvent("duels:navigate", {
+                            detail: { subview: "tournaments", tournamentId: tid ?? null },
+                          }),
+                        );
+                      }, 60);
+                    }}
+                  />
+                </Suspense>
+              </div>
+            )}
             {tab === "dashboard" ? (
             <DashboardTab
               student={student}
