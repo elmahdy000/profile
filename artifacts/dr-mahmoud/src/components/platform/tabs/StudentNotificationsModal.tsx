@@ -3,6 +3,7 @@ import {
   BellRing,
   BookCheck,
   CalendarDays,
+  Check,
   CheckCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -21,6 +22,107 @@ interface StudentNotificationsModalProps {
   onMarkOneRead: (notification: StudentNotification) => Promise<void> | void;
   onMarkAllRead: () => Promise<void> | void;
   onNavigateTab?: (tab: string) => void;
+}
+
+interface ParsedPodiumWinner {
+  rank: 1 | 2 | 3;
+  name: string;
+  pointsLabel: string;
+}
+
+function isChampionPodiumNotification(item: StudentNotification): boolean {
+  const t = String(item.type || "").toLowerCase();
+  const ttl = String(item.title || "");
+  return t === "tournament_champion_announced" || ttl.includes("تتويج أبطال");
+}
+
+function formatArabicDayMonth(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      timeZone: "Africa/Cairo",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
+}
+
+function parseChampionPodium(item: StudentNotification): {
+  cleanTitle: string;
+  subtitle: string;
+  winners: ParsedPodiumWinner[];
+  footerHint: string;
+} {
+  const cleanTitle =
+    String(item.title || "تتويج أبطال البطولة")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+      .trim() || "تتويج أبطال البطولة";
+
+  const msg = String(item.message || "");
+  const introMatch = msg.match(/^([^🥇1]+!)/);
+  const subtitle = (introMatch ? introMatch[1] : `ألف مبروك لأبطال البطولة!`)
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .trim();
+
+  const winners: ParsedPodiumWinner[] = [];
+  const patterns: Array<{ rank: 1 | 2 | 3; rx: RegExp }> = [
+    { rank: 1, rx: /(?:البطل|المركز الأول)\s*:\s*([^()·\n]+?)\s*(?:\(([^)]+)\))?(?=\s*(?:·|🥈|الوصيف|\n|$))/ },
+    { rank: 2, rx: /(?:الوصيف|المركز الثاني)\s*:\s*([^()·\n]+?)\s*(?:\(([^)]+)\))?(?=\s*(?:·|🥉|المركز الثالث|\n|$))/ },
+    { rank: 3, rx: /(?:المركز الثالث|الثالث)\s*:\s*([^()·.\n]+?)\s*(?:\(([^)]+)\))?(?=\s*(?:·|\.|\n|$))/ },
+  ];
+
+  for (const { rank, rx } of patterns) {
+    const m = msg.match(rx);
+    if (m && m[1]?.trim()) {
+      winners.push({
+        rank,
+        name: m[1].trim(),
+        pointsLabel: (m[2] || "").trim(),
+      });
+    }
+  }
+
+  return {
+    cleanTitle,
+    subtitle,
+    winners,
+    footerHint: "ادخل قاعة الأبطال وشاهد التتويج والشهادات!",
+  };
+}
+
+function PodiumMedalBadge({ rank }: { rank: 1 | 2 | 3 }) {
+  const palette =
+    rank === 1
+      ? { outer: "#F5B82E", inner: "#FDE68A", stroke: "#B7791F", text: "#78350F" }
+      : rank === 2
+        ? { outer: "#CBD5E1", inner: "#F1F5F9", stroke: "#64748B", text: "#1E293B" }
+        : { outer: "#D97706", inner: "#FCD34D", stroke: "#92400E", text: "#451A03" };
+
+  return (
+    <svg width="36" height="40" viewBox="0 0 36 40" className="shrink-0" aria-hidden="true">
+      {/* Blue ribbons */}
+      <polygon points="12,26 7,38 13,35 16,39 17,27" fill="#1746E8" />
+      <polygon points="24,26 29,38 23,35 20,39 19,27" fill="#0D36C4" />
+      {/* Medal disc */}
+      <circle cx="18" cy="16" r="13.5" fill={palette.outer} stroke={palette.stroke} strokeWidth="1.5" />
+      <circle cx="18" cy="16" r="10" fill={palette.inner} stroke={palette.stroke} strokeWidth="1" opacity="0.9" />
+      {/* Rank number */}
+      <text
+        x="18"
+        y="20.5"
+        textAnchor="middle"
+        fill={palette.text}
+        fontSize="13"
+        fontWeight="900"
+        fontFamily="Cairo, sans-serif"
+      >
+        {rank}
+      </text>
+    </svg>
+  );
 }
 
 function getNotificationStyle(type?: string | null, title?: string) {
@@ -107,7 +209,6 @@ export function StudentNotificationsModal({
 }: StudentNotificationsModalProps) {
   const [busyId, setBusyId] = useState<number | "all" | null>(null);
 
-  // Never block the student's screen with a mandatory modal for automated daily absence warnings or duel alerts (they stay cleanly in the top Notification Bell)
   const unreadList = notifications.filter(
     (n) =>
       !n.readAt &&
@@ -116,12 +217,23 @@ export function StudentNotificationsModal({
   );
   if (unreadList.length === 0) return null;
 
-  const handleAckOne = async (item: StudentNotification, goTab?: string | null) => {
+  const handleAckOne = async (
+    item: StudentNotification,
+    goTab?: string | null,
+    openTournamentsArena = false,
+  ) => {
     setBusyId(item.id);
     try {
       await onMarkOneRead(item);
       if (goTab && onNavigateTab) {
         onNavigateTab(goTab);
+        if (openTournamentsArena && typeof window !== "undefined") {
+          window.setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent("duels:navigate", { detail: { subview: "tournaments" } }),
+            );
+          }, 140);
+        }
       }
     } finally {
       setBusyId(null);
@@ -136,6 +248,121 @@ export function StudentNotificationsModal({
       setBusyId(null);
     }
   };
+
+  const renderChampionPodiumCard = (item: StudentNotification, standalone: boolean) => {
+    const parsed = parseChampionPodium(item);
+    const dateLabel = formatArabicDayMonth(item.createdAt);
+    const isBusy = busyId === item.id || busyId === "all";
+
+    return (
+      <div
+        key={item.id}
+        className={`bg-white text-[#0B1736] rounded-[28px] p-5 sm:p-7 space-y-5 text-right ${
+          standalone ? "w-full max-w-[460px] shadow-2xl border border-slate-100" : "border border-slate-200 shadow-md"
+        }`}
+        dir="rtl"
+      >
+        {/* Top Meta Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-[#1746E8] font-black text-sm">
+            <BellRing className="h-5 w-5" />
+            <span>تنبيه مهم</span>
+          </div>
+          {dateLabel && (
+            <span className="text-xs sm:text-sm font-semibold text-slate-500">{dateLabel}</span>
+          )}
+        </div>
+
+        {/* Hero Title + 3D Trophy Split */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex-1 min-w-0 space-y-2">
+            <h3 className="text-2xl sm:text-[27px] font-black text-[#0B1736] leading-snug">
+              {parsed.cleanTitle}
+            </h3>
+            <p className="text-xs sm:text-sm font-bold text-slate-600 leading-relaxed">
+              {parsed.subtitle}
+            </p>
+          </div>
+          <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
+            <img
+              src="/images/tournaments/notif-white-trophy.webp"
+              alt="كأس البطولة"
+              className="w-full h-full object-contain"
+            />
+          </div>
+        </div>
+
+        {/* 3-Row Winners Podium Card */}
+        {parsed.winners.length > 0 ? (
+          <div className="rounded-2xl border border-slate-200/90 overflow-hidden divide-y divide-slate-100">
+            {parsed.winners.map((w) => (
+              <div
+                key={w.rank}
+                className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                  w.rank === 1 ? "bg-[#FDF6E4]" : "bg-white"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PodiumMedalBadge rank={w.rank} />
+                  <span className="text-sm sm:text-base font-black text-[#0B1736] truncate">
+                    {w.name}
+                  </span>
+                </div>
+                {w.pointsLabel && (
+                  <span className="text-sm sm:text-base font-black text-[#0B1736] tabular-nums shrink-0">
+                    {w.pointsLabel}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs sm:text-sm font-bold text-slate-700 leading-relaxed whitespace-pre-line">
+            {item.message}
+          </div>
+        )}
+
+        {/* Callout line */}
+        <p className="text-center text-xs sm:text-sm font-bold text-slate-700">
+          {parsed.footerHint}
+        </p>
+
+        {/* Bottom 2 Equal Action Buttons */}
+        <div className="grid grid-cols-2 gap-3 pt-0.5">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleAckOne(item)}
+            className="h-12 rounded-2xl bg-[#0D47E1] hover:bg-[#0939ba] text-white text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer disabled:opacity-60"
+          >
+            <Check className="h-4 w-4 stroke-[3]" />
+            <span>فهمت، تم الاطلاع</span>
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleAckOne(item, "duels", true)}
+            className="h-12 rounded-2xl bg-white hover:bg-blue-50 border-2 border-[#0D47E1] text-[#0D47E1] text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+          >
+            <span>قاعة الأبطال</span>
+            <ArrowLeft className="h-4 w-4 stroke-[2.5]" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Standalone crisp white Podium Modal when the only unread notification is the Championship Announcement!
+  if (unreadList.length === 1 && isChampionPodiumNotification(unreadList[0])) {
+    return (
+      <div
+        className="fixed inset-0 z-[130] flex items-center justify-center bg-[#06122E]/75 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150"
+        dir="rtl"
+      >
+        {renderChampionPodiumCard(unreadList[0], true)}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -166,6 +393,10 @@ export function StudentNotificationsModal({
         {/* Unread Cards List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {unreadList.map((item) => {
+            if (isChampionPodiumNotification(item)) {
+              return renderChampionPodiumCard(item, false);
+            }
+
             const meta = getNotificationStyle(item.type, item.title);
             const Icon = meta.icon;
             const timeInfo = formatExamDayAndTime(item.createdAt);
@@ -272,7 +503,7 @@ export function StudentNotificationsModal({
                         type="button"
                         size="sm"
                         disabled={isBusy}
-                        onClick={() => void handleAckOne(item, meta.targetTab)}
+                        onClick={() => void handleAckOne(item, meta.targetTab, true)}
                         className="h-10 px-4 rounded-xl bg-[#FF7816] hover:bg-[#e5680f] text-white text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-md"
                       >
                         <Trophy className="h-4 w-4" />
@@ -345,8 +576,9 @@ export function StudentNotificationsModal({
                     variant={meta.actionLabel ? "outline" : "default"}
                     disabled={isBusy}
                     onClick={() => void handleAckOne(item)}
-                    className={`h-9 px-4 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${!meta.actionLabel ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""
-                      }`}
+                    className={`h-9 px-4 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 ${
+                      !meta.actionLabel ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""
+                    }`}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>فهمت / تم الاطلاع ✓</span>

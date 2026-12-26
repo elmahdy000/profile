@@ -282,6 +282,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [showLiveControl, setShowLiveControl] = useState(false);
   const [certData, setCertData] = useState<CertificateData | null>(null);
+  const [monitorFilter, setMonitorFilter] = useState<"all" | "qualified" | "completed" | "not_started">("all");
+  const [monitorSearch, setMonitorSearch] = useState("");
   const [filterTab, setFilterTab] = useState<FilterTab>("all");
 
   // Wizard Mode (when open, "بطولة جديدة" button hides!)
@@ -1690,42 +1692,109 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 </div>
               )}
 
-              <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
-                {monitorData.participants.length === 0 ? (
-                  <div className="p-5 text-center text-xs font-bold text-slate-400">
-                    لا يوجد مسجلون حتى الآن.
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { key: "all" as const, label: `الكل (${monitorData.participants.length})` },
+                      {
+                        key: "qualified" as const,
+                        label: `المتأهلون (${monitorData.participants.filter((p) => p.qualified).length})`,
+                      },
+                      {
+                        key: "completed" as const,
+                        label: `أتموا الحل (${monitorData.participants.filter((p) => p.qualifierCompleted).length})`,
+                      },
+                      {
+                        key: "not_started" as const,
+                        label: `لم يبدأوا (${monitorData.participants.filter((p) => !p.qualifierStarted).length})`,
+                      },
+                    ].map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => setMonitorFilter(f.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                          monitorFilter === f.key
+                            ? "bg-[#2563EB] text-white"
+                            : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
-                ) : (
-                  monitorData.participants.map((p) => (
-                    <div
-                      key={p.studentId}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {p.seed && (
-                          <span className="text-[10px] font-black text-slate-400 tabular-nums">
-                            #{p.seed}
-                          </span>
-                        )}
-                        <span className="font-bold text-[#172033] truncate">{p.name}</span>
-                        {p.qualified && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#10B981]/10 text-[#059669] text-[10px] font-black">
-                            متأهل
-                          </span>
-                        )}
+                  <input
+                    type="text"
+                    value={monitorSearch}
+                    onChange={(e) => setMonitorSearch(e.target.value)}
+                    placeholder="ابحث عن طالب..."
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-[#172033] w-full sm:w-48 focus:outline-none focus:border-[#2563EB]"
+                  />
+                </div>
+
+                {(() => {
+                  const mq = monitorSearch.trim().toLowerCase();
+                  const rows = [...monitorData.participants]
+                    .filter((p) => {
+                      if (monitorFilter === "qualified" && !p.qualified) return false;
+                      if (monitorFilter === "completed" && !p.qualifierCompleted) return false;
+                      if (monitorFilter === "not_started" && p.qualifierStarted) return false;
+                      if (mq && !p.name.toLowerCase().includes(mq)) return false;
+                      return true;
+                    })
+                    .sort((a, b) => {
+                      if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
+                      if ((a.seed ?? 999) !== (b.seed ?? 999)) return (a.seed ?? 999) - (b.seed ?? 999);
+                      if (a.qualifierCompleted !== b.qualifierCompleted) return a.qualifierCompleted ? -1 : 1;
+                      return (b.qualifierScore ?? 0) - (a.qualifierScore ?? 0);
+                    });
+
+                  if (rows.length === 0) {
+                    return (
+                      <div className="p-4 text-center text-xs font-bold text-slate-400">
+                        لا يوجد طلاب مطابقون للفلتر الحالي.
                       </div>
-                      <span className="shrink-0 font-black tabular-nums">
-                        {p.qualifierCompleted ? (
-                          <span className="text-[#059669]">{p.qualifierScore} ن</span>
-                        ) : p.qualifierStarted ? (
-                          <span className="text-[#2563EB]">قيد الحل</span>
-                        ) : (
-                          <span className="text-slate-400">لم يبدأ</span>
-                        )}
-                      </span>
+                    );
+                  }
+
+                  return (
+                    <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {rows.map((p) => (
+                        <div
+                          key={p.studentId}
+                          className={`rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs border ${
+                            p.qualified
+                              ? "bg-emerald-50/80 border-emerald-300"
+                              : p.qualifierCompleted
+                                ? "bg-white border-slate-200"
+                                : "bg-white/60 border-slate-200/70"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {p.seed && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#0B1533] text-[#F5B800] text-[10px] font-black tabular-nums shrink-0">
+                                #{p.seed}
+                              </span>
+                            )}
+                            <span className="font-bold text-[#172033] truncate">{p.name}</span>
+                          </div>
+                          <span className="shrink-0 font-black tabular-nums">
+                            {p.qualifierCompleted ? (
+                              <span className={p.qualified ? "text-emerald-700" : "text-[#2563EB]"}>
+                                {p.qualifierScore} ن
+                              </span>
+                            ) : p.qualifierStarted ? (
+                              <span className="text-amber-600">قيد الحل</span>
+                            ) : (
+                              <span className="text-slate-400">لم يبدأ</span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  ))
-                )}
+                  );
+                })()}
               </div>
             </div>
           ) : null}
