@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
   CheckCircle2,
   Flame,
+  Loader2,
   PenLine,
   RotateCcw,
   Shuffle,
@@ -13,7 +14,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { KHOLASA_TRICKS_AR } from "../kholasa/kholasaTricks";
+import type { LessonTrickSheet } from "../kholasa/kholasaTricks";
+import { useTrackTrickSheets } from "./localGameData";
 import {
   fireVictoryConfetti,
   playCorrectSound,
@@ -24,6 +26,7 @@ import {
 
 interface FillBlankGameViewProps {
   onBack: () => void;
+  track?: "ar" | "en";
   initialScope?: "all" | { type: "unit"; unit: string } | { type: "lesson"; lesson: string; unit?: string };
   autoStart?: boolean;
 }
@@ -50,21 +53,22 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 function resolveInitialFillScope(
+  sheetsList: LessonTrickSheet[],
   initialScope?: FillBlankGameViewProps["initialScope"],
 ): LocalGameScope {
   if (!initialScope || initialScope === "all") return "all";
   if (initialScope.type === "unit") {
-    const matchUnit = KHOLASA_TRICKS_AR.find(
+    const matchUnit = sheetsList.find(
       (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit) || initialScope.unit.includes(s.unit),
     );
     return matchUnit ? `unit:${matchUnit.unit}` : "all";
   }
-  const matchLesson = KHOLASA_TRICKS_AR.find(
+  const matchLesson = sheetsList.find(
     (s) => s.lesson === initialScope.lesson || s.lesson.includes(initialScope.lesson) || initialScope.lesson.includes(s.lesson),
   );
   if (matchLesson) return matchLesson.materialId;
   if (initialScope.unit) {
-    const matchUnit = KHOLASA_TRICKS_AR.find(
+    const matchUnit = sheetsList.find(
       (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit!) || initialScope.unit!.includes(s.unit),
     );
     if (matchUnit) return `unit:${matchUnit.unit}`;
@@ -72,17 +76,17 @@ function resolveInitialFillScope(
   return "all";
 }
 
-function buildRound(scope: LocalGameScope, count = 10): BlankQuestion[] {
+function buildRound(sheetsList: LessonTrickSheet[], scope: LocalGameScope, count = 10): BlankQuestion[] {
   const matchedSheets =
     scope === "all"
-      ? KHOLASA_TRICKS_AR
+      ? sheetsList
       : typeof scope === "string" && scope.startsWith("unit:")
-        ? KHOLASA_TRICKS_AR.filter((s) => s.unit === scope.slice(5))
-        : KHOLASA_TRICKS_AR.filter((s) => s.materialId === scope);
-  const poolSheets = matchedSheets.length > 0 ? matchedSheets : KHOLASA_TRICKS_AR;
+        ? sheetsList.filter((s) => s.unit === scope.slice(5))
+        : sheetsList.filter((s) => s.materialId === scope);
+  const poolSheets = matchedSheets.length > 0 ? matchedSheets : sheetsList;
 
   const allPicks = Array.from(
-    new Set(KHOLASA_TRICKS_AR.flatMap((s) => s.triggers.map((t) => t.pick.trim())).filter(Boolean)),
+    new Set(sheetsList.flatMap((s) => s.triggers.map((t) => t.pick.trim())).filter(Boolean)),
   );
 
   const raw: Array<{ unit: string; lesson: string; ifSee: string; pick: string; tag?: string }> = [];
@@ -100,10 +104,9 @@ function buildRound(scope: LocalGameScope, count = 10): BlankQuestion[] {
 
   const chosen = shuffle(raw).slice(0, Math.min(count, raw.length));
   return chosen.map((item, idx) => {
-    // Prefer distractors from same unit first for genuine challenge
     const sameUnit = Array.from(
       new Set(
-        KHOLASA_TRICKS_AR.filter((s) => s.unit === item.unit)
+        sheetsList.filter((s) => s.unit === item.unit)
           .flatMap((s) => s.triggers.map((t) => t.pick.trim()))
           .filter((p) => p && p !== item.pick),
       ),
@@ -124,11 +127,12 @@ function buildRound(scope: LocalGameScope, count = 10): BlankQuestion[] {
 
 type Phase = "setup" | "playing" | "finished";
 
-export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlankGameViewProps) {
-  const [scopeId, setScopeId] = useState<LocalGameScope>(() => resolveInitialFillScope(initialScope));
-  const [phase, setPhase] = useState<Phase>(() => (autoStart ? "playing" : "setup"));
+export function FillBlankGameView({ onBack, track = "ar", initialScope, autoStart }: FillBlankGameViewProps) {
+  const { sheets, loading: sheetsLoading } = useTrackTrickSheets(track);
+  const [scopeId, setScopeId] = useState<LocalGameScope>(() => resolveInitialFillScope(sheets, initialScope));
+  const [phase, setPhase] = useState<Phase>(() => (autoStart && sheets.length > 0 ? "playing" : "setup"));
   const [questions, setQuestions] = useState<BlankQuestion[]>(() =>
-    autoStart ? buildRound(resolveInitialFillScope(initialScope), 10) : [],
+    autoStart && sheets.length > 0 ? buildRound(sheets, resolveInitialFillScope(sheets, initialScope), 10) : [],
   );
   const [cursor, setCursor] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -141,18 +145,19 @@ export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlank
   const accuracy = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
 
   const groupedUnits = useMemo(() => {
-    const map = new Map<string, typeof KHOLASA_TRICKS_AR>();
-    for (const s of KHOLASA_TRICKS_AR) {
+    const map = new Map<string, LessonTrickSheet[]>();
+    for (const s of sheets) {
       if (!map.has(s.unit)) map.set(s.unit, []);
       map.get(s.unit)!.push(s);
     }
     return Array.from(map.entries());
-  }, []);
+  }, [sheets]);
 
   const startRound = (overrideScope?: LocalGameScope) => {
+    if (sheets.length === 0) return;
     unlockVictoryAudio();
     const target = overrideScope ?? scopeId;
-    const round = buildRound(target, 10);
+    const round = buildRound(sheets, target, 10);
     setQuestions(round);
     setCursor(0);
     setPicked(null);
@@ -162,6 +167,16 @@ export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlank
     setLastCelebration(null);
     setPhase("playing");
   };
+
+  useEffect(() => {
+    if (sheets.length === 0) return;
+    const resolved = resolveInitialFillScope(sheets, initialScope);
+    setScopeId(resolved);
+    if (autoStart && questions.length === 0) {
+      setQuestions(buildRound(sheets, resolved, 10));
+      setPhase("playing");
+    }
+  }, [sheets, initialScope, autoStart, questions.length]);
 
   const handlePick = (choice: string) => {
     if (!current || picked !== null) return;
@@ -255,7 +270,8 @@ export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlank
               variant="outline"
               size="sm"
               onClick={() => {
-                const rand = KHOLASA_TRICKS_AR[Math.floor(Math.random() * KHOLASA_TRICKS_AR.length)];
+                if (sheets.length === 0) return;
+                const rand = sheets[Math.floor(Math.random() * sheets.length)];
                 setScopeId(rand.materialId);
               }}
               className="h-8 rounded-xl text-[11px] font-bold gap-1 cursor-pointer"
@@ -271,7 +287,9 @@ export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlank
             }}
             className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
           >
-            <option value="all">جولة شاملة من كل الـ 14 درس عربي</option>
+            <option value="all">
+              {track === "en" ? "جولة شاملة من كل دروس اللغات" : "جولة شاملة من كل الـ 14 درس عربي"}
+            </option>
             {groupedUnits.map(([unit, list]) => (
               <optgroup key={unit} label={unit}>
                 <option value={`unit:${unit}`}>وحدة كاملة: {unit}</option>
@@ -287,9 +305,11 @@ export function FillBlankGameView({ onBack, initialScope, autoStart }: FillBlank
 
         <Button
           type="button"
+          disabled={sheetsLoading || sheets.length === 0}
           onClick={() => startRound()}
-          className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md cursor-pointer"
+          className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md cursor-pointer gap-2"
         >
+          {sheetsLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           ابدأ املأ الفراغات (10 جُمل)
         </Button>
       </div>

@@ -5444,6 +5444,54 @@ router.post("/learning/duels/definitions", requireStudent, requireDuelsAccess, a
   }
 });
 
+const localGameItemsCache = new Map<
+  string,
+  { ts: number; items: Array<{ unit: string; lesson: string; term: string; meaning: string }> }
+>();
+
+router.get("/learning/duels/local-game-items", requireStudent, requireDuelsAccess, async (_req, res, next) => {
+  try {
+    const student = res.locals.student as ApprovedStudent;
+    const track = getStudentTrack(student);
+    const cached = localGameItemsCache.get(track);
+    if (cached && Date.now() - cached.ts < 60_000) {
+      res.json({ track, items: cached.items });
+      return;
+    }
+
+    const materials = await db
+      .select()
+      .from(lessonKholasaMaterialsTable)
+      .where(eq(lessonKholasaMaterialsTable.isPublished, true));
+
+    const items: Array<{ unit: string; lesson: string; term: string; meaning: string }> = [];
+    const seen = new Set<string>();
+    for (const mat of materials) {
+      const matStageStr = [mat.stage, ...(Array.isArray(mat.stages) ? mat.stages : [])].join(" ");
+      const isMatLang = /lang|لغات/i.test(matStageStr) || /Unit\s*\d/i.test(mat.unit || "");
+      if ((track === "en" && !isMatLang) || (track === "ar" && isMatLang)) continue;
+
+      const defs = mat.summaryData?.definitions;
+      if (!Array.isArray(defs)) continue;
+      for (const d of defs) {
+        const rawDef = d as { term?: string; definition?: string; meaning?: string };
+        const term = String(rawDef?.term || "").trim();
+        const meaning = String(rawDef?.meaning || rawDef?.definition || "").trim();
+        if (term.length < 2 || meaning.length < 8) continue;
+        const key = `${mat.unit}|||${term.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ unit: mat.unit, lesson: mat.lesson, term, meaning });
+      }
+    }
+
+    localGameItemsCache.set(track, { ts: Date.now(), items });
+    res.json({ track, items });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/learning/duels/deferred", requireStudent, requireDuelsAccess, async (req, res, next) => {
   try {
     const student = res.locals.student as ApprovedStudent;

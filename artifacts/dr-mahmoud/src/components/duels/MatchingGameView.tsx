@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, Link2, RotateCcw, Shuffle, Trophy, Volume2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Link2, Loader2, RotateCcw, Shuffle, Trophy, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { KHOLASA_TRICKS_AR } from "../kholasa/kholasaTricks";
+import type { LessonTrickSheet } from "../kholasa/kholasaTricks";
+import { useTrackTrickSheets } from "./localGameData";
 import {
   fireVictoryConfetti,
   playCorrectSound,
@@ -12,6 +13,7 @@ import {
 
 interface MatchingGameViewProps {
   onBack: () => void;
+  track?: "ar" | "en";
   initialScope?: "all" | { type: "unit"; unit: string } | { type: "lesson"; lesson: string; unit?: string };
   autoStart?: boolean;
 }
@@ -34,21 +36,22 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 function resolveInitialMatchingScope(
+  sheetsList: LessonTrickSheet[],
   initialScope?: MatchingGameViewProps["initialScope"],
 ): LocalGameScope {
   if (!initialScope || initialScope === "all") return "all";
   if (initialScope.type === "unit") {
-    const matchUnit = KHOLASA_TRICKS_AR.find(
+    const matchUnit = sheetsList.find(
       (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit) || initialScope.unit.includes(s.unit),
     );
     return matchUnit ? `unit:${matchUnit.unit}` : "all";
   }
-  const matchLesson = KHOLASA_TRICKS_AR.find(
+  const matchLesson = sheetsList.find(
     (s) => s.lesson === initialScope.lesson || s.lesson.includes(initialScope.lesson) || initialScope.lesson.includes(s.lesson),
   );
   if (matchLesson) return matchLesson.materialId;
   if (initialScope.unit) {
-    const matchUnit = KHOLASA_TRICKS_AR.find(
+    const matchUnit = sheetsList.find(
       (s) => s.unit === initialScope.unit || s.unit.includes(initialScope.unit!) || initialScope.unit!.includes(s.unit),
     );
     if (matchUnit) return `unit:${matchUnit.unit}`;
@@ -56,14 +59,14 @@ function resolveInitialMatchingScope(
   return "all";
 }
 
-function buildMatchSet(scope: LocalGameScope, count = 6): MatchPair[] {
+function buildMatchSet(sheetsList: LessonTrickSheet[], scope: LocalGameScope, count = 6): MatchPair[] {
   const sheets =
     scope === "all"
-      ? KHOLASA_TRICKS_AR
+      ? sheetsList
       : typeof scope === "string" && scope.startsWith("unit:")
-        ? KHOLASA_TRICKS_AR.filter((s) => s.unit === scope.slice(5))
-        : KHOLASA_TRICKS_AR.filter((s) => s.materialId === scope);
-  const safeSheets = sheets.length > 0 ? sheets : KHOLASA_TRICKS_AR;
+        ? sheetsList.filter((s) => s.unit === scope.slice(5))
+        : sheetsList.filter((s) => s.materialId === scope);
+  const safeSheets = sheets.length > 0 ? sheets : sheetsList;
   const raw: Array<{ term: string; desc: string }> = [];
   const seenTerms = new Set<string>();
   const seenDescs = new Set<string>();
@@ -84,14 +87,15 @@ function buildMatchSet(scope: LocalGameScope, count = 6): MatchPair[] {
 
 type Phase = "setup" | "playing" | "finished";
 
-export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGameViewProps) {
-  const [scopeId, setScopeId] = useState<LocalGameScope>(() => resolveInitialMatchingScope(initialScope));
-  const [phase, setPhase] = useState<Phase>(() => (autoStart ? "playing" : "setup"));
+export function MatchingGameView({ onBack, track = "ar", initialScope, autoStart }: MatchingGameViewProps) {
+  const { sheets, loading: sheetsLoading } = useTrackTrickSheets(track);
+  const [scopeId, setScopeId] = useState<LocalGameScope>(() => resolveInitialMatchingScope(sheets, initialScope));
+  const [phase, setPhase] = useState<Phase>(() => (autoStart && sheets.length > 0 ? "playing" : "setup"));
   const [pairs, setPairs] = useState<MatchPair[]>(() =>
-    autoStart ? buildMatchSet(resolveInitialMatchingScope(initialScope), 6) : [],
+    autoStart && sheets.length > 0 ? buildMatchSet(sheets, resolveInitialMatchingScope(sheets, initialScope), 6) : [],
   );
   const [rightOrder, setRightOrder] = useState<MatchPair[]>(() =>
-    autoStart ? shuffle(pairs.length ? pairs : []) : [],
+    autoStart && pairs.length ? shuffle(pairs) : [],
   );
   const [selectedLeft, setSelectedLeft] = useState<number | null>(null);
   const [matchedIds, setMatchedIds] = useState<number[]>([]);
@@ -100,17 +104,18 @@ export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGa
   const [lastCelebration, setLastCelebration] = useState<"siuuu" | "zagharouta" | null>(null);
 
   const groupedUnits = useMemo(() => {
-    const map = new Map<string, typeof KHOLASA_TRICKS_AR>();
-    for (const s of KHOLASA_TRICKS_AR) {
+    const map = new Map<string, LessonTrickSheet[]>();
+    for (const s of sheets) {
       if (!map.has(s.unit)) map.set(s.unit, []);
       map.get(s.unit)!.push(s);
     }
     return Array.from(map.entries());
-  }, []);
+  }, [sheets]);
 
   const startRound = (overrideScope?: LocalGameScope) => {
+    if (sheets.length === 0) return;
     unlockVictoryAudio();
-    const set = buildMatchSet(overrideScope ?? scopeId, 6);
+    const set = buildMatchSet(sheets, overrideScope ?? scopeId, 6);
     setPairs(set);
     setRightOrder(shuffle(set));
     setSelectedLeft(null);
@@ -120,6 +125,18 @@ export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGa
     setLastCelebration(null);
     setPhase("playing");
   };
+
+  useEffect(() => {
+    if (sheets.length === 0) return;
+    const resolved = resolveInitialMatchingScope(sheets, initialScope);
+    setScopeId(resolved);
+    if (autoStart && pairs.length === 0) {
+      const set = buildMatchSet(sheets, resolved, 6);
+      setPairs(set);
+      setRightOrder(shuffle(set));
+      setPhase("playing");
+    }
+  }, [sheets, initialScope, autoStart, pairs.length]);
 
   useEffect(() => {
     if (autoStart && pairs.length > 0 && rightOrder.length === 0) {
@@ -210,7 +227,8 @@ export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGa
               variant="outline"
               size="sm"
               onClick={() => {
-                const rand = KHOLASA_TRICKS_AR[Math.floor(Math.random() * KHOLASA_TRICKS_AR.length)];
+                if (sheets.length === 0) return;
+                const rand = sheets[Math.floor(Math.random() * sheets.length)];
                 setScopeId(rand.materialId);
               }}
               className="h-8 rounded-xl text-[11px] font-bold gap-1 cursor-pointer"
@@ -226,7 +244,9 @@ export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGa
             }}
             className="w-full h-11 rounded-xl border border-border bg-background px-3 text-xs sm:text-sm font-bold"
           >
-            <option value="all">جولة شاملة من كل الـ 14 درس عربي</option>
+            <option value="all">
+              {track === "en" ? "جولة شاملة من كل دروس اللغات" : "جولة شاملة من كل الـ 14 درس عربي"}
+            </option>
             {groupedUnits.map(([unit, list]) => (
               <optgroup key={unit} label={unit}>
                 <option value={`unit:${unit}`}>وحدة كاملة: {unit}</option>
@@ -242,9 +262,11 @@ export function MatchingGameView({ onBack, initialScope, autoStart }: MatchingGa
 
         <Button
           type="button"
+          disabled={sheetsLoading || sheets.length === 0}
           onClick={() => startRound()}
-          className="w-full h-12 rounded-2xl bg-[#0055EE] hover:bg-[#0044CC] text-white font-black text-sm shadow-md cursor-pointer"
+          className="w-full h-12 rounded-2xl bg-[#0055EE] hover:bg-[#0044CC] text-white font-black text-sm shadow-md cursor-pointer gap-2"
         >
+          {sheetsLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           ابدأ التوصيل (6 أزواج)
         </Button>
       </div>

@@ -3008,6 +3008,7 @@ export function DuelsTab({
   if (view === "fill_blank") {
     return (
       <FillBlankGameView
+        track={overview?.track === "en" ? "en" : "ar"}
         initialScope={localGameScope}
         autoStart={localGameAutoStart}
         onBack={() => {
@@ -3021,6 +3022,7 @@ export function DuelsTab({
   if (view === "matching_game") {
     return (
       <MatchingGameView
+        track={overview?.track === "en" ? "en" : "ar"}
         initialScope={localGameScope}
         autoStart={localGameAutoStart}
         onBack={() => {
@@ -6314,7 +6316,7 @@ export function DuelsTab({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-0.5">
           <h2 className="text-sm font-black text-foreground">ألعاب سريعة تشعل الحماس</h2>
-          <span className="text-[11px] font-bold text-muted-foreground">5 ألعاب جاهزة</span>
+          <span className="text-[11px] font-bold text-muted-foreground">7 ألعاب جاهزة</span>
         </div>
 
         {/* Full-Width Daily Challenge Gradient Banner */}
@@ -6482,58 +6484,54 @@ export function DuelsTab({
             </button>
 
             {/* Matching Game */}
-            {overview?.track !== "en" && (
-              <button
-                type="button"
-                onClick={() => openGameScopePicker("matching_game")}
-                className="text-right rounded-2xl border border-blue-200/80 dark:border-blue-500/35 bg-card hover:border-blue-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="h-12 w-12 rounded-xl bg-white border border-blue-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
-                    <img
-                      src="/images/games/icon-matching.webp"
-                      decoding="async"
-                      alt="توصيل المصطلحات"
-                      className="h-full w-full object-contain scale-105"
-                    />
-                  </div>
-                  <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
-                    جديدة
-                  </span>
+            <button
+              type="button"
+              onClick={() => openGameScopePicker("matching_game")}
+              className="text-right rounded-2xl border border-blue-200/80 dark:border-blue-500/35 bg-card hover:border-blue-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-12 w-12 rounded-xl bg-white border border-blue-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
+                  <img
+                    src="/images/games/icon-matching.webp"
+                    decoding="async"
+                    alt="توصيل المصطلحات"
+                    className="h-full w-full object-contain scale-105"
+                  />
                 </div>
-                <div>
-                  <p className="text-sm font-black text-foreground">توصيل المصطلحات</p>
-                  <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">وصّل العمود (أ) بـ (ب)</p>
-                </div>
-              </button>
-            )}
+                <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  جديدة
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">توصيل المصطلحات</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">وصّل العمود (أ) بـ (ب)</p>
+              </div>
+            </button>
 
             {/* Fill-in-the-Blank Game */}
-            {overview?.track !== "en" && (
-              <button
-                type="button"
-                onClick={() => openGameScopePicker("fill_blank")}
-                className="text-right rounded-2xl border border-emerald-200/80 dark:border-emerald-500/35 bg-card hover:border-emerald-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="h-12 w-12 rounded-xl bg-white border border-emerald-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
-                    <img
-                      src="/images/games/icon-fill-blank.webp"
-                      decoding="async"
-                      alt="املأ الفراغات"
-                      className="h-full w-full object-contain scale-105"
-                    />
-                  </div>
-                  <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
-                    جديدة
-                  </span>
+            <button
+              type="button"
+              onClick={() => openGameScopePicker("fill_blank")}
+              className="text-right rounded-2xl border border-emerald-200/80 dark:border-emerald-500/35 bg-card hover:border-emerald-400 p-3.5 space-y-2.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="h-12 w-12 rounded-xl bg-white border border-emerald-200/70 p-0.5 grid place-items-center shadow-xs overflow-hidden">
+                  <img
+                    src="/images/games/icon-fill-blank.webp"
+                    decoding="async"
+                    alt="املأ الفراغات"
+                    className="h-full w-full object-contain scale-105"
+                  />
                 </div>
-                <div>
-                  <p className="text-sm font-black text-foreground">املأ الفراغات</p>
-                  <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">كمّل الجملة بالمصطلح</p>
-                </div>
-              </button>
-            )}
+                <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-extrabold">
+                  جديدة
+                </span>
+              </div>
+              <div>
+                <p className="text-sm font-black text-foreground">املأ الفراغات</p>
+                <p className="text-[11px] text-muted-foreground font-semibold mt-0.5">كمّل الجملة بالمصطلح</p>
+              </div>
+            </button>
           </div>
         )}
       </div>
