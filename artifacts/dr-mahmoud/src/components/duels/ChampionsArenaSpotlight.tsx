@@ -100,6 +100,9 @@ function formatScopeShort(t: SpotlightTournament): string {
   if (t.scopeType === "unit") {
     return t.scopeUnit ? `الوحدة كاملة: ${t.scopeUnit}` : "وحدة كاملة";
   }
+  if (t.scopeType === "custom") {
+    return t.scopeUnit || "وحدات/دروس مختارة";
+  }
   return "المنهج الدراسي بالكامل";
 }
 

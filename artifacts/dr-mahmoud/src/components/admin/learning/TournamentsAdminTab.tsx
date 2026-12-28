@@ -665,7 +665,9 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
       ? scopeLesson || "اختر الدرس"
       : scopeType === "unit"
         ? scopeUnit || "اختر الوحدة"
-        : "المنهج الكامل";
+        : scopeType === "custom"
+          ? [...scopeUnits, ...(scopeLessons.length > 0 ? [`${scopeLessons.length} دروس محددة`] : [])].join(" + ") || "اختر الوحدات أو الدروس"
+          : "المنهج الكامل";
 
   const activeModeMeta = MODE_CARDS.find((m) => m.id === format) || MODE_CARDS[0];
 
@@ -2113,8 +2115,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             const scopeDesc =
               t.scopeType === "lesson"
                 ? t.scopeLesson || "درس محدد"
-                : t.scopeType === "unit"
-                  ? t.scopeUnit || "وحدة كاملة"
+                : t.scopeType === "unit" || t.scopeType === "custom"
+                  ? t.scopeUnit || "وحدات/دروس مختارة"
                   : "المنهج كله";
 
             return (
