@@ -2322,7 +2322,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
         onClose={() => setWatchMatchId(null)}
       />
 
-      <ChampionshipCertificateModal data={certData} onClose={() => setCertData(null)} />
+      <ChampionshipCertificateModal data={certData} allowPdfExport onClose={() => setCertData(null)} />
     </div>
   );
 }

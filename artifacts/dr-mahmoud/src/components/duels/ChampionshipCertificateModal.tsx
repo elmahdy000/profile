@@ -18,6 +18,7 @@ type CertificateTheme = "midnight_gold" | "royal_ivory";
 interface ChampionshipCertificateModalProps {
   data: CertificateData | null;
   onClose: () => void;
+  allowPdfExport?: boolean;
 }
 
 const TEMPLATE_URLS: Record<CertificateTheme, string> = {
@@ -508,6 +509,7 @@ async function renderCertificateCanvas(
 export function ChampionshipCertificateModal({
   data,
   onClose,
+  allowPdfExport = false,
 }: ChampionshipCertificateModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [theme, setTheme] = useState<CertificateTheme>("midnight_gold");
@@ -559,7 +561,7 @@ export function ChampionshipCertificateModal({
   };
 
   const handleDownloadPdf = async () => {
-    if (!canvasRef.current) return;
+    if (!allowPdfExport || !canvasRef.current) return;
     const finalName = englishName || toEnglishStudentName(data.studentName);
     await renderCertificateCanvas(canvasRef.current, data, finalName, theme);
     const jpegDataUrl = canvasRef.current.toDataURL("image/jpeg", 0.96);
@@ -620,7 +622,7 @@ export function ChampionshipCertificateModal({
   };
 
   const handlePrintA4 = async () => {
-    if (!canvasRef.current) return;
+    if (!allowPdfExport || !canvasRef.current) return;
     const finalName = englishName || toEnglishStudentName(data.studentName);
     await renderCertificateCanvas(canvasRef.current, data, finalName, theme);
     const dataUrl = canvasRef.current.toDataURL("image/png");
@@ -726,26 +728,30 @@ export function ChampionshipCertificateModal({
           </Button>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handlePrintA4()}
-              className="h-10 rounded-xl border-white/25 bg-white/10 hover:bg-white/20 text-white font-black gap-1.5 px-4 cursor-pointer"
-            >
-              <Printer className="h-4 w-4" />
-              طباعة A4 بدون حواف
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleDownloadPdf()}
-              className="h-10 rounded-xl border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-black gap-1.5 px-4 cursor-pointer"
-            >
-              <FileText className="h-4 w-4" />
-              Download PDF (A4)
-            </Button>
+            {allowPdfExport && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handlePrintA4()}
+                  className="h-10 rounded-xl border-white/25 bg-white/10 hover:bg-white/20 text-white font-black gap-1.5 px-4 cursor-pointer"
+                >
+                  <Printer className="h-4 w-4" />
+                  طباعة A4 بدون حواف
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDownloadPdf()}
+                  className="h-10 rounded-xl border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-black gap-1.5 px-4 cursor-pointer"
+                >
+                  <FileText className="h-4 w-4" />
+                  Download PDF (A4)
+                </Button>
+              </>
+            )}
             <Button
               type="button"
               size="sm"
