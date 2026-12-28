@@ -25,7 +25,15 @@ export class ErrorBoundary extends Component<Props, State> {
       const last = Number(sessionStorage.getItem(key) || 0);
       if (Date.now() - last > 15_000) {
         sessionStorage.setItem(key, String(Date.now()));
-        setTimeout(() => window.location.reload(), 900);
+        setTimeout(async () => {
+          try {
+            if ("caches" in window) {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+          } catch {}
+          window.location.reload();
+        }, 900);
       }
     }
     return { hasError: true, isUpdating, message: msg || "حدث خطأ غير متوقع" };

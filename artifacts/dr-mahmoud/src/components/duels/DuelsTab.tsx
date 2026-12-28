@@ -243,17 +243,39 @@ function writeMistakePostpone(state: MistakePostponeState | null): void {
 export function DuelsTab({
   studentName = "أنت",
   studentAvatar = null,
+  isTournamentGuest = false,
+  onRequestUpgrade,
   onOpenMistakes,
   onMistakeCountChange,
 }: {
   studentName?: string;
   studentAvatar?: string | null;
+  isTournamentGuest?: boolean;
+  onRequestUpgrade?: () => void;
   onOpenMistakes?: () => void;
   onMistakeCountChange?: (count: number) => void;
 }) {
   const { toast } = useToast();
-  const [view, setView] = useState<DuelsView>("map");
-  const [openTournamentId, setOpenTournamentId] = useState<number | null>(null);
+  const [view, setView] = useState<DuelsView>(() => {
+    if (isTournamentGuest) return "tournaments";
+    try {
+      const q = new URLSearchParams(window.location.search).get("tournament");
+      const saved = sessionStorage.getItem("open_tournament_id");
+      if ((q && Number(q) > 0) || (saved && Number(saved) > 0)) return "tournaments";
+    } catch {}
+    return "map";
+  });
+  const [openTournamentId, setOpenTournamentId] = useState<number | null>(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("tournament");
+      const saved = sessionStorage.getItem("open_tournament_id");
+      if (saved) sessionStorage.removeItem("open_tournament_id");
+      const tid = Number(q || saved || 0);
+      return tid > 0 ? tid : null;
+    } catch {
+      return null;
+    }
+  });
   const [selectedSubject, setSelectedSubject] = useState<string>("");
   const [overview, setOverview] = useState<DuelOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -2507,12 +2529,12 @@ export function DuelsTab({
 
   const roomBuilderModal = roomBuilderOpen && overview ? (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs grid place-items-center p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-2.5 sm:p-4"
       dir="rtl"
       onClick={() => setRoomBuilderOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4 max-h-[88vh] flex flex-col"
+        className="w-full max-w-lg rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xl space-y-3 my-auto max-h-[90dvh] overflow-y-auto flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 shrink-0">
@@ -2572,7 +2594,7 @@ export function DuelsTab({
         </div>
 
         {/* Scrollable Units & Lessons Multi-Select */}
-        <div className="space-y-2.5 overflow-y-auto flex-1 pr-1">
+        <div className="space-y-2.5 overflow-y-auto flex-1 min-h-[160px] max-h-[42dvh] pr-1">
           {overview.units.map((u, uIdx) => {
             const unitSelected = roomSelectedUnits.includes(u.unit);
             return (
@@ -2592,7 +2614,7 @@ export function DuelsTab({
                       }}
                       className="h-4 w-4 accent-[#2563EB] rounded"
                     />
-                    <span className="text-xs font-extrabold text-foreground truncate">
+                    <span className="text-xs font-extrabold text-foreground leading-snug break-words">
                       الوحدة {uIdx + 1}: {u.unit} (كل الدروس)
                     </span>
                   </span>
@@ -2630,7 +2652,7 @@ export function DuelsTab({
                               }}
                               className="h-3.5 w-3.5 accent-[#2563EB] rounded"
                             />
-                            <span className="truncate font-semibold">{l.lesson}</span>
+                            <span className="font-semibold leading-snug break-words">{l.lesson}</span>
                           </span>
                           <span className="text-[10px] text-muted-foreground shrink-0">{l.questionCount} سؤال</span>
                         </label>
@@ -3033,15 +3055,34 @@ export function DuelsTab({
     );
   }
 
-  if (view === "tournaments") {
+  if (view === "tournaments" || isTournamentGuest) {
     return (
-      <TournamentsView
-        initialTournamentId={openTournamentId}
-        onBack={() => {
-          setOpenTournamentId(null);
-          setView("map");
-        }}
-      />
+      <div className="space-y-3">
+        {isTournamentGuest && (
+          <div className="rounded-2xl border border-[#F4B740]/40 bg-[#0B1736] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs" dir="rtl">
+            <span className="font-bold text-slate-200">
+              أنت مسجل حالياً كضيف في <strong className="text-[#F4B740]">البطولات المفتوحة فقط</strong> — اشترك في المنصة لفتح باقي الدروس والألعاب.
+            </span>
+            {onRequestUpgrade && (
+              <button
+                type="button"
+                onClick={onRequestUpgrade}
+                className="rounded-xl bg-[#F4B740] hover:bg-amber-400 text-[#0B1736] px-3 py-1 font-black text-xs cursor-pointer"
+              >
+                اشترك في المنصة
+              </button>
+            )}
+          </div>
+        )}
+        <TournamentsView
+          initialTournamentId={openTournamentId}
+          onBack={() => {
+            if (isTournamentGuest) return;
+            setOpenTournamentId(null);
+            setView("map");
+          }}
+        />
+      </div>
     );
   }
 
@@ -6553,13 +6594,13 @@ export function DuelsTab({
 
           return (
             <div
-              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto flex items-end sm:items-center justify-center p-0 sm:p-4"
               onClick={() => setScopePickerGame(null)}
             >
               <div
                 dir="rtl"
                 onClick={(e) => e.stopPropagation()}
-                className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-card border border-border shadow-2xl p-5 space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-200"
+                className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-card border border-border shadow-2xl p-4 sm:p-5 space-y-4 max-h-[90dvh] overflow-y-auto animate-in fade-in slide-in-from-bottom-4 duration-200"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">

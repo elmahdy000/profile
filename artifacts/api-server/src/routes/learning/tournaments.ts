@@ -1,11 +1,13 @@
+import { createHash, randomBytes } from "crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import {
   db,
   duelsTable,
   duelParticipantsTable,
   questionBankTable,
   studentsTable,
+  studentSessionsTable,
   studentNotificationsTable,
   tournamentsTable,
   tournamentRegistrationsTable,
@@ -20,7 +22,8 @@ import {
   type TournamentStatus,
 } from "@workspace/db";
 import { requireAdmin } from "../../middleware/auth";
-import { requireStudent, type ApprovedStudent } from "../../middleware/student-auth";
+import { requireStudent, STUDENT_COOKIE, type ApprovedStudent } from "../../middleware/student-auth";
+import { fixedWindowRateLimit } from "../../middleware/rate-limit";
 import { getStudentTrack, normalizeQuestionPrompt } from "./shared";
 import { broadcastTournamentUpdate } from "../../services/duels-ws";
 import {
@@ -184,6 +187,9 @@ export async function ensureTournamentTables(): Promise<void> {
         ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS player1_question_started_at TIMESTAMP;
         ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS player2_question_started_at TIMESTAMP;
         ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS group_mode VARCHAR(24) NOT NULL DEFAULT 'simultaneous';
+        ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS allow_external_guests BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS scope_units JSONB NOT NULL DEFAULT '[]'::jsonb;
+        ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS scope_lessons JSONB NOT NULL DEFAULT '[]'::jsonb;
         ALTER TABLE tournament_registrations ADD COLUMN IF NOT EXISTS group_number INTEGER;
       `);
       tablesReady = true;
@@ -222,7 +228,19 @@ async function buildFrozenRoundQuestions(
   count: number,
   excludeIds: Set<number> = new Set(),
   excludePrompts: Set<string> = new Set(),
+  customScopes?: {
+    units?: string[] | null;
+    lessons?: Array<{ unit: string; lesson: string }> | null;
+  },
 ): Promise<{ questions: DuelQuestionSnapshotItem[]; availableCount: number }> {
+  const customUnitsSet = new Set(
+    (customScopes?.units || []).map((u) => String(u || "").trim()).filter(Boolean),
+  );
+  const customLessonsSet = new Set(
+    (customScopes?.lessons || [])
+      .map((l) => `${String(l?.unit || "").trim()}||${String(l?.lesson || "").trim()}`)
+      .filter((k) => k !== "||"),
+  );
   const whereParts = [];
   if (scopeType === "unit" && scopeUnit) {
     whereParts.push(sql`btrim(coalesce(${questionBankTable.unit}, '')) = ${scopeUnit.trim()}`);
@@ -244,6 +262,11 @@ async function buildFrozenRoundQuestions(
   const allRows = whereParts.length > 0 ? await baseQuery.where(and(...whereParts)) : await baseQuery;
   const eligible = allRows.filter((row) => {
     if (!isRowMatchingTrack(row, track)) return false;
+    if (scopeType === "custom" && (customUnitsSet.size > 0 || customLessonsSet.size > 0)) {
+      const u = String(row.unit || "").trim();
+      const l = String(row.lesson || "").trim();
+      if (!customUnitsSet.has(u) && !customLessonsSet.has(`${u}||${l}`)) return false;
+    }
     const q = row.question as {
       questionType?: string;
       prompt?: string;
@@ -569,6 +592,329 @@ router.get("/learning/tournaments/hall-of-fame", requireStudent, async (req, res
   }
 });
 
+// ── External Guest Helpers & Rate Limit ──────────────────────────────────────
+
+const GUEST_NOTE_PREFIX = "[TOURNAMENT_GUEST]";
+
+function isTournamentGuestStudent(student: { accessCode?: string | null; notes?: string | null }): boolean {
+  return Boolean(
+    student.accessCode?.startsWith("GUEST-") ||
+      student.notes?.startsWith(GUEST_NOTE_PREFIX),
+  );
+}
+
+function normalizeArabicDigits(raw: string): string {
+  return String(raw || "")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+}
+
+function normalizeEgyptPhone(raw: string): string {
+  let digits = normalizeArabicDigits(raw).replace(/[^\d+]/g, "");
+  if (digits.startsWith("+20")) digits = "0" + digits.slice(3);
+  else if (digits.startsWith("0020")) digits = "0" + digits.slice(4);
+  else if (digits.startsWith("20") && digits.length === 12) digits = "0" + digits.slice(2);
+  return digits;
+}
+
+function hashGuestPin(pin: string, phone: string): string {
+  return createHash("sha256")
+    .update(`${phone}:${pin}:dr-mahmoud-tournament-guest`)
+    .digest("hex");
+}
+
+function parseGuestMeta(notes: string | null | undefined): { pinHash?: string; ref?: string | null } {
+  if (!notes || !notes.startsWith(GUEST_NOTE_PREFIX)) return {};
+  try {
+    return JSON.parse(notes.slice(GUEST_NOTE_PREFIX.length)) || {};
+  } catch {
+    return {};
+  }
+}
+
+const guestJoinRateLimit = fixedWindowRateLimit({
+  name: "tournament-guest-join",
+  limit: 10,
+  windowMs: 15 * 60 * 1000,
+});
+
+// GET /api/public/tournaments/:id (Public invitation summary — no private data or questions)
+router.get("/public/tournaments/:id", async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف البطولة غير صالح." });
+      return;
+    }
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.status === "draft" || t.status === "cancelled") {
+      res.status(404).json({ error: "هذه البطولة غير متاحة حالياً." });
+      return;
+    }
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tournamentRegistrationsTable)
+      .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+
+    res.json({
+      serverNow: new Date().toISOString(),
+      tournament: {
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        track: t.track,
+        format: t.format,
+        scopeType: t.scopeType,
+        scopeUnit: t.scopeUnit,
+        scopeLesson: t.scopeLesson,
+        bracketSize: t.bracketSize,
+        questionsPerRound: t.questionsPerRound,
+        perQuestionSec: t.perQuestionSec,
+        roundWindowMinutes: getTournamentRoundMinutes(t),
+        thirdPlaceEnabled: t.thirdPlaceEnabled,
+        allowExternalGuests: Boolean(t.allowExternalGuests),
+        rewardTitle: t.rewardTitle,
+        registrationOpensAt: t.registrationOpensAt,
+        registrationClosesAt: t.registrationClosesAt,
+        startsAt: t.startsAt,
+        status: t.status,
+        registeredCount: count ?? 0,
+        maxParticipants: t.maxParticipants,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/public/tournaments/:id/guest-join (Register or Login as External Tournament Guest)
+router.post("/public/tournaments/:id/guest-join", guestJoinRateLimit, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    await autoCloseExpiredRegistrations();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "معرّف البطولة غير صالح." });
+      return;
+    }
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t || t.status === "draft" || t.status === "cancelled") {
+      res.status(404).json({ error: "هذه البطولة غير متاحة حالياً." });
+      return;
+    }
+    if (!t.allowExternalGuests) {
+      res.status(403).json({
+        error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط. سجّل دخولك كطالب من صفحة المنصة.",
+        code: "PLATFORM_STUDENTS_ONLY",
+      });
+      return;
+    }
+
+    const mode = req.body?.mode === "login" ? "login" : "register";
+    const phone = normalizeEgyptPhone(String(req.body?.phone || ""));
+    const pin = normalizeArabicDigits(String(req.body?.pin || "")).trim();
+    const refCode = req.body?.ref ? String(req.body.ref).trim().slice(0, 40) : null;
+
+    if (!/^01[0125][0-9]{8}$/.test(phone)) {
+      res.status(400).json({ error: "أدخل رقم موبايل مصري صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015)." });
+      return;
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      res.status(400).json({ error: "اختر رمز أمان (PIN) مكون من 4 أرقام فقط." });
+      return;
+    }
+
+    const pinHash = hashGuestPin(pin, phone);
+
+    const [existing] = await db
+      .select()
+      .from(studentsTable)
+      .where(eq(studentsTable.phone, phone))
+      .limit(1);
+
+    let guestStudent: ApprovedStudent;
+    let isNewGuest = false;
+
+    if (existing) {
+      if (!isTournamentGuestStudent(existing)) {
+        res.status(409).json({
+          error: "هذا الرقم مسجل بالفعل كطالب في المنصة! سجّل دخولك بحسابك العادي من صفحة المنصة للمشاركة.",
+          code: "EXISTING_PLATFORM_STUDENT",
+        });
+        return;
+      }
+      if (getStudentTrack(existing) !== t.track) {
+        res.status(403).json({
+          error: "حساب الضيف الخاص بك مسجل في مسار آخر، ولا يمكن خلط مسار عربي ولغات.",
+        });
+        return;
+      }
+      const meta = parseGuestMeta(existing.notes);
+      if (!meta.pinHash || meta.pinHash !== pinHash) {
+        res.status(401).json({
+          error:
+            mode === "register"
+              ? "رقم الموبايل ده مسجل قبل كده كضيف! لو ده رقمك، اختر (سجّلت قبل كده) واكتب رمز الـ 4 أرقام الصحيح."
+              : "رمز الـ PIN غير صحيح. تأكد من الـ 4 أرقام اللي أنشأتها وقت التسجيل.",
+        });
+        return;
+      }
+      guestStudent = existing;
+    } else {
+      if (mode === "login") {
+        res.status(404).json({ error: "لم يتم العثور على تسجيل بهذا الرقم. اختر (تسجيل جديد) للمشاركة." });
+        return;
+      }
+      const now = new Date();
+      if (t.status !== "registration_open" || now >= t.registrationClosesAt) {
+        res.status(400).json({ error: "انتهى وقت التسجيل في هذه البطولة." });
+        return;
+      }
+
+      const rawName = String(req.body?.name || "").replace(/\s+/g, " ").trim();
+      const nameWords = rawName.split(" ").filter((w) => w.length >= 2);
+      if (rawName.length < 5 || rawName.length > 60 || nameWords.length < 2 || /https?:\/\/|www\.|[<>@#]/i.test(rawName)) {
+        res.status(400).json({ error: "اكتب اسمك الحقيقي (الاسم الثنائي أو الثلاثي على الأقل) ليظهر بشكل صحيح في المنافسة والشهادة." });
+        return;
+      }
+
+      const governorate = String(req.body?.governorate || "").trim().slice(0, 60) || null;
+      const schoolName = String(req.body?.schoolName || "").trim().slice(0, 80) || null;
+      const accessCode = `GUEST-${randomBytes(3).toString("hex").toUpperCase()}`;
+      const isEnTrack = t.track === "en";
+
+      const [created] = await db
+        .insert(studentsTable)
+        .values({
+          name: rawName,
+          phone,
+          accessCode,
+          status: "approved",
+          paymentStatus: "unpaid",
+          learningMode: "online",
+          languageTrack: isEnTrack ? "en" : "ar",
+          grade: isEnTrack
+            ? "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس لغات (Languages)"
+            : "البكالوريا · الصف الثاني (تانية بكالوريا) · مدارس عربي",
+          governorate,
+          schoolName,
+          notes:
+            GUEST_NOTE_PREFIX +
+            JSON.stringify({
+              pinHash,
+              originTournamentId: t.id,
+              ref: refCode,
+              joinedAt: now.toISOString(),
+            }),
+          approvedAt: now,
+          lastLoginAt: now,
+          lastActiveAt: now,
+        })
+        .returning();
+
+      guestStudent = created;
+      isNewGuest = true;
+    }
+
+    // Ensure guest is registered for this tournament (or already registered if tournament started)
+    const [existingReg] = await db
+      .select({ id: tournamentRegistrationsTable.id })
+      .from(tournamentRegistrationsTable)
+      .where(
+        and(
+          eq(tournamentRegistrationsTable.tournamentId, t.id),
+          eq(tournamentRegistrationsTable.studentId, guestStudent.id),
+        ),
+      )
+      .limit(1);
+
+    if (!existingReg) {
+      const now = new Date();
+      if (t.status !== "registration_open" || now >= t.registrationClosesAt) {
+        res.status(400).json({ error: "انتهى وقت التسجيل في هذه البطولة ولم يتم العثور على تسجيل مسبق لك فيها." });
+        return;
+      }
+      const regOut = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM tournaments WHERE id = ${t.id} FOR UPDATE`);
+        const [{ count }] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tournamentRegistrationsTable)
+          .where(eq(tournamentRegistrationsTable.tournamentId, t.id));
+        if (count >= t.maxParticipants) return { full: true };
+        await tx
+          .insert(tournamentRegistrationsTable)
+          .values({ tournamentId: t.id, studentId: guestStudent.id })
+          .onConflictDoNothing();
+        return { full: false };
+      });
+      if (regOut.full) {
+        res.status(409).json({ error: "اكتمل العدد الأقصى للمشاركين في هذه البطولة." });
+        return;
+      }
+      await notifyStudentsIdempotent(
+        [guestStudent.id],
+        `تم تسجيلك في ${t.title}`,
+        `أهلاً بك يا ${guestStudent.name}! تم تأكيد تسجيلك في البطولة بنجاح. تابع العد التنازلي هنا ولا تغادر عند بداية الجولة.`,
+        "success",
+      );
+    }
+
+    // Issue student session cookie + token (same mechanism as students-auth)
+    const token = randomBytes(32).toString("hex");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(studentSessionsTable)
+        .where(
+          and(
+            eq(studentSessionsTable.studentId, guestStudent.id),
+            lt(studentSessionsTable.expiresAt, now),
+          ),
+        );
+      await tx.insert(studentSessionsTable).values({
+        studentId: guestStudent.id,
+        tokenHash,
+        expiresAt,
+      });
+      await tx
+        .update(studentsTable)
+        .set({ lastLoginAt: now, lastActiveAt: now, updatedAt: now })
+        .where(eq(studentsTable.id, guestStudent.id));
+    });
+
+    res.cookie(STUDENT_COOKIE, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      expires: expiresAt,
+    });
+
+    res.status(isNewGuest ? 201 : 200).json({
+      ok: true,
+      token,
+      isNewGuest,
+      tournamentId: t.id,
+      student: {
+        id: guestStudent.id,
+        name: guestStudent.name,
+        accessCode: guestStudent.accessCode,
+        grade: guestStudent.grade,
+        languageTrack: guestStudent.languageTrack,
+        isTournamentGuest: true,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/learning/tournaments
 router.get("/learning/tournaments", requireStudent, async (_req, res, next) => {
   try {
@@ -576,11 +922,18 @@ router.get("/learning/tournaments", requireStudent, async (_req, res, next) => {
     await autoCloseExpiredRegistrations();
     const student = res.locals.student as ApprovedStudent;
     const track = getStudentTrack(student);
+    const isGuest = isTournamentGuestStudent(student);
 
     const tournaments = await db
       .select()
       .from(tournamentsTable)
-      .where(and(eq(tournamentsTable.track, track), sql`${tournamentsTable.status} <> 'draft'`))
+      .where(
+        and(
+          eq(tournamentsTable.track, track),
+          sql`${tournamentsTable.status} <> 'draft'`,
+          ...(isGuest ? [eq(tournamentsTable.allowExternalGuests, true)] : []),
+        ),
+      )
       .orderBy(desc(tournamentsTable.createdAt))
       .limit(30);
 
@@ -629,6 +982,7 @@ router.get("/learning/tournaments", requireStudent, async (_req, res, next) => {
           questionsPerRound: t.questionsPerRound,
           perQuestionSec: t.perQuestionSec,
           roundWindowMinutes: getTournamentRoundMinutes(t),
+          allowExternalGuests: Boolean(t.allowExternalGuests),
           rewardTitle: t.rewardTitle,
           registrationOpensAt: t.registrationOpensAt,
           registrationClosesAt: t.registrationClosesAt,
@@ -677,6 +1031,10 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
       const [tRow] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
       if (!tRow) {
         res.status(404).json({ error: "البطولة غير موجودة أو غير متاحة لمسارك." });
+        return;
+      }
+      if (isTournamentGuestStudent(student) && !tRow.allowExternalGuests) {
+        res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
         return;
       }
       const [regsRows, roundsRows, matchesRows, hofRowsList] = await Promise.all([
@@ -827,6 +1185,7 @@ router.get("/learning/tournaments/:id", requireStudent, async (req, res, next) =
         roundWindowHours: t.roundWindowHours,
         roundWindowMinutes: getTournamentRoundMinutes(t),
         groupMode: t.groupMode || "simultaneous",
+        allowExternalGuests: Boolean(t.allowExternalGuests),
         serverNow: new Date().toISOString(),
         thirdPlaceEnabled: t.thirdPlaceEnabled,
         rewardTitle: t.rewardTitle,
@@ -991,8 +1350,13 @@ router.get("/learning/tournaments/:id/live-wall", requireStudent, async (req, re
 
     const cached = liveWallCache.get(id);
     if (cached && Date.now() - cached.ts < 1500) {
-      if ((cached.data as { track?: string }).track !== track) {
+      const cData = cached.data as { track?: string; allowExternalGuests?: boolean };
+      if (cData.track !== track) {
         res.status(404).json({ error: "البطولة غير متاحة لمسارك الدراسي." });
+        return;
+      }
+      if (isTournamentGuestStudent(student) && !cData.allowExternalGuests) {
+        res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
         return;
       }
       res.json(cached.data);
@@ -1002,6 +1366,10 @@ router.get("/learning/tournaments/:id/live-wall", requireStudent, async (req, re
     const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
     if (!t || t.track !== track || t.status === "draft") {
       res.status(404).json({ error: "البطولة غير متاحة." });
+      return;
+    }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
       return;
     }
 
@@ -1139,6 +1507,7 @@ router.get("/learning/tournaments/:id/live-wall", requireStudent, async (req, re
 
     const payload = {
       track: t.track,
+      allowExternalGuests: Boolean(t.allowExternalGuests),
       tournamentId: t.id,
       title: t.title,
       status: t.status,
@@ -1168,6 +1537,10 @@ router.post("/learning/tournaments/:id/register", requireStudent, async (req, re
     const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
     if (!t || t.track !== track) {
       res.status(404).json({ error: "البطولة غير متاحة لمسارك الدراسي." });
+      return;
+    }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
       return;
     }
     const now = new Date();
@@ -1235,6 +1608,10 @@ router.post("/learning/tournaments/:id/play-qualifier", requireStudent, async (r
     const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
     if (!t || t.status !== "qualifiers") {
       res.status(400).json({ error: "التصفيات غير مفتوحة حالياً." });
+      return;
+    }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
       return;
     }
 
@@ -1518,6 +1895,10 @@ router.post("/learning/tournaments/matches/:matchId/play", requireStudent, async
     const matchOpenNow = new Date();
     if (!t || !round || round.status !== "active" || matchOpenNow > round.closesAt) {
       res.status(400).json({ error: "انتهى وقت هذه الجولة." });
+      return;
+    }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
       return;
     }
     if (matchOpenNow < round.opensAt) {
@@ -1924,6 +2305,10 @@ router.get("/learning/tournaments/matches/:matchId/spectate", requireStudent, as
       res.status(404).json({ error: "المباراة غير متاحة لمسارك الدراسي." });
       return;
     }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
+      return;
+    }
 
     const pIds = [m.player1Id, m.player2Id].filter((x): x is number => x !== null);
     const studentRows =
@@ -2033,6 +2418,10 @@ router.get("/learning/tournaments/:id/review", requireStudent, async (req, res, 
     const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
     if (!t) {
       res.status(404).json({ error: "البطولة غير موجودة." });
+      return;
+    }
+    if (isTournamentGuestStudent(student) && !t.allowExternalGuests) {
+      res.status(403).json({ error: "هذه البطولة مخصصة لطلاب المنصة المشتركين فقط." });
       return;
     }
 
@@ -2527,8 +2916,37 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
       req.body?.format === "speed" || req.body?.format === "accuracy" ? req.body.format : "classic";
     const rawBracket = Number(req.body?.bracketSize);
     const bracketSize: 8 | 16 | 32 = rawBracket === 8 ? 8 : rawBracket === 32 ? 32 : 16;
-    const scopeType = req.body?.scopeType === "lesson" || req.body?.scopeType === "unit" ? req.body.scopeType : "all";
-    const scopeUnit = req.body?.scopeUnit ? String(req.body.scopeUnit).trim() : null;
+    const rawScope = req.body?.scopeType;
+    const scopeType =
+      rawScope === "lesson" || rawScope === "unit" || rawScope === "custom" ? rawScope : "all";
+    const scopeUnits: string[] = Array.isArray(req.body?.scopeUnits)
+      ? Array.from(new Set(req.body.scopeUnits.map((u: unknown) => String(u || "").trim()).filter(Boolean)))
+      : [];
+    const scopeLessons: Array<{ unit: string; lesson: string }> = Array.isArray(req.body?.scopeLessons)
+      ? req.body.scopeLessons
+          .map((item: any) => ({
+            unit: String(item?.unit || "").trim(),
+            lesson: String(item?.lesson || "").trim(),
+          }))
+          .filter((item: { unit: string; lesson: string }) => Boolean(item.unit && item.lesson))
+      : [];
+    if (scopeType === "custom" && scopeUnits.length === 0 && scopeLessons.length === 0) {
+      res.status(400).json({ error: "اختر وحدة واحدة على الأقل أو درساً واحداً على الأقل." });
+      return;
+    }
+    const customLabel =
+      scopeType === "custom"
+        ? [
+            ...scopeUnits,
+            ...(scopeLessons.length > 0 ? [`${scopeLessons.length} دروس محددة`] : []),
+          ].join(" + ")
+        : null;
+    const scopeUnit =
+      scopeType === "custom"
+        ? customLabel
+        : req.body?.scopeUnit
+          ? String(req.body.scopeUnit).trim()
+          : null;
     const scopeLesson = req.body?.scopeLesson ? String(req.body.scopeLesson).trim() : null;
     const questionsPerRound = Math.max(5, Math.min(25, Number(req.body?.questionsPerRound) || 10));
     const perQuestionSec = [15, 20, 25, 30, 45, 60].includes(Number(req.body?.perQuestionSec))
@@ -2558,7 +2976,16 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
     }
 
     // Validate question bank availability BEFORE saving!
-    const check = await buildFrozenRoundQuestions(track, scopeType, scopeUnit, scopeLesson, questionsPerRound);
+    const check = await buildFrozenRoundQuestions(
+      track,
+      scopeType,
+      scopeUnit,
+      scopeLesson,
+      questionsPerRound,
+      new Set(),
+      new Set(),
+      { units: scopeUnits, lessons: scopeLessons },
+    );
     if (check.availableCount < questionsPerRound) {
       res.status(400).json({
         error: `عدد الأسئلة المتاحة (${check.availableCount}) أقل من المطلوب للجولة (${questionsPerRound}).`,
@@ -2578,12 +3005,15 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
         scopeType,
         scopeUnit,
         scopeLesson,
+        scopeUnits,
+        scopeLessons,
         bracketSize,
         questionsPerRound,
         perQuestionSec,
         roundWindowHours,
         roundWindowMinutes,
         groupMode: req.body?.groupMode === "sequential" ? "sequential" : "simultaneous",
+        allowExternalGuests: Boolean(req.body?.allowExternalGuests),
         thirdPlaceEnabled: req.body?.thirdPlaceEnabled !== false,
         minParticipants: Math.max(2, Number(req.body?.minParticipants) || 2),
         maxParticipants: Math.max(bracketSize, Number(req.body?.maxParticipants) || 500),
@@ -2603,6 +3033,37 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
     });
 
     res.status(201).json({ tournament: created, availableQuestions: check.availableCount });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/admin/tournaments/:id/toggle-guests
+router.patch("/admin/tournaments/:id/toggle-guests", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t) {
+      res.status(404).json({ error: "البطولة غير موجودة." });
+      return;
+    }
+    const allowExternalGuests =
+      typeof req.body?.allowExternalGuests === "boolean"
+        ? req.body.allowExternalGuests
+        : !t.allowExternalGuests;
+    await db
+      .update(tournamentsTable)
+      .set({ allowExternalGuests, updatedAt: new Date() })
+      .where(eq(tournamentsTable.id, t.id));
+    detailSnapshotCache.delete(t.id);
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: t.id,
+      actorType: "admin",
+      action: "toggle_external_guests",
+      metadata: { allowExternalGuests },
+    });
+    res.json({ ok: true, allowExternalGuests });
   } catch (err) {
     next(err);
   }
@@ -2681,6 +3142,9 @@ const startQualifiersHandler = async (req: Request, res: Response, next: NextFun
       t.scopeUnit,
       t.scopeLesson,
       t.questionsPerRound,
+      new Set(),
+      new Set(),
+      { units: t.scopeUnits, lessons: t.scopeLessons },
     );
     if (questions.length < t.questionsPerRound) {
       res.status(400).json({
@@ -2888,6 +3352,7 @@ const advanceRoundHandler = async (req: Request, res: Response, next: NextFuncti
         t.questionsPerRound,
         usedQuestionIds,
         usedQuestionPrompts,
+        { units: t.scopeUnits, lessons: t.scopeLessons },
       );
 
       const lockedOk = await db.transaction(async (tx) => {
@@ -3006,6 +3471,7 @@ const advanceRoundHandler = async (req: Request, res: Response, next: NextFuncti
             t.questionsPerRound,
             usedQuestionIds,
             usedQuestionPrompts,
+            { units: t.scopeUnits, lessons: t.scopeLessons },
           )
         ).questions
       : [];
@@ -3365,11 +3831,18 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
     const studentRows =
       studentIds.length > 0
         ? await db
-            .select({ id: studentsTable.id, name: studentsTable.name })
+            .select({
+              id: studentsTable.id,
+              name: studentsTable.name,
+              phone: studentsTable.phone,
+              accessCode: studentsTable.accessCode,
+              notes: studentsTable.notes,
+            })
             .from(studentsTable)
             .where(inArray(studentsTable.id, studentIds))
         : [];
     const nameMap = new Map(studentRows.map((s) => [s.id, s.name]));
+    const studentInfoMap = new Map(studentRows.map((s) => [s.id, s]));
     const roundMap = new Map(rounds.map((r) => [r.id, r]));
 
     const startedCount = regs.filter((r) => Boolean(r.qualifierStartedAt)).length;
@@ -3530,18 +4003,24 @@ router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next
         pendingMatchesCount: activeMatches.filter((m) => m.status !== "completed" && m.status !== "void").length,
       },
       groups,
-      participants: regs.map((r) => ({
-        studentId: r.studentId,
-        name: nameMap.get(r.studentId) ?? `طالب #${r.studentId}`,
-        groupNumber: r.groupNumber,
-        qualifierStarted: Boolean(r.qualifierStartedAt),
-        qualifierCompleted: Boolean(r.qualifierCompletedAt),
-        qualifierScore: r.qualifierScore,
-        qualifierCorrectCount: r.qualifierCorrectCount,
-        seed: r.seed,
-        qualified: r.qualified,
-        eliminatedRound: r.eliminatedRound,
-      })),
+      participants: regs.map((r) => {
+        const stInfo = studentInfoMap.get(r.studentId);
+        const isExternalGuest = stInfo ? isTournamentGuestStudent(stInfo) : false;
+        return {
+          studentId: r.studentId,
+          name: nameMap.get(r.studentId) ?? `طالب #${r.studentId}`,
+          isExternalGuest,
+          phone: isExternalGuest ? stInfo?.phone ?? null : null,
+          groupNumber: r.groupNumber,
+          qualifierStarted: Boolean(r.qualifierStartedAt),
+          qualifierCompleted: Boolean(r.qualifierCompletedAt),
+          qualifierScore: r.qualifierScore,
+          qualifierCorrectCount: r.qualifierCorrectCount,
+          seed: r.seed,
+          qualified: r.qualified,
+          eliminatedRound: r.eliminatedRound,
+        };
+      }),
       activeMatches,
       allMatches,
     });

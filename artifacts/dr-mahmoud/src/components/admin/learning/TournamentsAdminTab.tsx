@@ -55,6 +55,7 @@ interface AdminTournamentRow {
   perQuestionSec: number;
   roundWindowHours: number;
   rewardTitle: string;
+  allowExternalGuests?: boolean;
   status: string;
   registeredCount: number;
   registrationClosesAt: string;
@@ -114,6 +115,8 @@ interface MonitorResponse {
   participants: Array<{
     studentId: number;
     name: string;
+    isExternalGuest?: boolean;
+    phone?: string | null;
     qualifierStarted: boolean;
     qualifierCompleted: boolean;
     qualifierScore: number;
@@ -295,9 +298,11 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [description, setDescription] = useState("");
   const [track, setTrack] = useState<"ar" | "en">("ar");
   const [format, setFormat] = useState<"classic" | "speed" | "accuracy">("classic");
-  const [scopeType, setScopeType] = useState<"all" | "unit" | "lesson">("all");
+  const [scopeType, setScopeType] = useState<"all" | "unit" | "lesson" | "custom">("all");
   const [scopeUnit, setScopeUnit] = useState<string>("");
   const [scopeLesson, setScopeLesson] = useState<string>("");
+  const [scopeUnits, setScopeUnits] = useState<string[]>([]);
+  const [scopeLessons, setScopeLessons] = useState<Array<{ unit: string; lesson: string }>>([]);
   const [scopes, setScopes] = useState<ScopeResponse | null>(null);
   const [loadingScopes, setLoadingScopes] = useState(false);
 
@@ -306,6 +311,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [perQuestionSec, setPerQuestionSec] = useState(20);
   const [roundWindowMinutes, setRoundWindowMinutes] = useState(60);
   const [thirdPlaceEnabled, setThirdPlaceEnabled] = useState(true);
+  const [allowExternalGuests, setAllowExternalGuests] = useState(false);
   const [rewardTitle, setRewardTitle] = useState("بطل الأسبوع");
   const [regMinutes, setRegMinutes] = useState<number>(60);
   const [customStartIso, setCustomStartIso] = useState<string>("");
@@ -374,6 +380,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
         setScopes(res);
         setScopeUnit("");
         setScopeLesson("");
+        setScopeUnits([]);
+        setScopeLessons([]);
       })
       .catch(() => {
         if (!cancelled) setScopes(null);
@@ -387,12 +395,32 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   }, [wizardOpen, track, adminApi]);
 
   const selectedUnitObj = scopes?.units.find((u) => u.unit === scopeUnit);
+  const customAvailableQuestions = useMemo(() => {
+    if (!scopes) return 0;
+    let total = 0;
+    const uSet = new Set(scopeUnits);
+    for (const u of scopes.units) {
+      if (uSet.has(u.unit)) {
+        total += u.count;
+      } else {
+        for (const l of u.lessons) {
+          if (scopeLessons.some((sl) => sl.unit === u.unit && sl.lesson === l.lesson)) {
+            total += l.count;
+          }
+        }
+      }
+    }
+    return total;
+  }, [scopes, scopeUnits, scopeLessons]);
+
   const availableQuestions =
     scopeType === "all"
       ? (scopes?.totalCount ?? null)
       : scopeType === "unit"
         ? (selectedUnitObj?.count ?? 0)
-        : (selectedUnitObj?.lessons.find((l) => l.lesson === scopeLesson)?.count ?? 0);
+        : scopeType === "custom"
+          ? customAvailableQuestions
+          : (selectedUnitObj?.lessons.find((l) => l.lesson === scopeLesson)?.count ?? 0);
 
   // Executive KPIs computed from real DB rows
   const kpis = useMemo(() => {
@@ -443,6 +471,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
     setScopeType("all");
     setScopeUnit("");
     setScopeLesson("");
+    setScopeUnits([]);
+    setScopeLessons([]);
     setBracketSize(16);
     setQuestionsPerRound(10);
     setPerQuestionSec(20);
@@ -461,6 +491,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
       if (loadingScopes) return false;
       if (scopeType === "unit" && !scopeUnit) return false;
       if (scopeType === "lesson" && (!scopeUnit || !scopeLesson)) return false;
+      if (scopeType === "custom" && scopeUnits.length === 0 && scopeLessons.length === 0) return false;
       if (availableQuestions !== null && availableQuestions < questionsPerRound) return false;
       return true;
     }
@@ -514,8 +545,18 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             format,
             bracketSize,
             scopeType,
-            scopeUnit: scopeType === "all" ? null : scopeUnit,
+            scopeUnit:
+              scopeType === "all"
+                ? null
+                : scopeType === "custom"
+                  ? [
+                      ...scopeUnits,
+                      ...(scopeLessons.length > 0 ? [`${scopeLessons.length} دروس محددة`] : []),
+                    ].join(" + ")
+                  : scopeUnit,
             scopeLesson: scopeType === "lesson" ? scopeLesson : null,
+            scopeUnits: scopeType === "custom" ? scopeUnits : [],
+            scopeLessons: scopeType === "custom" ? scopeLessons : [],
             questionsPerRound,
             perQuestionSec,
             roundWindowMinutes,
@@ -525,6 +566,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
             registrationClosesAt: closesIso,
             startsAt: closesIso,
             thirdPlaceEnabled,
+            allowExternalGuests,
           }),
         },
       );
@@ -856,12 +898,13 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 </div>
 
                 {/* Scope Cards */}
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {(
                     [
                       { id: "all", label: "المنهج كله", icon: Layers },
-                      { id: "unit", label: "وحدة كاملة", icon: BookOpen },
+                      { id: "unit", label: "وحدة واحدة", icon: BookOpen },
                       { id: "lesson", label: "درس محدد", icon: ShieldCheck },
+                      { id: "custom", label: "وحدات / دروس بمزاجك", icon: CheckCircle2 },
                     ] as const
                   ).map((sc) => {
                     const Icon = sc.icon;
@@ -910,6 +953,90 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {scopeType === "custom" && (
+                  <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-[#F5F7FB] p-3 max-h-80 overflow-y-auto">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-[#172033]">
+                      <span>اختر أكثر من وحدة أو حدد دروساً معينة:</span>
+                      <span className="text-[#2563EB]">
+                        {scopeUnits.length} وحدة · {scopeLessons.length} درس
+                      </span>
+                    </div>
+                    {(scopes?.units || []).map((u) => {
+                      const unitChecked = scopeUnits.includes(u.unit);
+                      return (
+                        <div key={u.unit} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                          <label className="flex items-center justify-between gap-2 cursor-pointer">
+                            <span className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={unitChecked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setScopeUnits((prev) => Array.from(new Set([...prev, u.unit])));
+                                    setScopeLessons((prev) => prev.filter((l) => l.unit !== u.unit));
+                                  } else {
+                                    setScopeUnits((prev) => prev.filter((x) => x !== u.unit));
+                                  }
+                                }}
+                                className="h-4 w-4 accent-[#2563EB] rounded shrink-0"
+                              />
+                              <span className="text-xs font-black text-[#172033] leading-snug break-words">
+                                {u.unit} (الوحدة كاملة)
+                              </span>
+                            </span>
+                            <span className="text-[11px] font-black text-[#2563EB] shrink-0">
+                              {u.count} سؤال
+                            </span>
+                          </label>
+                          {!unitChecked && (
+                            <div className="grid grid-cols-1 gap-1.5 pr-6 pt-1.5 border-t border-slate-100">
+                              {u.lessons.map((l) => {
+                                const lChecked = scopeLessons.some(
+                                  (sl) => sl.unit === u.unit && sl.lesson === l.lesson,
+                                );
+                                return (
+                                  <label
+                                    key={l.lesson}
+                                    className="flex items-center justify-between gap-2 text-xs cursor-pointer hover:text-[#2563EB]"
+                                  >
+                                    <span className="flex items-center gap-2 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={lChecked}
+                                        onChange={(e) => {
+                                          if (e.target.checked) {
+                                            setScopeLessons((prev) => [
+                                              ...prev,
+                                              { unit: u.unit, lesson: l.lesson },
+                                            ]);
+                                          } else {
+                                            setScopeLessons((prev) =>
+                                              prev.filter(
+                                                (x) => !(x.unit === u.unit && x.lesson === l.lesson),
+                                              ),
+                                            );
+                                          }
+                                        }}
+                                        className="h-3.5 w-3.5 accent-[#2563EB] rounded shrink-0"
+                                      />
+                                      <span className="font-semibold text-slate-700 leading-snug break-words">
+                                        {l.lesson}
+                                      </span>
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 shrink-0">
+                                      {l.count} سؤال
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1076,6 +1203,30 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     <div
                       className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
                         thirdPlaceEnabled ? "-translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5">
+                  <div>
+                    <span className="block text-xs font-black text-[#172033]">
+                      مفتوحة لطلاب من خارج المنصة (رابط دعوة عام)
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      يولّد رابط تسجيل سريع بالاسم والموبايل ورمز PIN بدون فتح باقي المنصة.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAllowExternalGuests((v) => !v)}
+                    className={`h-6 w-11 shrink-0 rounded-full transition-colors p-0.5 cursor-pointer ${
+                      allowExternalGuests ? "bg-[#10B981]" : "bg-slate-300"
+                    }`}
+                  >
+                    <div
+                      className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        allowExternalGuests ? "-translate-x-5" : "translate-x-0"
                       }`}
                     />
                   </button>
@@ -1753,13 +1904,18 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                                 : "bg-white/60 border-slate-200/70"
                           }`}
                         >
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             {p.seed && (
                               <span className="px-1.5 py-0.5 rounded bg-[#0B1533] text-[#F5B800] text-[10px] font-black tabular-nums shrink-0">
                                 #{p.seed}
                               </span>
                             )}
                             <span className="font-bold text-[#172033] truncate">{p.name}</span>
+                            {p.isExternalGuest && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-black shrink-0">
+                                ضيف{p.phone ? ` · ${p.phone}` : ""}
+                              </span>
+                            )}
                           </div>
                           <span className="shrink-0 font-black tabular-nums">
                             {p.qualifierCompleted ? (
@@ -2041,6 +2197,56 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                   >
                     فتح صفحة البطولة <ArrowLeft className="h-3.5 w-3.5" />
                   </Button>
+                  {t.status !== "completed" && t.status !== "cancelled" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        try {
+                          const r = await adminApi<{ allowExternalGuests: boolean }>(
+                            `/api/admin/tournaments/${t.id}/toggle-guests`,
+                            { method: "PATCH" },
+                          );
+                          toast({
+                            title: r.allowExternalGuests
+                              ? "تم فتح البطولة للضيوف من خارج المنصة"
+                              : "تم قصر البطولة على طلاب المنصة فقط",
+                          });
+                          await load();
+                        } catch (err) {
+                          toast({
+                            variant: "destructive",
+                            description: err instanceof Error ? err.message : "تعذر التحديث",
+                          });
+                        }
+                      }}
+                      className={`rounded-xl font-black text-xs cursor-pointer ${
+                        t.allowExternalGuests
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {t.allowExternalGuests ? "مفتوحة للضيوف ✓" : "فتح للضيوف"}
+                    </Button>
+                  )}
+                  {t.allowExternalGuests && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const url = `${window.location.origin}/tournament/${t.id}`;
+                        navigator.clipboard?.writeText(url).catch(() => undefined);
+                        toast({
+                          title: "تم نسخ رابط الدعوة العام",
+                          description: url,
+                        });
+                      }}
+                      className="rounded-xl border-[#2563EB]/40 bg-blue-50 text-[#2563EB] hover:bg-blue-100 font-black text-xs cursor-pointer"
+                    >
+                      نسخ رابط الدعوة
+                    </Button>
+                  )}
                   {t.status === "draft" && (
                     <Button
                       size="sm"

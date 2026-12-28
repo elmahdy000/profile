@@ -13,6 +13,15 @@ import { cn } from "@/lib/utils"
 
 export function Toaster() {
   const { toasts, dismiss } = useToast()
+  const inActiveGame = typeof window !== "undefined" && Boolean((window as any).__drMahmoudInActiveGame)
+
+  if (inActiveGame) {
+    return (
+      <ToastProvider>
+        <ToastViewport />
+      </ToastProvider>
+    )
+  }
 
   return (
     <ToastProvider>
@@ -40,7 +49,7 @@ export function Toaster() {
           >
             {/* Icon */}
             <div
-              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${iconColor}`}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${iconColor}`}
               style={{
                 background:
                   resolvedVariant === "destructive"
@@ -82,7 +91,7 @@ export function Toaster() {
 
             {/* Animated accent bar at the bottom */}
             <div
-              className="absolute bottom-0 left-0 h-[3px] w-full rounded-b-xl opacity-60"
+              className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full opacity-55"
               style={{
                 background:
                   resolvedVariant === "destructive"

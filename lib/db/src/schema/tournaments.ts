@@ -64,15 +64,18 @@ export const tournamentsTable = pgTable(
     grade: text("grade").notNull().default(""),
     subject: text("subject").notNull().default("البرمجة والذكاء الاصطناعي"),
     format: varchar("format", { length: 24 }).notNull().default("classic"), // classic | speed | accuracy
-    scopeType: varchar("scope_type", { length: 16 }).notNull().default("all"), // lesson | unit | all
+    scopeType: varchar("scope_type", { length: 16 }).notNull().default("all"), // lesson | unit | all | custom
     scopeUnit: text("scope_unit"),
     scopeLesson: text("scope_lesson"),
+    scopeUnits: jsonb("scope_units").$type<string[]>().notNull().default([]),
+    scopeLessons: jsonb("scope_lessons").$type<Array<{ unit: string; lesson: string }>>().notNull().default([]),
     bracketSize: integer("bracket_size").notNull().default(16), // 8 | 16
     questionsPerRound: integer("questions_per_round").notNull().default(10),
     perQuestionSec: integer("per_question_sec").notNull().default(20),
     roundWindowHours: integer("round_window_hours").notNull().default(24),
     roundWindowMinutes: integer("round_window_minutes").notNull().default(1440),
     groupMode: varchar("group_mode", { length: 24 }).notNull().default("simultaneous"), // simultaneous | sequential
+    allowExternalGuests: boolean("allow_external_guests").notNull().default(false),
     thirdPlaceEnabled: boolean("third_place_enabled").notNull().default(true),
     minParticipants: integer("min_participants").notNull().default(2),
     maxParticipants: integer("max_participants").notNull().default(500),

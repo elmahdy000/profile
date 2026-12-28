@@ -288,6 +288,9 @@ function showCoalescedNotificationToast(
   openOne: () => void,
   openAll: () => void,
 ) {
+  if (typeof window !== "undefined" && Boolean((window as any).__drMahmoudInActiveGame)) {
+    return;
+  }
   const now = Date.now();
   if (notifToastState.handle && now - notifToastState.lastAt < 8000) {
     notifToastState.count += 1;
@@ -296,28 +299,17 @@ function showCoalescedNotificationToast(
       id: notifToastState.handle.id,
       open: true,
       title: `عندك ${notifToastState.count} إشعارات جديدة`,
-      description: "اضغط هنا لفتح قائمة الإشعارات",
+      description: "اضغط لفتح الإشعارات",
       onClick: openAll,
-      action: (
-        <ToastAction altText="الإشعارات" onClick={openAll}>
-          افتح الإشعارات
-        </ToastAction>
-      ),
     });
     return;
   }
   notifToastState.count = 1;
   notifToastState.lastAt = now;
-  const target = getNotificationTarget(notif);
   notifToastState.handle = toast({
-    title: shortNotifText(notif.title, 60),
-    description: shortNotifText(notif.message, 90),
+    title: shortNotifText(notif.title, 48),
+    description: shortNotifText(notif.message, 65),
     onClick: openOne,
-    action: (
-      <ToastAction altText="فتح" onClick={openOne}>
-        {target.label}
-      </ToastAction>
-    ),
   });
 }
 
@@ -714,6 +706,13 @@ export function StudentPlatform() {
   useEffect(()=>{if(tab!=="essay-exams")setEduLesson(undefined)},[tab]);
   const [eduSlot,setEduSlot]=useState<HTMLDivElement|null>(null);
   const isUnpaid = Boolean(student && (student.status !== "approved" || student.paymentStatus !== "paid"));
+  const isTournamentGuest = Boolean(student && student.accessCode?.startsWith("GUEST-"));
+
+  useEffect(() => {
+    if (isTournamentGuest && tab !== "duels") {
+      setTab("duels");
+    }
+  }, [isTournamentGuest, tab, setTab]);
 
   const homeworkQuizzes = useMemo(
     () => quizzes.filter((q) => q.scope === "homework" || q.category === "واجب" || q.title.toLowerCase().includes("واجب")),
@@ -2389,7 +2388,7 @@ export function StudentPlatform() {
                     <div className="space-y-0.5 pt-0.5">
                       {section.items.map((item) => {
                         const isLockedTab = isUnpaid && ["quizzes", "homework", "essay-exams", "self-assessment", "kholasa", "mastaba", "question-search", "mistakes", "files", "summaries", "diagnostic"].includes(item.id);
-                        const isPreviewTab = isUnpaid && item.id === "lessons";
+                        const isPreviewTab = isUnpaid && !isTournamentGuest && item.id === "lessons";
                         const isDiagnosticRed = item.id === "diagnostic";
                         const isNextSessionHighlight = item.id === "next-session";
                         const isActive = tab === item.id;
@@ -2853,7 +2852,7 @@ export function StudentPlatform() {
                 transition={{ duration: 0.16, ease: "easeOut" }}
               >
             {tab === "dashboard" && !isUnpaid && <div ref={setEduSlot} />}
-            {tab === "dashboard" && !isUnpaid && canAccessDuelsBeta && (
+            {tab === "dashboard" && (!isUnpaid || isTournamentGuest) && canAccessDuelsBeta && (
               <div className="mb-4">
                 <Suspense fallback={null}>
                   <ChampionsArenaSpotlight
@@ -2978,7 +2977,7 @@ export function StudentPlatform() {
               </Suspense>
             </PaidGate>
           ) : tab === "duels" ? (
-            !canAccessDuelsBeta ? (
+            !canAccessDuelsBeta && !isTournamentGuest ? (
               <div className="max-w-md mx-auto my-12 rounded-2xl border border-border bg-card p-6 text-center space-y-3" dir="rtl">
                 <Swords className="h-10 w-10 mx-auto text-[#2563EB]" />
                 <h2 className="text-base font-black">ساحة التنافس قريبًا!</h2>
@@ -2991,7 +2990,7 @@ export function StudentPlatform() {
               </div>
             ) : (
             <PaidGate
-              isUnpaid={isUnpaid}
+              isUnpaid={isUnpaid && !isTournamentGuest}
               title="ساحة التنافس الفردي (1 ضد 1)"
               description="تم قفل التنافس الفردي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
               onGoToPreview={() => setTab("lessons")}
@@ -3001,6 +3000,8 @@ export function StudentPlatform() {
                 <DuelsTab
                   studentName={student.name}
                   studentAvatar={student.avatarUrl}
+                  isTournamentGuest={isTournamentGuest}
+                  onRequestUpgrade={() => setShowPaymentModal(true)}
                   onOpenMistakes={() => setTab("mistakes")}
                   onMistakeCountChange={setUnresolvedMistakesCount}
                 />

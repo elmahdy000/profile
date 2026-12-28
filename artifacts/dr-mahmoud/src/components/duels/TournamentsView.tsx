@@ -60,6 +60,7 @@ interface TournamentSummary {
   questionsPerRound: number;
   perQuestionSec: number;
   roundWindowMinutes?: number;
+  allowExternalGuests?: boolean;
   serverNow?: string;
   rewardTitle: string;
   registrationOpensAt: string;
@@ -1236,6 +1237,57 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
                     </span>
                   )}
                 </div>
+                {t.status !== "completed" && t.status !== "cancelled" && (() => {
+                  const myCode = localStorage.getItem("dr_mahmoud_student_code") || "";
+                  const inviteUrl = `${window.location.origin}/tournament/${t.id}${myCode ? `?ref=${encodeURIComponent(myCode)}` : ""}`;
+                  const waText = encodeURIComponent(
+                    `تحدّاني في "${t.title}" على منصة د. محمود المهدي!\n${
+                      t.allowExternalGuests
+                        ? "سجّل مجاناً من هنا (حتى لو من برا المنصة) ووريني مستواك:"
+                        : "ادخل على رابط البطولة من هنا وسجّل في المنافسة:"
+                    }\n${inviteUrl}`,
+                  );
+                  return (
+                    <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/40 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs font-black text-emerald-300">
+                            {t.allowExternalGuests
+                              ? "رابط التحدي الخاص بك (مفتوح للجميع حتى من برا المنصة!)"
+                              : "رابط التحدي الخاص بك (ابعته لزمايلك في المنصة للدخول المباشر!)"}
+                          </p>
+                          <p className="text-[11px] font-mono text-white/85 truncate" dir="ltr">
+                            {inviteUrl}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(inviteUrl).catch(() => undefined);
+                              toast({ title: "تم نسخ رابط التحدي! ابعته لزمايلك الآن" });
+                            }}
+                            className="rounded-xl bg-white text-[#0B1736] hover:bg-emerald-50 px-3 py-1.5 text-xs font-black cursor-pointer"
+                          >
+                            نسخ الرابط
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${waText}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-xl bg-[#16A36A] hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-black"
+                          >
+                            مشاركة واتساب
+                          </a>
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-[11px] text-slate-200 leading-relaxed">
+                        <strong className="text-emerald-300">إزاي تبعت التحدي لزمايلك؟ </strong>
+                        ١) اضغط «نسخ الرابط» أو «مشاركة واتساب» · ٢) ابعته لصاحبك أو في جروب الفصل · ٣) أول ما يضغط عليه هيدخل على البطولة مباشرةً.
+                      </div>
+                    </div>
+                  );
+                })()}
                 {(t.status === "registration_open" || t.status === "registration_closed") && (
                   <div className="rounded-2xl bg-[#FF7816]/10 border border-[#F4B740]/50 p-3.5 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">

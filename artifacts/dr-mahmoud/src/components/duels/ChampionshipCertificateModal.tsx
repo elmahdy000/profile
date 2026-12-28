@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Award, Download, Palette, PencilLine, Sparkles, Volume2, X } from "lucide-react";
+import { Award, Download, FileText, Palette, PencilLine, Printer, Sparkles, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fireVictoryConfetti, playVictorySound } from "./duelEffects";
 
@@ -321,7 +321,7 @@ async function renderCertificateCanvas(
   if (!ctx) return;
 
   const W = 1600;
-  const H = 900;
+  const H = 1131; // Exact A4 Landscape aspect ratio (29.7 x 21.0 cm) — zero white print margins
   canvas.width = W;
   canvas.height = H;
 
@@ -341,7 +341,30 @@ async function renderCertificateCanvas(
   }
 
   if (bgImg) {
-    ctx.drawImage(bgImg, 0, 0, W, H);
+    const sw = bgImg.naturalWidth || 1600;
+    const sh = bgImg.naturalHeight || 900;
+    // Extend non-trophy vertical bands cleanly so A4 (1600x1131) is full-bleed with 0% trophy/medal distortion
+    if (theme === "midnight_gold") {
+      const topH = Math.round(sh * 0.09); // ~81px top border
+      const extEnd = Math.round(sh * 0.14); // ~126px (dark sky + straight side borders)
+      const topDst = 81;
+      const extDst = 231 + (extEnd - topH) * (900 / sh);
+      const restSrcY = extEnd;
+      const restDstY = Math.round(topDst + extDst);
+      ctx.drawImage(bgImg, 0, 0, sw, topH, 0, 0, W, topDst);
+      ctx.drawImage(bgImg, 0, topH, sw, extEnd - topH, 0, topDst, W, restDstY - topDst);
+      ctx.drawImage(bgImg, 0, restSrcY, sw, sh - restSrcY, 0, restDstY, W, H - restDstY);
+    } else {
+      const b1 = Math.round(sh * (80 / 900));
+      const b2 = Math.round(sh * (130 / 900));
+      const b3 = Math.round(sh * (770 / 900));
+      const b4 = Math.round(sh * (820 / 900));
+      ctx.drawImage(bgImg, 0, 0, sw, b1, 0, 0, W, 80);
+      ctx.drawImage(bgImg, 0, b1, sw, b2 - b1, 0, 80, W, 165);
+      ctx.drawImage(bgImg, 0, b2, sw, b3 - b2, 0, 245, W, 640);
+      ctx.drawImage(bgImg, 0, b3, sw, b4 - b3, 0, 885, W, 166);
+      ctx.drawImage(bgImg, 0, b4, sw, sh - b4, 0, 1051, W, 80);
+    }
   } else {
     ctx.fillStyle = theme === "royal_ivory" ? "#FBF8F1" : "#080A10";
     ctx.fillRect(0, 0, W, H);
@@ -368,6 +391,7 @@ async function renderCertificateCanvas(
   const isIvory = theme === "royal_ivory";
   const cx = isIvory ? 995 : 1065;
   const maxW = isIvory ? 860 : 810;
+  const yOff = 115; // Center typography vertically on 1600x1131 A4 canvas
   const gold = isIvory ? "#B5852A" : "#E5B84B";
   const primaryText = isIvory ? "#0A193D" : "#FFFFFF";
   const secondaryText = isIvory ? "#1E2F55" : "#CBD5E1";
@@ -376,38 +400,38 @@ async function renderCertificateCanvas(
   ctx.fillStyle = gold;
   ctx.font = '700 19px "Cinzel", Georgia, serif';
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "4px";
-  ctx.fillText("DR. MAHMOUD ELMAHDY ACADEMY", cx, 118);
+  ctx.fillText("DR. MAHMOUD ELMAHDY ACADEMY", cx, 118 + yOff);
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "0px";
-  drawTaperedLine(ctx, cx - 320, cx - 235, 111, gold, 1.5);
-  drawTaperedLine(ctx, cx + 235, cx + 320, 111, gold, 1.5);
+  drawTaperedLine(ctx, cx - 320, cx - 235, 111 + yOff, gold, 1.5);
+  drawTaperedLine(ctx, cx + 235, cx + 320, 111 + yOff, gold, 1.5);
 
   // 2. Grand Roman Title: CERTIFICATE
   ctx.fillStyle = primaryText;
   ctx.font = '800 72px "Cinzel", Georgia, serif';
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "6px";
-  ctx.fillText("CERTIFICATE", cx, 212);
+  ctx.fillText("CERTIFICATE", cx, 212 + yOff);
 
   // 3. Subtitle: OF CHAMPIONSHIP EXCELLENCE
   ctx.fillStyle = gold;
   ctx.font = '700 23px "Cinzel", Georgia, serif';
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "5px";
-  ctx.fillText("OF CHAMPIONSHIP EXCELLENCE", cx, 256);
+  ctx.fillText("OF CHAMPIONSHIP EXCELLENCE", cx, 256 + yOff);
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "0px";
 
   // 4. Rank Pill Line
-  drawFloralDivider(ctx, cx, 298, 270, gold);
+  drawFloralDivider(ctx, cx, 298 + yOff, 270, gold);
 
   // 5. Editorial Lead-in
   ctx.fillStyle = secondaryText;
   ctx.font = 'italic 600 28px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText("This prestigious distinction is proudly conferred upon", cx, 355);
+  ctx.fillText("This prestigious distinction is proudly conferred upon", cx, 355 + yOff);
 
   // 6. Hero Student Name
   const cleanDisplayName = englishName.trim() || toEnglishStudentName(data.studentName);
   if (isIvory) {
     ctx.fillStyle = "#081430";
   } else {
-    const nameGrad = ctx.createLinearGradient(cx - 260, 395, cx + 260, 470);
+    const nameGrad = ctx.createLinearGradient(cx - 260, 395 + yOff, cx + 260, 470 + yOff);
     nameGrad.addColorStop(0, "#FDE68A");
     nameGrad.addColorStop(0.5, "#F5B93A");
     nameGrad.addColorStop(1, "#FDE68A");
@@ -421,15 +445,15 @@ async function renderCertificateCanvas(
     38,
     (px) => `italic 700 ${px}px "Playfair Display", Georgia, serif`,
   );
-  ctx.fillText(cleanDisplayName, cx, 448);
+  ctx.fillText(cleanDisplayName, cx, 448 + yOff);
 
   // 7. Divider under Name
-  drawTaperedLine(ctx, cx - 320, cx + 320, 482, gold, 1.8);
+  drawTaperedLine(ctx, cx - 320, cx + 320, 482 + yOff, gold, 1.8);
 
   // 8. Distinguished Citation Paragraphs
   ctx.fillStyle = secondaryText;
   ctx.font = 'italic 600 27px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(copy.citationLine1, cx, 532);
+  ctx.fillText(copy.citationLine1, cx, 532 + yOff);
 
   const line2 = `earning ${copy.honorTitle} in the ${engTournament}`;
   ctx.fillStyle = primaryText;
@@ -441,7 +465,7 @@ async function renderCertificateCanvas(
     21,
     (px) => `700 ${px}px "Cormorant Garamond", Georgia, serif`,
   );
-  ctx.fillText(line2, cx, 574);
+  ctx.fillText(line2, cx, 574 + yOff);
 
   // 9. Discipline & Contenders Eyebrow
   ctx.fillStyle = gold;
@@ -450,7 +474,7 @@ async function renderCertificateCanvas(
   ctx.fillText(
     `PROGRAMMING & ARTIFICIAL INTELLIGENCE  ·  ${data.totalParticipants} CONTENDERS`,
     cx,
-    622,
+    622 + yOff,
   );
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "0px";
 
@@ -461,23 +485,23 @@ async function renderCertificateCanvas(
   // Date Conferred
   ctx.fillStyle = secondaryText;
   ctx.font = 'italic 600 27px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(formattedDate, leftColX, 742);
-  drawTaperedLine(ctx, leftColX - 135, leftColX + 135, 758, gold, 1.4);
+  ctx.fillText(formattedDate, leftColX, 742 + yOff);
+  drawTaperedLine(ctx, leftColX - 135, leftColX + 135, 758 + yOff, gold, 1.4);
   ctx.fillStyle = gold;
   ctx.font = '700 13px "Cinzel", Georgia, serif';
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "2.5px";
-  ctx.fillText("DATE CONFERRED", leftColX, 782);
+  ctx.fillText("DATE CONFERRED", leftColX, 782 + yOff);
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "0px";
 
   // Cursive Signature: Dr. Mahmoud Elmahdy
   ctx.fillStyle = primaryText;
   ctx.font = '400 54px "Great Vibes", cursive';
-  ctx.fillText("Dr. Mahmoud Elmahdy", rightColX, 744);
-  drawTaperedLine(ctx, rightColX - 175, rightColX + 175, 758, gold, 1.4);
+  ctx.fillText("Dr. Mahmoud Elmahdy", rightColX, 744 + yOff);
+  drawTaperedLine(ctx, rightColX - 175, rightColX + 175, 758 + yOff, gold, 1.4);
   ctx.fillStyle = gold;
   ctx.font = '700 13px "Cinzel", Georgia, serif';
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "2.5px";
-  ctx.fillText("FOUNDER & LEAD INSTRUCTOR", rightColX, 782);
+  ctx.fillText("FOUNDER & LEAD INSTRUCTOR", rightColX, 782 + yOff);
   if ("letterSpacing" in ctx) (ctx as any).letterSpacing = "0px";
 }
 
@@ -532,6 +556,78 @@ export function ChampionshipCertificateModal({
     link.download = `Certificate_${finalName.replace(/\s+/g, "_")}_Rank_${data.rank}.png`;
     link.href = canvasRef.current.toDataURL("image/png");
     link.click();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!canvasRef.current) return;
+    const finalName = englishName || toEnglishStudentName(data.studentName);
+    await renderCertificateCanvas(canvasRef.current, data, finalName, theme);
+    const jpegDataUrl = canvasRef.current.toDataURL("image/jpeg", 0.96);
+    const base64 = jpegDataUrl.split(",")[1] || "";
+    const binStr = atob(base64);
+    const imgBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) imgBytes[i] = binStr.charCodeAt(i);
+
+    const w = canvasRef.current.width;
+    const h = canvasRef.current.height;
+    // Exact A4 Landscape in PDF points (297mm x 210mm)
+    const ptW = "841.89";
+    const ptH = "595.28";
+    const contentStream = `q\n${ptW} 0 0 ${ptH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const enc = new TextEncoder();
+
+    const parts: Uint8Array[] = [];
+    const offsets: number[] = [0];
+    let pos = 0;
+    const pushStr = (s: string) => {
+      const b = enc.encode(s);
+      parts.push(b);
+      pos += b.length;
+    };
+    const pushBytes = (b: Uint8Array) => {
+      parts.push(b);
+      pos += b.length;
+    };
+
+    pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+    offsets.push(pos);
+    pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    offsets.push(pos);
+    pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    offsets.push(pos);
+    pushStr(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+    offsets.push(pos);
+    pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`);
+    pushBytes(imgBytes);
+    pushStr("\nendstream\nendobj\n");
+    offsets.push(pos);
+    pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+
+    const xrefPos = pos;
+    pushStr(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
+    for (let i = 1; i < offsets.length; i++) {
+      pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+    }
+    pushStr(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
+
+    const pdfBlob = new Blob(parts as BlobPart[], { type: "application/pdf" });
+    const url = URL.createObjectURL(pdfBlob);
+    const link = document.createElement("a");
+    link.download = `Certificate_${finalName.replace(/\s+/g, "_")}_Rank_${data.rank}.pdf`;
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const handlePrintA4 = async () => {
+    if (!canvasRef.current) return;
+    const finalName = englishName || toEnglishStudentName(data.studentName);
+    await renderCertificateCanvas(canvasRef.current, data, finalName, theme);
+    const dataUrl = canvasRef.current.toDataURL("image/png");
+    const win = window.open("", "_blank", "width=1100,height=780");
+    if (!win) return;
+    win.document.write(`<!doctype html><html><head><title>Certificate - ${finalName}</title><style>@page{size:A4 landscape;margin:0}html,body{margin:0;padding:0;width:100%;height:100%;background:${theme === "royal_ivory" ? "#FBF8F1" : "#080A10"};display:flex;align-items:center;justify-content:center}img{width:100%;height:100%;object-fit:cover;display:block}</style></head><body><img src="${dataUrl}" onload="window.print()" /></body></html>`);
+    win.document.close();
   };
 
   return (
@@ -629,15 +725,37 @@ export function ChampionshipCertificateModal({
             تشغيل الزغاريد 🎉
           </Button>
 
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => void handleDownload()}
-            className="h-10 rounded-xl bg-[#F4B740] hover:bg-[#e5a830] text-[#0B1736] font-black gap-2 px-5 cursor-pointer"
-          >
-            <Download className="h-4 w-4" />
-            Download Certificate (PNG)
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handlePrintA4()}
+              className="h-10 rounded-xl border-white/25 bg-white/10 hover:bg-white/20 text-white font-black gap-1.5 px-4 cursor-pointer"
+            >
+              <Printer className="h-4 w-4" />
+              طباعة A4 بدون حواف
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleDownloadPdf()}
+              className="h-10 rounded-xl border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-black gap-1.5 px-4 cursor-pointer"
+            >
+              <FileText className="h-4 w-4" />
+              Download PDF (A4)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void handleDownload()}
+              className="h-10 rounded-xl bg-[#F4B740] hover:bg-[#e5a830] text-[#0B1736] font-black gap-2 px-5 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Download PNG
+            </Button>
+          </div>
         </div>
       </div>
     </div>

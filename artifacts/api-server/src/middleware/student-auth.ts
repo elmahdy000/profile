@@ -595,6 +595,17 @@ export async function requireStudent(
         .json({ error: "Student approval and login are required" });
       return;
     }
+    if (
+      req.path.startsWith("/learning/duels") &&
+      !req.path.startsWith("/learning/duels/config") &&
+      (student.accessCode?.startsWith("GUEST-") || student.notes?.startsWith("[TOURNAMENT_GUEST]"))
+    ) {
+      res.status(403).json({
+        error: "حساب الضيف مخصص للبطولات المفتوحة فقط. اشترك في المنصة لفتح باقي الألعاب والتحديات.",
+        code: "GUEST_TOURNAMENT_ONLY",
+      });
+      return;
+    }
     res.locals.student = student;
     next();
   } catch (error) {

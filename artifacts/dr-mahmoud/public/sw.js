@@ -1,13 +1,11 @@
 // Service Worker for Dr. Mahmoud Elmahdy PWA
 // Version — bump this to force cache refresh
-const CACHE_VERSION = "drelmahdy-v7-fast-assets";
+const CACHE_VERSION = "drelmahdy-v8-clean";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 
-// Assets to cache on install (app shell)
+// Static icons/manifest only (NEVER precache "/" HTML so deploys never serve stale chunk hashes)
 const PRECACHE_URLS = [
-  "/",
-  "/site.webmanifest",
   "/favicon-96x96.png",
   "/favicon.ico",
   "/apple-touch-icon.png",
@@ -55,9 +53,7 @@ self.addEventListener("fetch", (event) => {
   // API calls & SSE streams: network only (never cache)
   if (url.pathname.startsWith("/api/")) return;
 
-  // Cache-first for immutable hashed bundles, fonts, and images so repeat visits
-  // load instantly even on very slow mobile connections. HTML navigation stays
-  // network-first below, so new deploys are always picked up immediately.
+  // Cache-first for immutable hashed bundles, fonts, and images
   if (
     url.pathname.startsWith("/assets/") ||
     url.pathname.startsWith("/fonts/") ||
@@ -66,18 +62,16 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request)
-          .then((response) => {
-            if (response && response.status === 200 && response.type === "basic") {
-              const cloned = response.clone();
-              caches
-                .open(DYNAMIC_CACHE)
-                .then((cache) => cache.put(request, cloned))
-                .catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => Response.error());
+        return fetch(request).then((response) => {
+          if (response && response.status === 200 && response.type === "basic") {
+            const cloned = response.clone();
+            caches
+              .open(DYNAMIC_CACHE)
+              .then((cache) => cache.put(request, cloned))
+              .catch(() => {});
+          }
+          return response;
+        });
       }),
     );
     return;

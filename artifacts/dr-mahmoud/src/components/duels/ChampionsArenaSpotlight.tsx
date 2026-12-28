@@ -3,13 +3,16 @@ import {
   Award,
   BellRing,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronLeft,
   Clock,
+  Copy,
   Crown,
   Flame,
   Medal,
   Play,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -124,6 +127,7 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
   const [loaded, setLoaded] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [quoteIdx, setQuoteIdx] = useState(0);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
 
   const fetchSpotlight = useCallback(async () => {
     if (document.hidden) return;
@@ -430,6 +434,57 @@ export function ChampionsArenaSpotlight({ onOpenArena }: ChampionsArenaSpotlight
                   <ChevronLeft className="h-3 w-3" />
                 </span>
               </div>
+
+              {/* Quick Invite Friends Bar */}
+              {(() => {
+                const myCode =
+                  typeof window !== "undefined"
+                    ? localStorage.getItem("dr_mahmoud_student_code") || ""
+                    : "";
+                const origin = typeof window !== "undefined" ? window.location.origin : "https://drelmahdy.com";
+                const shareUrl = `${origin}/tournament/${t.id}${myCode ? `?ref=${encodeURIComponent(myCode)}` : ""}`;
+                const waText = encodeURIComponent(
+                  `تحدّاني في "${t.title}" على منصة د. محمود المهدي!\nادخل على الرابط وسجّل دلوقتي:\n${shareUrl}`,
+                );
+                return (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200 min-w-0">
+                      <Share2 className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                      <span className="truncate">شارك رابط البطولة مع أصحابك للمنافسة:</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard?.writeText(shareUrl).catch(() => undefined);
+                          setCopiedId(t.id);
+                          setTimeout(() => setCopiedId((prev) => (prev === t.id ? null : prev)), 2500);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white text-[#0B1736] hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-black cursor-pointer"
+                      >
+                        {copiedId === t.id ? (
+                          <><Check className="h-3 w-3 text-emerald-600" /> تم النسخ</>
+                        ) : (
+                          <><Copy className="h-3 w-3" /> نسخ الرابط</>
+                        )}
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${waText}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#16A36A] hover:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-black"
+                      >
+                        واتساب
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Extra announced tournaments (if > 1) as compact 1-line pills */}
