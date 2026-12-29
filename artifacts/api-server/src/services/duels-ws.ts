@@ -4,6 +4,12 @@ import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, ne } from "drizzle-orm";
 import { db, siteSettingsTable, studentSessionsTable, studentsTable } from "@workspace/db";
 import { logger } from "../lib/logger";
+import {
+  ADMIN_COOKIE,
+  getAdminIdentity,
+  getDynamicAdminPassword,
+  getDynamicSubAdminPassword,
+} from "../middleware/auth";
 
 let cachedDuelsPublicWs: { value: boolean; fetchedAt: number } | null = null;
 async function isDuelsPublicInDb(): Promise<boolean> {
@@ -57,7 +63,15 @@ function schedulePresenceBroadcast() {
 }
 
 const studentSockets = new Map<number, Set<WebSocket>>();
+const adminSockets = new Set<WebSocket>();
 let wssInstance: WebSocketServer | null = null;
+
+function broadcastToAdmins(event: DuelWsEvent) {
+  if (adminSockets.size === 0) return;
+  for (const ws of adminSockets) {
+    safeSend(ws, event);
+  }
+}
 
 export function getOnlineDuelStudentIds(): Set<number> {
   const online = new Set<number>();
@@ -144,6 +158,18 @@ async function authenticateWsStudent(urlStr: string, cookieHeader?: string): Pro
   }
 }
 
+async function authenticateAdminWs(cookieHeader?: string): Promise<boolean> {
+  try {
+    const cookies = parseCookies(cookieHeader);
+    if (!cookies[ADMIN_COOKIE]) return false;
+    await Promise.all([getDynamicAdminPassword(), getDynamicSubAdminPassword()]);
+    const identity = getAdminIdentity({ cookies } as unknown as Parameters<typeof getAdminIdentity>[0]);
+    return Boolean(identity);
+  } catch {
+    return false;
+  }
+}
+
 export function attachDuelsWebSocketServer(server: HttpServer) {
   if (wssInstance) return wssInstance;
 
@@ -173,12 +199,43 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
       }
       if (sockets.size === 0) studentSockets.delete(studentId);
     }
+    for (const ws of adminSockets) {
+      if (aliveSockets.get(ws) === false) {
+        adminSockets.delete(ws);
+        try {
+          ws.terminate();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      aliveSockets.set(ws, false);
+      try {
+        ws.ping();
+      } catch {
+        adminSockets.delete(ws);
+      }
+    }
   }, 30_000);
   heartbeat.unref?.();
   wss.on("close", () => clearInterval(heartbeat));
 
   server.on("upgrade", (request, socket, head) => {
     const reqUrl = request.url || "";
+    if (reqUrl.startsWith("/ws/admin-live")) {
+      void authenticateAdminWs(request.headers.cookie).then((ok) => {
+        if (!ok) {
+          socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        wss.handleUpgrade(request, socket, head, (ws) => {
+          wss.emit("connection", ws, request, -1);
+        });
+      });
+      return;
+    }
+
     if (!reqUrl.startsWith("/ws/duels")) {
       return;
     }
@@ -197,6 +254,28 @@ export function attachDuelsWebSocketServer(server: HttpServer) {
   });
 
   wss.on("connection", (ws: WebSocket, _req: unknown, studentId: number) => {
+    if (studentId === -1) {
+      adminSockets.add(ws);
+      aliveSockets.set(ws, true);
+      ws.on("pong", () => {
+        aliveSockets.set(ws, true);
+      });
+      safeSend(ws, { type: "duel:connected", payload: { admin: true, connectedAt: Date.now() } });
+      ws.on("message", (raw) => {
+        try {
+          const msg = JSON.parse(String(raw));
+          if (msg?.type === "ping") {
+            safeSend(ws, { type: "pong", payload: { ts: Date.now() } });
+          }
+        } catch {
+          // Ignore malformed frames
+        }
+      });
+      ws.on("close", () => adminSockets.delete(ws));
+      ws.on("error", () => adminSockets.delete(ws));
+      return;
+    }
+
     let set = studentSockets.get(studentId);
     if (!set) {
       set = new Set();
@@ -257,10 +336,12 @@ function safeSend(ws: WebSocket, event: DuelWsEvent) {
 
 export function emitDuelEventToStudent(studentId: number, event: DuelWsEvent) {
   const sockets = studentSockets.get(studentId);
-  if (!sockets || sockets.size === 0) return;
-  for (const ws of sockets) {
-    safeSend(ws, event);
+  if (sockets && sockets.size > 0) {
+    for (const ws of sockets) {
+      safeSend(ws, event);
+    }
   }
+  broadcastToAdmins(event);
 }
 
 export function emitDuelEventToStudents(studentIds: Array<number | null | undefined>, event: DuelWsEvent) {
@@ -271,8 +352,13 @@ export function emitDuelEventToStudents(studentIds: Array<number | null | undefi
     }
   }
   for (const id of unique) {
-    emitDuelEventToStudent(id, event);
+    const sockets = studentSockets.get(id);
+    if (!sockets || sockets.size === 0) continue;
+    for (const ws of sockets) {
+      safeSend(ws, event);
+    }
   }
+  broadcastToAdmins(event);
 }
 
 const tournamentBroadcastTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -300,6 +386,7 @@ export function broadcastTournamentUpdate(
         safeSend(ws, evt);
       }
     }
+    broadcastToAdmins(evt);
   }, 350);
   tournamentBroadcastTimers.set(tournamentId, timer);
 }

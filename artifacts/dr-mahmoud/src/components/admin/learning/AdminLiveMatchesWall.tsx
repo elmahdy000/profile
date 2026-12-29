@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,13 +8,13 @@ import {
   Eye,
   Flame,
   Layers,
-  Maximize2,
   Minimize2,
   Radio,
   RefreshCw,
   Search,
   Swords,
   Trophy,
+  Tv,
   Users,
   X,
 } from "lucide-react";
@@ -167,7 +167,9 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
   const [duelPage, setDuelPage] = useState(0);
   const [search, setSearch] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
+  const [wsLive, setWsLive] = useState(false);
   const [spectateEndpoint, setSpectateEndpoint] = useState<string | null>(null);
+  const wsRefreshTimerRef = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -182,10 +184,97 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
 
   useEffect(() => {
     void load();
+    const intervalMs = wsLive ? 8000 : 3000;
     const id = window.setInterval(() => {
       if (!document.hidden) void load();
-    }, 3000);
+    }, intervalMs);
     return () => window.clearInterval(id);
+  }, [load, wsLive]);
+
+  // Real-Time TV WebSocket stream (/ws/admin-live)
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let pingTimer: number | null = null;
+    let reconnectTimer: number | null = null;
+    let disposed = false;
+    let everOpened = false;
+    let retries = 0;
+
+    const scheduleReload = () => {
+      if (wsRefreshTimerRef.current) return;
+      wsRefreshTimerRef.current = window.setTimeout(() => {
+        wsRefreshTimerRef.current = null;
+        if (!document.hidden) void load();
+      }, 200);
+    };
+
+    const connect = () => {
+      if (disposed || retries >= 8) return;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      everOpened = false;
+      try {
+        ws = new WebSocket(`${protocol}//${window.location.host}/ws/admin-live`);
+      } catch {
+        return;
+      }
+
+      ws.onopen = () => {
+        if (disposed) return;
+        everOpened = true;
+        retries = 0;
+        setWsLive(true);
+        pingTimer = window.setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25_000);
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(String(evt.data)) as { type?: string; payload?: unknown };
+          if (!msg?.type || msg.type === "pong" || msg.type === "duel:connected") return;
+          window.dispatchEvent(new CustomEvent("admin-live:event", { detail: msg }));
+          scheduleReload();
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      ws.onclose = () => {
+        setWsLive(false);
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (disposed || !everOpened) return;
+        const delay = Math.min(20_000, 2000 * 2 ** retries);
+        retries += 1;
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        try {
+          ws?.close();
+        } catch {
+          // ignore
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      setWsLive(false);
+      if (wsRefreshTimerRef.current) clearTimeout(wsRefreshTimerRef.current);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (pingTimer) clearInterval(pingTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+    };
   }, [load]);
 
   // Distinct tournaments present in matches or groups (newest ID first)
@@ -343,6 +432,11 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
                 <span className="h-1.5 w-1.5 rounded-full bg-white animate-ping" />
                 {liveTotal} لايف
               </span>
+              {wsLive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                  بث لحظي ⚡
+                </span>
+              )}
               {alerts.length > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 text-[#0B1533] px-2 py-0.5 text-[10px] font-black">
                   <AlertTriangle className="h-3 w-3" /> {alerts.length} تنبيه
@@ -407,10 +501,15 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
           <button
             type="button"
             onClick={() => setFullscreen((f) => !f)}
-            className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-[#F5B800] cursor-pointer"
-            title={fullscreen ? "تصغير" : "شاشة كاملة"}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-black cursor-pointer transition ${
+              fullscreen
+                ? "bg-[#F5B800] text-[#0B1533]"
+                : "bg-white/10 hover:bg-white/20 text-[#F5B800]"
+            }`}
+            title={fullscreen ? "تصغير" : "شاشة البث التلفزيوني"}
           >
-            {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Tv className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{fullscreen ? "إنهاء البث" : "وضع التلفزيون"}</span>
           </button>
           {onClose && !fullscreen && (
             <button

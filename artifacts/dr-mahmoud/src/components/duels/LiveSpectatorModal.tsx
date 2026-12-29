@@ -118,8 +118,46 @@ export function LiveSpectatorModal({ endpoint, fetcher, onClose }: LiveSpectator
       void load(endpoint, false);
     }, 2500);
 
+    let debounceId: number | null = null;
+    const onLiveEvent = () => {
+      if (isTerminalMatchStatus(statusRef.current)) return;
+      if (debounceId) return;
+      debounceId = window.setTimeout(() => {
+        debounceId = null;
+        void load(endpoint, false);
+      }, 150);
+    };
+    window.addEventListener("admin-live:event", onLiveEvent);
+
+    let ws: WebSocket | null = null;
+    if (endpoint.startsWith("/api/admin/")) {
+      try {
+        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${protocol}//${window.location.host}/ws/admin-live`);
+        ws.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(String(evt.data)) as { type?: string };
+            if (msg?.type && msg.type !== "pong" && msg.type !== "duel:connected") {
+              onLiveEvent();
+            }
+          } catch {
+            // ignore
+          }
+        };
+      } catch {
+        // fallback polling remains active
+      }
+    }
+
     return () => {
       window.clearInterval(timer);
+      if (debounceId) window.clearTimeout(debounceId);
+      window.removeEventListener("admin-live:event", onLiveEvent);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
     };
   }, [endpoint, load]);
 
