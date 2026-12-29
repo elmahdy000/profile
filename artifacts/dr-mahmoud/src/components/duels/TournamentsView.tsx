@@ -466,6 +466,8 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const [certData, setCertData] = useState<CertificateData | null>(null);
   const celebratedIdRef = useRef<number | null>(null);
   const timeoutFiredKeyRef = useRef<string>("");
+  const submittingQuestionKeyRef = useRef<string>("");
+  const lastSubmitAtRef = useRef<number>(0);
 
   // Suppress global notification toasts & background noise while student is actively answering
   const isInActiveAttempt = Boolean(attempt);
@@ -685,25 +687,61 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
       if (!attempt || submitting) return;
       const q = attempt.questions[cursor];
       if (!q) return;
+
+      const qKey = `${attempt.contextType}-${attempt.matchId ?? attempt.tournamentId}-${q.displayIndex}`;
+      if (submittingQuestionKeyRef.current === qKey) return;
+      const now = Date.now();
+      if (optIdx !== -1 && now - lastSubmitAtRef.current < 260) return;
+
+      submittingQuestionKeyRef.current = qKey;
+      lastSubmitAtRef.current = now;
       setSubmitting(true);
+
+      const url =
+        attempt.contextType === "qualifier"
+          ? `/api/learning/tournaments/${attempt.tournamentId}/answer-qualifier`
+          : `/api/learning/tournaments/matches/${attempt.matchId}/answer`;
+      const payload = JSON.stringify({ displayIndex: q.displayIndex, selectedOptionIndex: optIdx });
+
+      type AnswerResponse = {
+        accepted: boolean;
+        timedOut?: boolean;
+        finished: boolean;
+        score: number;
+        answeredCount: number;
+        nextCursor?: number;
+        remainingSec?: number;
+        questions?: AttemptQuestion[];
+      };
+
+      const sendOnce = async (): Promise<AnswerResponse> => {
+        const controller = new AbortController();
+        const timerId = window.setTimeout(() => controller.abort(), 6000);
+        try {
+          return await studentApi<AnswerResponse>(url, {
+            method: "POST",
+            body: payload,
+            signal: controller.signal,
+          });
+        } finally {
+          window.clearTimeout(timerId);
+        }
+      };
+
       try {
-        const url =
-          attempt.contextType === "qualifier"
-            ? `/api/learning/tournaments/${attempt.tournamentId}/answer-qualifier`
-            : `/api/learning/tournaments/matches/${attempt.matchId}/answer`;
-        const res = await studentApi<{
-          accepted: boolean;
-          timedOut?: boolean;
-          finished: boolean;
-          score: number;
-          answeredCount: number;
-          nextCursor?: number;
-          remainingSec?: number;
-          questions?: AttemptQuestion[];
-        }>(url, {
-          method: "POST",
-          body: JSON.stringify({ displayIndex: q.displayIndex, selectedOptionIndex: optIdx }),
-        });
+        let res: AnswerResponse;
+        try {
+          res = await sendOnce();
+        } catch (firstErr) {
+          const isTransient =
+            firstErr instanceof DOMException
+              ? firstErr.name === "AbortError"
+              : firstErr instanceof TypeError ||
+                (firstErr instanceof Error && /network|fetch|timeout|aborted|429/i.test(firstErr.message));
+          if (!isTransient) throw firstErr;
+          await new Promise((r) => window.setTimeout(r, 350));
+          res = await sendOnce();
+        }
 
         if (res.finished) {
           toast({
@@ -715,6 +753,13 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
           await loadDetail(tid);
           await loadList();
         } else {
+          const jumped = res.nextCursor !== undefined && res.nextCursor > cursor + 1;
+          if ((res.timedOut && optIdx !== -1) || jumped) {
+            toast({
+              title: "انتهى وقت السؤال",
+              description: "تم نقلك تلقائياً للسؤال التالي بسبب تأخر الاتصال أو انتهاء الوقت.",
+            });
+          }
           setAttempt((prev) =>
             prev
               ? {
@@ -735,12 +780,18 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
             timeoutFiredKeyRef.current = "";
           }, 1500);
         } else {
+          const isAbort = err instanceof DOMException && err.name === "AbortError";
           toast({
             variant: "destructive",
-            description: err instanceof Error ? err.message : "تعذّر تسجيل الإجابة",
+            description: isAbort
+              ? "الاتصال بطيء حالياً — اضغط على إجابتك مرة أخرى."
+              : err instanceof Error
+                ? err.message
+                : "تعذّر تسجيل الإجابة، تأكد من الإنترنت وحاول مجدداً.",
           });
         }
       } finally {
+        submittingQuestionKeyRef.current = "";
         setSubmitting(false);
       }
     },
