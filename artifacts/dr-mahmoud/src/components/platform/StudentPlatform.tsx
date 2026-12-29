@@ -2861,7 +2861,7 @@ export function StudentPlatform() {
                     </div>
                     <div className="space-y-1">
                       <strong className="block text-sm font-extrabold text-foreground">
-                        ثبّت تطبيق المنصة (PWA) وفعّل الإشعارات الفورية
+                        نزّل تطبيق المنصة على موبايلك وفعّل الإشعارات
                       </strong>
                       <p className="text-xs text-muted-foreground leading-relaxed">
                         عشان توصلك تنبيهات البطولات والدروس والواجبات فوراً حتى لو الموبايل مقفول أو المتصفح مغلق تماماً.
@@ -2886,7 +2886,7 @@ export function StudentPlatform() {
                         onClick={() => void handleInstallPwa()}
                         className="h-9 px-4 rounded-full border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 font-bold text-xs cursor-pointer"
                       >
-                        تثبيت التطبيق (PWA)
+                        تثبيت التطبيق على الموبايل
                       </Button>
                     )}
                     {isPushSupported && !isPushSubscribed && pushPermission !== "denied" && (
