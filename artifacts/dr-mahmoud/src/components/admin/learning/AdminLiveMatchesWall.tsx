@@ -120,6 +120,7 @@ const STAGE_ORDER: Array<{ key: string; label: string; rounds: string[] }> = [
   { key: "qf", label: "ربع النهائي", rounds: ["ربع النهائي"] },
   { key: "r16", label: "دور الـ 16", rounds: ["دور الـ 16"] },
   { key: "r32", label: "دور الـ 32", rounds: ["دور الـ 32"] },
+  { key: "r64", label: "دور الـ 64", rounds: ["دور الـ 64"] },
 ];
 
 const DUELS_PAGE_SIZE = 6;

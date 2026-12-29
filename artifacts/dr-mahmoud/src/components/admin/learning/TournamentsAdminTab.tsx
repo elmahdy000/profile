@@ -1536,7 +1536,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                 </div>
                 <div className="grid grid-cols-3 gap-2 items-center">
                   <div className="space-y-1.5">
-                    {Array.from({ length: bracketSize === 16 ? 4 : 2 }).map((_, i) => (
+                    {Array.from({ length: bracketSize >= 16 ? 4 : 2 }).map((_, i) => (
                       <div
                         key={i}
                         className="h-2.5 rounded-full bg-white/15 border border-white/10"
@@ -1544,7 +1544,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                     ))}
                   </div>
                   <div className="space-y-3">
-                    {Array.from({ length: bracketSize === 16 ? 2 : 1 }).map((_, i) => (
+                    {Array.from({ length: bracketSize >= 16 ? 2 : 1 }).map((_, i) => (
                       <div
                         key={i}
                         className="h-2.5 rounded-full bg-[#2563EB]/60 border border-[#2563EB]"
