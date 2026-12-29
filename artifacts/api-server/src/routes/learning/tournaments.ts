@@ -2768,11 +2768,15 @@ router.get("/admin/tournaments/live-control", requireAdmin, async (_req, res, ne
               tournamentId: tournamentRegistrationsTable.tournamentId,
               studentId: tournamentRegistrationsTable.studentId,
               name: studentsTable.name,
+              groupNumber: tournamentRegistrationsTable.groupNumber,
               qualifierScore: tournamentRegistrationsTable.qualifierScore,
               qualifierCorrectCount: tournamentRegistrationsTable.qualifierCorrectCount,
+              qualifierTimeMs: tournamentRegistrationsTable.qualifierTimeMs,
               qualifierAnswers: tournamentRegistrationsTable.qualifierAnswers,
               qualifierStartedAt: tournamentRegistrationsTable.qualifierStartedAt,
               qualifierCompletedAt: tournamentRegistrationsTable.qualifierCompletedAt,
+              qualified: tournamentRegistrationsTable.qualified,
+              seed: tournamentRegistrationsTable.seed,
             })
             .from(tournamentRegistrationsTable)
             .innerJoin(studentsTable, eq(tournamentRegistrationsTable.studentId, studentsTable.id))
@@ -2909,9 +2913,70 @@ router.get("/admin/tournaments/live-control", requireAdmin, async (_req, res, ne
       }
     }
 
+    const groupBucket = new Map<string, typeof tRegs>();
+    for (const r of tRegs) {
+      if (typeof r.groupNumber !== "number" || r.groupNumber <= 0) continue;
+      const key = `${r.tournamentId}:${r.groupNumber}`;
+      const arr = groupBucket.get(key) ?? [];
+      arr.push(r);
+      groupBucket.set(key, arr);
+    }
+
+    const tournamentGroups = Array.from(groupBucket.entries())
+      .map(([key, members]) => {
+        const [tidStr, gStr] = key.split(":");
+        const tid = Number(tidStr);
+        const groupNumber = Number(gStr);
+        const t = tMap.get(tid);
+        const totalQ = t?.questionsPerRound ?? 15;
+        const sortedMembers = [...members]
+          .sort((a, b) => {
+            const aAct = Boolean(a.qualifierCompletedAt) || Boolean(a.qualifierStartedAt) ? 1 : 0;
+            const bAct = Boolean(b.qualifierCompletedAt) || Boolean(b.qualifierStartedAt) ? 1 : 0;
+            if (bAct !== aAct) return bAct - aAct;
+            if (b.qualifierScore !== a.qualifierScore) return b.qualifierScore - a.qualifierScore;
+            if (b.qualifierCorrectCount !== a.qualifierCorrectCount) {
+              return b.qualifierCorrectCount - a.qualifierCorrectCount;
+            }
+            return a.qualifierTimeMs - b.qualifierTimeMs;
+          })
+          .map((m) => ({
+            studentId: m.studentId,
+            name: m.name,
+            score: m.qualifierScore,
+            correctCount: m.qualifierCorrectCount,
+            answeredCount: (m.qualifierAnswers || []).length,
+            timeoutCount: countTimeouts(m.qualifierAnswers),
+            timeMs: m.qualifierTimeMs,
+            started: Boolean(m.qualifierStartedAt),
+            completed: Boolean(m.qualifierCompletedAt),
+            qualified: Boolean(m.qualified),
+            seed: m.seed ?? null,
+          }));
+        const playingNowCount = sortedMembers.filter((m) => m.started && !m.completed).length;
+        const completedCount = sortedMembers.filter((m) => m.completed).length;
+        return {
+          tournamentId: tid,
+          tournamentTitle: t?.title ?? `بطولة #${tid}`,
+          tournamentStatus: t?.status ?? "qualifiers",
+          totalQuestions: totalQ,
+          groupNumber,
+          labelAr: `المجموعة ${groupNumber}`,
+          membersCount: sortedMembers.length,
+          playingNowCount,
+          completedCount,
+          members: sortedMembers,
+        };
+      })
+      .sort((a, b) => {
+        if (b.tournamentId !== a.tournamentId) return b.tournamentId - a.tournamentId;
+        return a.groupNumber - b.groupNumber;
+      });
+
     const payload = {
       duels: duelsOut,
       tournamentMatches: matchesOut,
+      tournamentGroups,
       alerts: alerts.slice(0, 25),
       updatedAt: new Date().toISOString(),
     };

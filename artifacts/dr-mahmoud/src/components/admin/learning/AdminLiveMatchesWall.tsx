@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   Flame,
+  Layers,
   Maximize2,
   Minimize2,
   Radio,
@@ -14,6 +15,7 @@ import {
   Search,
   Swords,
   Trophy,
+  Users,
   X,
 } from "lucide-react";
 import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
@@ -76,9 +78,37 @@ interface AdminAlertRow {
   targetId: number;
 }
 
+interface AdminTournamentGroupMember {
+  studentId: number;
+  name: string;
+  score: number;
+  correctCount: number;
+  answeredCount: number;
+  timeoutCount: number;
+  timeMs: number;
+  started: boolean;
+  completed: boolean;
+  qualified: boolean;
+  seed: number | null;
+}
+
+interface AdminTournamentGroupRow {
+  tournamentId: number;
+  tournamentTitle: string;
+  tournamentStatus: string;
+  totalQuestions: number;
+  groupNumber: number;
+  labelAr: string;
+  membersCount: number;
+  playingNowCount: number;
+  completedCount: number;
+  members: AdminTournamentGroupMember[];
+}
+
 interface LiveControlResponse {
   duels: AdminDuelRow[];
   tournamentMatches: AdminTournamentMatchRow[];
+  tournamentGroups?: AdminTournamentGroupRow[];
   alerts: AdminAlertRow[];
   updatedAt: string;
 }
@@ -128,10 +158,12 @@ const DUELS_PAGE_SIZE = 6;
 export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWallProps) {
   const [data, setData] = useState<LiveControlResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState<"tournaments" | "duels">("tournaments");
+  const [section, setSection] = useState<"groups" | "tournaments" | "duels">("tournaments");
   const [selectedTournamentId, setSelectedTournamentId] = useState<number | null>(null);
+  const [selectedGroupNum, setSelectedGroupNum] = useState<number | null>(null);
   const [selectedStage, setSelectedStage] = useState<string>("auto");
   const [statusFilter, setStatusFilter] = useState<"all" | "live" | "completed">("all");
+  const [duelModeFilter, setDuelModeFilter] = useState<"all" | "solo_1v1" | "group">("all");
   const [duelPage, setDuelPage] = useState(0);
   const [search, setSearch] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
@@ -156,16 +188,19 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
     return () => window.clearInterval(id);
   }, [load]);
 
-  // Distinct tournaments present in matches (newest ID first)
+  // Distinct tournaments present in matches or groups (newest ID first)
   const tournamentsList = useMemo(() => {
     const map = new Map<number, string>();
     for (const m of data?.tournamentMatches || []) {
       if (!map.has(m.tournamentId)) map.set(m.tournamentId, m.tournamentTitle);
     }
+    for (const g of data?.tournamentGroups || []) {
+      if (!map.has(g.tournamentId)) map.set(g.tournamentId, g.tournamentTitle);
+    }
     return Array.from(map.entries())
       .map(([id, title]) => ({ id, title }))
       .sort((a, b) => b.id - a.id);
-  }, [data?.tournamentMatches]);
+  }, [data?.tournamentMatches, data?.tournamentGroups]);
 
   const activeTournamentId =
     selectedTournamentId && tournamentsList.some((t) => t.id === selectedTournamentId)
@@ -223,10 +258,49 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
       });
   }, [matchesForTournament, availableStages, resolvedStageKey, statusFilter, q]);
 
+  const groupsForTournament = useMemo(() => {
+    const all = data?.tournamentGroups || [];
+    if (!activeTournamentId) return all;
+    return all.filter((g) => g.tournamentId === activeTournamentId);
+  }, [data?.tournamentGroups, activeTournamentId]);
+
+  const resolvedGroupNum = useMemo(() => {
+    if (selectedGroupNum !== null && groupsForTournament.some((g) => g.groupNumber === selectedGroupNum)) {
+      return selectedGroupNum;
+    }
+    const playing = groupsForTournament.find((g) => g.playingNowCount > 0);
+    return playing?.groupNumber ?? groupsForTournament[0]?.groupNumber ?? null;
+  }, [groupsForTournament, selectedGroupNum]);
+
+  const selectedGroup = useMemo(
+    () => groupsForTournament.find((g) => g.groupNumber === resolvedGroupNum) ?? null,
+    [groupsForTournament, resolvedGroupNum],
+  );
+
+  const selectedGroupStudentIds = useMemo(
+    () => new Set((selectedGroup?.members || []).map((m) => m.studentId)),
+    [selectedGroup],
+  );
+
+  const selectedGroupGames = useMemo(() => {
+    if (selectedGroupStudentIds.size === 0) return { matches: [], duels: [] };
+    const matches = (data?.tournamentMatches || []).filter(
+      (m) =>
+        (m.player1 && selectedGroupStudentIds.has(m.player1.id)) ||
+        (m.player2 && selectedGroupStudentIds.has(m.player2.id)),
+    );
+    const duels = (data?.duels || []).filter((d) =>
+      d.players.some((p) => selectedGroupStudentIds.has(p.studentId)),
+    );
+    return { matches, duels };
+  }, [selectedGroupStudentIds, data?.tournamentMatches, data?.duels]);
+
   const filteredDuels = useMemo(() => {
     return (data?.duels || []).filter((d) => {
       if (statusFilter === "live" && d.status !== "active") return false;
       if (statusFilter === "completed" && d.status !== "completed") return false;
+      if (duelModeFilter === "group" && d.mode !== "group_battle") return false;
+      if (duelModeFilter === "solo_1v1" && d.mode === "group_battle") return false;
       if (!q) return true;
       return (
         d.players.some((p) => p.name.toLowerCase().includes(q)) ||
@@ -234,7 +308,7 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
         (d.unit || "").toLowerCase().includes(q)
       );
     });
-  }, [data?.duels, statusFilter, q]);
+  }, [data?.duels, statusFilter, duelModeFilter, q]);
 
   const totalDuelPages = Math.max(1, Math.ceil(filteredDuels.length / DUELS_PAGE_SIZE));
   const safeDuelPage = Math.min(duelPage, totalDuelPages - 1);
@@ -283,6 +357,18 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
           <div className="inline-flex rounded-xl bg-white/10 p-1 gap-1">
             <button
               type="button"
+              onClick={() => setSection("groups")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+                section === "groups"
+                  ? "bg-[#F5B800] text-[#0B1533]"
+                  : "text-slate-200 hover:text-white"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              المجموعات ({groupsForTournament.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setSection("tournaments")}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
                 section === "tournaments"
@@ -306,7 +392,7 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
               }`}
             >
               <Swords className="h-3.5 w-3.5" />
-              التحديات العامة ({data?.duels.length ?? 0})
+              الفردية والجماعية ({data?.duels.length ?? 0})
             </button>
           </div>
 
@@ -359,12 +445,13 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
       {/* Sub-Toolbar: Stage Pills (or Tournament Picker) + Status + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {section === "tournaments" && tournamentsList.length > 1 && (
+          {(section === "tournaments" || section === "groups") && tournamentsList.length > 1 && (
             <select
               value={activeTournamentId ?? ""}
               onChange={(e) => {
                 setSelectedTournamentId(Number(e.target.value));
                 setSelectedStage("auto");
+                setSelectedGroupNum(null);
               }}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-black text-[#172033]"
             >
@@ -396,24 +483,50 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
               );
             })}
 
-          {section === "duels" &&
-            (["all", "live", "completed"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(st);
-                  setDuelPage(0);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                  statusFilter === st
-                    ? "bg-[#2563EB] text-white"
-                    : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {st === "all" ? "الكل" : st === "live" ? "شغال لايف 🔴" : "منتهية ✅"}
-              </button>
-            ))}
+          {section === "duels" && (
+            <>
+              {(["all", "live", "completed"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(st);
+                    setDuelPage(0);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    statusFilter === st
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {st === "all" ? "الكل" : st === "live" ? "شغال لايف 🔴" : "منتهية ✅"}
+                </button>
+              ))}
+              {(
+                [
+                  ["all", "كل الألعاب"],
+                  ["solo_1v1", "فردي / 1 ضد 1"],
+                  ["group", "غرف جماعية"],
+                ] as const
+              ).map(([mKey, mLbl]) => (
+                <button
+                  key={mKey}
+                  type="button"
+                  onClick={() => {
+                    setDuelModeFilter(mKey);
+                    setDuelPage(0);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    duelModeFilter === mKey
+                      ? "bg-[#0B1533] text-[#F5B800]"
+                      : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {mLbl}
+                </button>
+              ))}
+            </>
+          )}
         </div>
 
         <div className="relative w-full sm:w-56">
@@ -434,6 +547,166 @@ export function AdminLiveMatchesWall({ adminApi, onClose }: AdminLiveMatchesWall
       {/* Main Content Area — Single-Screen Fitted Grid */}
       {loading && !data ? (
         <div className="py-8 text-center text-xs font-bold text-slate-500">جاري التحميل...</div>
+      ) : section === "groups" ? (
+        groupsForTournament.length === 0 ? (
+          <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-6 text-center text-xs font-bold text-slate-500">
+            لا توجد مجموعات نشطة في البطولات الحالية.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Clickable Groups Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              {groupsForTournament.map((g) => {
+                const isSelected = selectedGroup?.groupNumber === g.groupNumber;
+                const isLive = g.playingNowCount > 0;
+                return (
+                  <button
+                    key={`${g.tournamentId}-${g.groupNumber}`}
+                    type="button"
+                    onClick={() => setSelectedGroupNum(g.groupNumber)}
+                    className={`rounded-xl border p-2.5 text-right transition cursor-pointer space-y-1 ${
+                      isSelected
+                        ? "bg-[#0B1533] text-white border-[#F5B800] shadow-md"
+                        : isLive
+                          ? "bg-orange-50/70 border-orange-300 hover:border-[#2563EB]"
+                          : "bg-white border-slate-200 hover:border-[#2563EB]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-xs font-black ${isSelected ? "text-[#F5B800]" : "text-[#172033]"}`}>
+                        {g.labelAr}
+                      </span>
+                      {isLive && (
+                        <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                      )}
+                    </div>
+                    <div className={`text-[10px] font-bold tabular-nums ${isSelected ? "text-slate-300" : "text-slate-500"}`}>
+                      يلعب: {g.playingNowCount} · أنهى: {g.completedCount}/{g.membersCount}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedGroup && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Group Live Standings */}
+                <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-[#2563EB]" />
+                      <h4 className="text-sm font-black text-[#172033]">
+                        {selectedGroup.labelAr} — {selectedGroup.tournamentTitle}
+                      </h4>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {selectedGroup.completedCount} أنهوا من {selectedGroup.membersCount}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-96 overflow-y-auto">
+                    {selectedGroup.members
+                      .filter((m) => !q || m.name.toLowerCase().includes(q))
+                      .map((m, idx) => (
+                        <div
+                          key={m.studentId}
+                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                            m.qualified
+                              ? "bg-emerald-50/80 border-emerald-300"
+                              : m.started && !m.completed
+                                ? "bg-amber-50/70 border-amber-300"
+                                : "bg-[#F8FAFC] border-slate-200/80"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="h-6 w-6 rounded-lg bg-[#0B1533] text-white text-[10px] font-black grid place-items-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-black text-[#172033] truncate">{m.name}</div>
+                              <div className="text-[10px] text-slate-500 font-bold tabular-nums">
+                                {m.completed
+                                  ? `أنهى (${m.correctCount}/${selectedGroup.totalQuestions} صح · ${(m.timeMs / 1000).toFixed(1)} ث)`
+                                  : m.started
+                                    ? `يلعب الآن (${m.answeredCount}/${selectedGroup.totalQuestions})`
+                                    : "لم يبدأ بعد"}
+                                {m.timeoutCount > 0 ? ` · ⏱ ${m.timeoutCount} انتهى وقته` : ""}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-left shrink-0">
+                            <span className="font-black text-[#2563EB] tabular-nums">{m.score} ن</span>
+                            {m.qualified && (
+                              <span className="block text-[10px] font-black text-emerald-700">متأهل ✓</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                {/* All Games Played by Students of this Group (Tournament Matches + Individual/Group Duels) */}
+                <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-[#172033] flex items-center gap-1.5">
+                      <Swords className="h-4 w-4 text-[#2563EB]" />
+                      ألعاب طلاب {selectedGroup.labelAr}
+                    </h4>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {selectedGroupGames.matches.length} بطولة · {selectedGroupGames.duels.length} فردي/جماعي
+                    </span>
+                  </div>
+
+                  {selectedGroupGames.matches.length === 0 && selectedGroupGames.duels.length === 0 ? (
+                    <div className="py-8 text-center text-xs font-bold text-slate-400">
+                      لا توجد مباريات إقصائية أو ألعاب فردية مسجلة لطلاب هذه المجموعة حالياً.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-96 overflow-y-auto">
+                      {selectedGroupGames.matches.map((m) => (
+                        <div
+                          key={`gm-${m.id}`}
+                          onClick={() => setSpectateEndpoint(`/api/admin/tournaments/matches/${m.id}/watch`)}
+                          className="rounded-xl border border-slate-200 hover:border-[#2563EB] bg-[#F8FAFC] p-2.5 cursor-pointer space-y-1 transition"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-black">
+                            <span className="text-[#2563EB]">🏆 {m.roundNameAr}</span>
+                            <span className={m.status === "completed" ? "text-emerald-700" : "text-orange-600"}>
+                              {m.status === "completed" ? "انتهت" : "لايف"}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-[#172033] flex items-center justify-between gap-2">
+                            <span className="truncate">{m.player1?.name || "—"}</span>
+                            <span className="text-slate-400 text-[10px]">ضد</span>
+                            <span className="truncate">{m.player2?.name || "—"}</span>
+                          </div>
+                        </div>
+                      ))}
+
+                      {selectedGroupGames.duels.map((d) => (
+                        <div
+                          key={`gd-${d.id}`}
+                          onClick={() => setSpectateEndpoint(`/api/admin/duels/${d.id}/spectate`)}
+                          className="rounded-xl border border-slate-200 hover:border-[#2563EB] bg-[#F8FAFC] p-2.5 cursor-pointer space-y-1 transition"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-black">
+                            <span className="text-slate-700">{MODE_AR[d.mode] || d.mode}</span>
+                            <span className={d.status === "completed" ? "text-emerald-700" : "text-orange-600"}>
+                              {d.status === "completed" ? "انتهت" : "لايف"}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-[#172033] truncate">
+                            {d.players.map((p) => `${p.name} (${p.score} ن)`).join(" · ")}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )
       ) : section === "tournaments" ? (
         visibleTournamentMatches.length === 0 ? (
           <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-6 text-center text-xs font-bold text-slate-500">
