@@ -306,7 +306,7 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
   const [scopes, setScopes] = useState<ScopeResponse | null>(null);
   const [loadingScopes, setLoadingScopes] = useState(false);
 
-  const [bracketSize, setBracketSize] = useState<8 | 16 | 32>(16);
+  const [bracketSize, setBracketSize] = useState<8 | 16 | 32 | 64>(16);
   const [questionsPerRound, setQuestionsPerRound] = useState(10);
   const [perQuestionSec, setPerQuestionSec] = useState(20);
   const [roundWindowMinutes, setRoundWindowMinutes] = useState(60);
@@ -1111,8 +1111,8 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                   <label className="text-xs font-extrabold text-[#172033]">
                     حجم الشجرة الإقصائية القصوى
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {([8, 16, 32] as const).map((sz) => (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {([8, 16, 32, 64] as const).map((sz) => (
                       <button
                         key={sz}
                         type="button"
@@ -1131,7 +1131,9 @@ export function TournamentsAdminTab({ adminApi }: TournamentsAdminTabProps) {
                             ? "ربع ← نصف ← النهائي"
                             : sz === 16
                               ? "دور 16 ← ربع ← نصف ← النهائي"
-                              : "دور 32 ← 16 ← ربع ← نصف ← النهائي"}
+                              : sz === 32
+                                ? "دور 32 ← 16 ← ربع ← نصف ← النهائي"
+                                : "دور 64 ← 32 ← 16 ← ربع ← نصف ← النهائي"}
                         </div>
                       </button>
                     ))}

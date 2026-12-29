@@ -210,6 +210,7 @@ export function buildTournamentStages(
   ];
 
   const b = tournament.bracketSize || 16;
+  if (b >= 64) stages.push({ key: "r64", label: "دور الـ 64" });
   if (b >= 32) stages.push({ key: "r32", label: "دور الـ 32" });
   if (b >= 16) stages.push({ key: "r16", label: "دور الـ 16" });
   if (b >= 8) stages.push({ key: "qf", label: "ربع النهائي" });

@@ -104,20 +104,30 @@ export function compareTournamentRankings(
   return a.studentId - b.studentId;
 }
 
-// ── Official Seeded Knockout Bracket Pairings (2 / 4 / 8 / 16 / 32) ─────────
+// ── Official Seeded Knockout Bracket Pairings (2 / 4 / 8 / 16 / 32 / 64) ────
 
-export type BracketSize = 2 | 4 | 8 | 16 | 32;
+export type BracketSize = 2 | 4 | 8 | 16 | 32 | 64;
 
 export function chooseEffectiveBracketSize(
   completedCount: number,
-  configuredMax: 8 | 16 | 32,
+  configuredMax: 8 | 16 | 32 | 64,
 ): BracketSize {
   const capped = Math.max(2, Math.min(completedCount, configuredMax));
   if (capped <= 2) return 2;
   if (capped <= 4) return 4;
   if (capped <= 8) return 8;
   if (capped <= 16) return 16;
-  return 32;
+  if (capped <= 32) return 32;
+  return 64;
+}
+
+function foldBracketPairs(prevPairs: Array<[number, number]>, nextSize: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const [a, b] of prevPairs) {
+    out.push([a, nextSize + 1 - a]);
+    out.push([nextSize + 1 - b, b]);
+  }
+  return out;
 }
 
 export function buildSeededPairs(bracketSize: BracketSize): Array<[number, number]> {
@@ -150,7 +160,7 @@ export function buildSeededPairs(bracketSize: BracketSize): Array<[number, numbe
       [2, 15],
     ];
   }
-  return [
+  const pairs32: Array<[number, number]> = [
     [1, 32],
     [16, 17],
     [9, 24],
@@ -168,9 +178,12 @@ export function buildSeededPairs(bracketSize: BracketSize): Array<[number, numbe
     [15, 18],
     [2, 31],
   ];
+  if (bracketSize === 32) return pairs32;
+  return foldBracketPairs(pairs32, 64);
 }
 
 export function getFirstKnockoutRound(bracketSize: BracketSize): TournamentRoundCode {
+  if (bracketSize === 64) return "r64";
   if (bracketSize === 32) return "r32";
   if (bracketSize === 16) return "r16";
   if (bracketSize === 8) return "qf";
@@ -179,6 +192,7 @@ export function getFirstKnockoutRound(bracketSize: BracketSize): TournamentRound
 }
 
 export function getNextKnockoutRound(current: TournamentRoundCode): TournamentRoundCode | null {
+  if (current === "r64") return "r32";
   if (current === "r32") return "r16";
   if (current === "r16") return "qf";
   if (current === "qf") return "sf";
@@ -190,6 +204,8 @@ export function getRoundDisplayNameAr(code: TournamentRoundCode): string {
   switch (code) {
     case "qualifiers":
       return "التصفيات";
+    case "r64":
+      return "دور الـ 64";
     case "r32":
       return "دور الـ 32";
     case "r16":
@@ -209,18 +225,20 @@ export function getRoundOrder(code: TournamentRoundCode): number {
   switch (code) {
     case "qualifiers":
       return 0;
-    case "r32":
+    case "r64":
       return 1;
-    case "r16":
+    case "r32":
       return 2;
-    case "qf":
+    case "r16":
       return 3;
-    case "sf":
+    case "qf":
       return 4;
-    case "third_place":
+    case "sf":
       return 5;
-    case "final":
+    case "third_place":
       return 6;
+    case "final":
+      return 7;
   }
 }
 

@@ -2960,7 +2960,8 @@ router.post("/admin/tournaments", requireAdmin, async (req, res, next) => {
     const format: TournamentFormat =
       req.body?.format === "speed" || req.body?.format === "accuracy" ? req.body.format : "classic";
     const rawBracket = Number(req.body?.bracketSize);
-    const bracketSize: 8 | 16 | 32 = rawBracket === 8 ? 8 : rawBracket === 32 ? 32 : 16;
+    const bracketSize: 8 | 16 | 32 | 64 =
+      rawBracket === 8 ? 8 : rawBracket === 32 ? 32 : rawBracket === 64 ? 64 : 16;
     const rawScope = req.body?.scopeType;
     const scopeType =
       rawScope === "lesson" || rawScope === "unit" || rawScope === "custom" ? rawScope : "all";
@@ -3350,8 +3351,8 @@ const advanceRoundHandler = async (req: Request, res: Response, next: NextFuncti
         return;
       }
 
-      const configuredMax: 8 | 16 | 32 =
-        t.bracketSize === 32 ? 32 : t.bracketSize === 8 ? 8 : 16;
+      const configuredMax: 8 | 16 | 32 | 64 =
+        t.bracketSize === 64 ? 64 : t.bracketSize === 32 ? 32 : t.bracketSize === 8 ? 8 : 16;
       const actualBracketSize = chooseEffectiveBracketSize(completedRegs.length, configuredMax);
 
       // If students were divided into Groups, qualify top-K from EACH group first,

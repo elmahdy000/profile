@@ -224,6 +224,7 @@ const STAGE_DEFS: Array<{ key: string; label: string; codes: string[] }> = [
   { key: "qf", label: "ربع النهائي", codes: ["qf"] },
   { key: "r16", label: "دور الـ 16", codes: ["r16"] },
   { key: "r32", label: "دور الـ 32", codes: ["r32"] },
+  { key: "r64", label: "دور الـ 64", codes: ["r64"] },
 ];
 
 function LiveRoundCountdown({ targetIso, label }: { targetIso: string; label: string }) {

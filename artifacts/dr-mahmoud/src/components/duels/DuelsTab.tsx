@@ -335,6 +335,7 @@ export function DuelsTab({
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [roomBuilderOpen, setRoomBuilderOpen] = useState<boolean>(false);
   const [roomBuilderMode, setRoomBuilderMode] = useState<"1v1" | "group">("1v1");
+  const [groupMaxPlayers, setGroupMaxPlayers] = useState<4 | 8 | 16 | 30>(8);
   const [groupPerQuestionSec, setGroupPerQuestionSec] = useState<15 | 20 | 25 | 30 | 45 | 60>(20);
   const [activeGroupDuelId, setActiveGroupDuelId] = useState<number | null>(null);
   const [activeGroupFromHistory, setActiveGroupFromHistory] = useState<boolean>(false);
@@ -1665,6 +1666,7 @@ export function DuelsTab({
               questionCount: selectedQuestionCount,
               questionFilter: selectedQuestionFilter,
               perQuestionSec: groupPerQuestionSec,
+              maxPlayers: groupMaxPlayers,
             }),
           },
         );
@@ -1682,6 +1684,7 @@ export function DuelsTab({
               questionCount: selectedQuestionCount,
               questionFilter: selectedQuestionFilter,
               perQuestionSec: groupPerQuestionSec,
+              maxPlayers: groupMaxPlayers,
             }),
           },
         );
@@ -2733,6 +2736,30 @@ export function DuelsTab({
               ))}
             </div>
           </div>
+          {roomBuilderMode === "group" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+              <span className="text-xs font-extrabold flex items-center gap-1">
+                <Users className="h-3.5 w-3.5 text-violet-600" />
+                سعة الغرفة (عدد الطلاب):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([4, 8, 16, 30] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setGroupMaxPlayers(cnt)}
+                    className={`h-7 px-2.5 rounded-lg text-xs font-extrabold tabular-nums cursor-pointer ${
+                      groupMaxPlayers === cnt
+                        ? "bg-violet-600 text-white"
+                        : "bg-card border border-border/70 text-muted-foreground hover:border-violet-300"
+                    }`}
+                  >
+                    {cnt} طلاب
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <Button

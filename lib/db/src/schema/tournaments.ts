@@ -25,6 +25,7 @@ export type TournamentStatus =
   | "cancelled";
 export type TournamentRoundCode =
   | "qualifiers"
+  | "r64"
   | "r32"
   | "r16"
   | "qf"
