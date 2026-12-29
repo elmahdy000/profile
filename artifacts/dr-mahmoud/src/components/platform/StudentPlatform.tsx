@@ -734,11 +734,62 @@ export function StudentPlatform() {
 
   const [dismissedPushBanner, setDismissedPushBanner] = useState(() => {
     try {
-      return localStorage.getItem("dr_mahmoud_dismissed_push_v1") === "true";
+      return localStorage.getItem("dr_mahmoud_dismissed_pwa_push_v2") === "true";
     } catch {
       return false;
     }
   });
+
+  const [isStandalonePwa, setIsStandalonePwa] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((window.navigator as { standalone?: boolean }).standalone)
+    );
+  });
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> }) | null
+  >(null);
+
+  const isIosDevice =
+    typeof window !== "undefined" &&
+    /iPad|iPhone|iPod/.test(window.navigator.userAgent) &&
+    !(window as { MSStream?: unknown }).MSStream;
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(
+        e as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> },
+      );
+    };
+    const onInstalled = () => {
+      setIsStandalonePwa(true);
+      setDeferredInstallPrompt(null);
+      toast({
+        title: "تم تثبيت التطبيق بنجاح ✅",
+        description: "تقدر دلوقتي تفتح المنصة من الشاشة الرئيسية وتستقبل الإشعارات حتى والموبايل مقفول.",
+      });
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, [toast]);
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) return;
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        setIsStandalonePwa(true);
+        setDeferredInstallPrompt(null);
+      }
+    } catch {}
+  };
 
   const handleEnablePush = async () => {
     const success = await subscribeToPush();
@@ -759,7 +810,7 @@ export function StudentPlatform() {
   const handleDismissPushBanner = () => {
     setDismissedPushBanner(true);
     try {
-      localStorage.setItem("dr_mahmoud_dismissed_push_v1", "true");
+      localStorage.setItem("dr_mahmoud_dismissed_pwa_push_v2", "true");
     } catch {}
   };
 
@@ -2800,44 +2851,66 @@ export function StudentPlatform() {
             </div>
           </div>
           <div className="mx-auto max-w-[1440px] p-4 pb-8 sm:p-6 lg:p-8">
-            {/* Offline Push Notifications Prompt Banner */}
-            {isPushSupported && pushPermission === "default" && !dismissedPushBanner && (
-              <div className="mb-6 rounded-2xl border border-slate-200/80 dark:border-[#1E2E48] bg-card dark:bg-[#0A101D] p-4 sm:p-5 shadow-2xs relative overflow-hidden">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative z-10">
-                  <div className="flex items-center gap-3.5">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-2xs">
-                      <BellRing className="h-5 w-5 animate-pulse" />
+            {/* Minimal Clean PWA & Offline Push Notifications Banner */}
+            {!dismissedPushBanner && ((isPushSupported && !isPushSubscribed) || !isStandalonePwa) && (
+              <div className="mb-6 rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)]">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                      <BellRing className="h-5 w-5" />
                     </div>
-                    <div>
-                      <strong className="block text-sm sm:text-base font-extrabold text-foreground">
-                        فعّل إشعارات المنصة الفورية على جهازك 🔔
+                    <div className="space-y-1">
+                      <strong className="block text-sm font-extrabold text-foreground">
+                        ثبّت تطبيق المنصة (PWA) وفعّل الإشعارات الفورية
                       </strong>
-                      <p className="text-xs sm:text-[13px] text-muted-foreground mt-0.5 leading-relaxed">
-                        لتصلك تنبيهات الدروس الجديدة، ونتائج الامتحانات، وملاحظات د. محمود حتى لو كان المتصفح أو الموقع مغلقاً تماماً.
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        عشان توصلك تنبيهات البطولات والدروس والواجبات فوراً حتى لو الموبايل مقفول أو المتصفح مغلق تماماً.
                       </p>
+                      {isPushSupported && pushPermission === "denied" && (
+                        <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                          الإشعارات محظورة حالياً في المتصفح — افتح علامة القفل (🔒) بجانب الرابط واسمح بالإشعارات.
+                        </p>
+                      )}
+                      {!isStandalonePwa && isIosDevice && (
+                        <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                          على الآيفون: اضغط زر المشاركة (⬆️) ثم «إضافة إلى الشاشة الرئيسية» عشان تشتغل الإشعارات.
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 self-end lg:self-center shrink-0">
+                    {!isStandalonePwa && deferredInstallPrompt && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleInstallPwa()}
+                        className="h-9 px-4 rounded-full border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 font-bold text-xs cursor-pointer"
+                      >
+                        تثبيت التطبيق (PWA)
+                      </Button>
+                    )}
+                    {isPushSupported && !isPushSubscribed && pushPermission !== "denied" && (
+                      <Button
+                        size="sm"
+                        disabled={pushLoading}
+                        onClick={handleEnablePush}
+                        className="h-9 px-4 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        {pushLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <BellRing className="h-3.5 w-3.5" />
+                        )}
+                        تفعيل الإشعارات الآن ✓
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={handleDismissPushBanner}
-                      className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-xl hover:bg-muted/50 transition-colors cursor-pointer"
+                      className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-full hover:bg-muted/50 transition-colors cursor-pointer"
                     >
                       لاحقاً
                     </button>
-                    <Button
-                      size="sm"
-                      disabled={pushLoading}
-                      onClick={handleEnablePush}
-                      className="h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
-                    >
-                      {pushLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin ml-1" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5 ml-1" />
-                      )}
-                      تفعيل الإشعارات الآن
-                    </Button>
                   </div>
                 </div>
               </div>

@@ -26,6 +26,7 @@ import { requireStudent, STUDENT_COOKIE, type ApprovedStudent } from "../../midd
 import { fixedWindowRateLimit } from "../../middleware/rate-limit";
 import { getStudentTrack, normalizeQuestionPrompt } from "./shared";
 import { broadcastTournamentUpdate } from "../../services/duels-ws";
+import { sendPushToStudents } from "../../services/push-notifications";
 import {
   buildSeededPairs,
   canTransitionTournamentStatus,
@@ -480,6 +481,14 @@ async function notifyStudentsIdempotent(
       .map((studentId) => ({ studentId, title, message, type }));
     if (toInsert.length > 0) {
       await db.insert(studentNotificationsTable).values(toInsert);
+      void sendPushToStudents(
+        toInsert.map((r) => r.studentId),
+        {
+          title,
+          body: message,
+          url: "/platform",
+        },
+      );
     }
   } catch (err) {
     console.error("[tournaments] notify error:", err);
