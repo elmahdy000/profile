@@ -70,6 +70,8 @@ export default function TournamentJoinPage() {
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [governorate, setGovernorate] = useState("");
+  const [avatarPreset, setAvatarPreset] = useState<"boy" | "girl">("boy");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [existingPlatformHint, setExistingPlatformHint] = useState(false);
@@ -222,6 +224,7 @@ export default function TournamentJoinPage() {
           phone: phone.trim(),
           pin: pin.trim(),
           governorate: guestMode === "register" && governorate.trim() ? governorate.trim() : undefined,
+          avatarPreset: guestMode === "register" ? avatarPreset : undefined,
           ref: refCode || undefined,
         }),
       });
@@ -238,6 +241,25 @@ export default function TournamentJoinPage() {
       }
       if (data?.student?.accessCode) {
         localStorage.setItem("dr_mahmoud_student_code", data.student.accessCode);
+      }
+      if (guestMode === "register" && avatarFile && data?.token) {
+        try {
+          const { prepareAvatarUploadFile } = await import("@/lib/studentUploadHelpers");
+          const { blob, filename } = await prepareAvatarUploadFile(avatarFile);
+          const fd = new FormData();
+          fd.append("avatar", blob, filename);
+          await fetch("/api/student/avatar", {
+            method: "POST",
+            body: fd,
+            credentials: "include",
+            headers: {
+              Authorization: `Bearer ${data.token}`,
+              "X-Student-Token": data.token,
+            },
+          });
+        } catch {
+          // Non-fatal: boy/girl preset avatar is already saved
+        }
       }
       sessionStorage.setItem("open_tournament_id", String(tournament.id));
       window.dispatchEvent(new Event("student-auth-changed"));
@@ -405,6 +427,8 @@ export default function TournamentJoinPage() {
                 phone={phone}
                 pin={pin}
                 governorate={governorate}
+                avatarPreset={avatarPreset}
+                avatarFile={avatarFile}
                 submitting={submitting}
                 formError={formError}
                 existingPlatformHint={existingPlatformHint}
@@ -412,6 +436,8 @@ export default function TournamentJoinPage() {
                 onPhoneChange={setPhone}
                 onPinChange={setPin}
                 onGovernorateChange={setGovernorate}
+                onAvatarPresetChange={setAvatarPreset}
+                onAvatarFileChange={setAvatarFile}
                 onGuestSubmit={(e) => void handleGuestSubmit(e)}
                 onEnterArena={goToPlatformTournament}
                 onGoPlatformLogin={goToPlatformTournament}

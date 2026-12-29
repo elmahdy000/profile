@@ -34,6 +34,40 @@ export function MandatoryAvatarModal({
   const hasAvatar = Boolean(student.avatarUrl && student.avatarUrl.trim() && student.avatarUrl !== "null");
   if (hasAvatar) return null;
 
+  const isGuest = Boolean(student.accessCode?.startsWith("GUEST-"));
+
+  const handlePresetPick = async (preset: "boy" | "girl") => {
+    setUploading(true);
+    try {
+      const res = await fetch("/api/student/avatar/preset", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...getStudentAuthHeaders(false),
+        },
+        body: JSON.stringify({ preset }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "تعذر حفظ الأفاتار");
+      }
+      toast({
+        title: "تم اختيار الأفاتار بنجاح 🎉",
+        description: "أهلاً بيك في ساحة الأبطال!",
+      });
+      onAvatarUploaded(data.avatarUrl);
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "تعذر حفظ الأفاتار",
+        description: err.message || "حاول مرة تانية",
+      });
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleFilePick = (file?: File) => {
     if (!file) return;
     if (!isLikelyImageFile(file)) {
@@ -110,17 +144,45 @@ export function MandatoryAvatarModal({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <h3 className="text-base sm:text-lg font-black text-foreground">
-                ارفع صورة واضحة لحسابك 📸
+                {isGuest ? "اختر أفاتار لحسابك أو ارفع صورة" : "ارفع صورة واضحة لحسابك 📸"}
               </h3>
               <span className="rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 px-2 py-0.5 text-[10px] font-black">
-                إلزامي
+                {isGuest ? "سريع" : "إلزامي"}
               </span>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              أهلاً يا <strong>{student.name}</strong>! عشان تقدر تكمل على المنصة، ارفع صورة شخصية واضحة ليك عشان نميّزك وسط زمايلك في السنتر ولوحة الشرف.
+              {isGuest
+                ? `أهلاً يا ${student.name}! اختر أفاتار جاهز (ولد أو بنت) في ثانية، أو ارفع صورة شخصية من جهازك.`
+                : <>أهلاً يا <strong>{student.name}</strong>! عشان تقدر تكمل على المنصة، ارفع صورة شخصية واضحة ليك عشان نميّزك وسط زمايلك في السنتر ولوحة الشرف.</>}
             </p>
           </div>
         </div>
+
+        {isGuest && (
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                { key: "boy" as const, label: "أفاتار ولد", src: "/images/avatars/boy-avatar.svg" },
+                { key: "girl" as const, label: "أفاتار بنت", src: "/images/avatars/girl-avatar.svg" },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                disabled={uploading}
+                onClick={() => void handlePresetPick(opt.key)}
+                className="flex flex-col items-center gap-2 rounded-2xl border border-blue-500/25 bg-blue-500/5 hover:bg-blue-500/15 p-3 transition cursor-pointer disabled:opacity-50"
+              >
+                <img
+                  src={opt.src}
+                  alt={opt.label}
+                  className="h-16 w-16 rounded-full object-cover border border-blue-500/30"
+                />
+                <span className="text-xs font-black text-foreground">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Preview Circle */}
         <div className="flex flex-col items-center gap-3">

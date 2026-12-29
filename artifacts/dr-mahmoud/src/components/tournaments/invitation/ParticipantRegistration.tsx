@@ -37,6 +37,8 @@ interface ParticipantRegistrationProps {
   phone: string;
   pin: string;
   governorate: string;
+  avatarPreset: "boy" | "girl";
+  avatarFile: File | null;
   submitting: boolean;
   formError: string | null;
   existingPlatformHint: boolean;
@@ -44,6 +46,8 @@ interface ParticipantRegistrationProps {
   onPhoneChange: (v: string) => void;
   onPinChange: (v: string) => void;
   onGovernorateChange: (v: string) => void;
+  onAvatarPresetChange: (v: "boy" | "girl") => void;
+  onAvatarFileChange: (f: File | null) => void;
   onGuestSubmit: (e: React.FormEvent) => void;
   // Navigation
   onEnterArena: () => void;
@@ -66,6 +70,8 @@ export function ParticipantRegistration({
   phone,
   pin,
   governorate,
+  avatarPreset,
+  avatarFile,
   submitting,
   formError,
   existingPlatformHint,
@@ -73,6 +79,8 @@ export function ParticipantRegistration({
   onPhoneChange,
   onPinChange,
   onGovernorateChange,
+  onAvatarPresetChange,
+  onAvatarFileChange,
   onGuestSubmit,
   onEnterArena,
   onGoPlatformLogin,
@@ -420,6 +428,8 @@ export function ParticipantRegistration({
               phone={phone}
               pin={pin}
               governorate={governorate}
+              avatarPreset={avatarPreset}
+              avatarFile={avatarFile}
               submitting={submitting}
               regOpen={regOpen}
               formError={formError}
@@ -428,6 +438,8 @@ export function ParticipantRegistration({
               onPhoneChange={onPhoneChange}
               onPinChange={onPinChange}
               onGovernorateChange={onGovernorateChange}
+              onAvatarPresetChange={onAvatarPresetChange}
+              onAvatarFileChange={onAvatarFileChange}
               onSubmit={onGuestSubmit}
               onGoPlatformLogin={onGoPlatformLogin}
               submitRef={submitBtnRef}

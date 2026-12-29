@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bgBoy" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1529"/>
+      <stop offset="100%" stop-color="#172541"/>
+    </linearGradient>
+    <linearGradient id="shirtBoy" x1="64" y1="180" x2="192" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="128" fill="url(#bgBoy)"/>
+  <circle cx="128" cy="128" r="122" stroke="#FFB800" stroke-opacity="0.35" stroke-width="4"/>
+  <!-- Shoulders / Hoodie -->
+  <path d="M44 256C44 206 80 182 128 182C176 182 212 206 212 256H44Z" fill="url(#shirtBoy)"/>
+  <path d="M104 184L128 206L152 184" stroke="#60A5FA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Neck -->
+  <rect x="110" y="152" width="36" height="36" rx="16" fill="#F2C6A0"/>
+  <!-- Ears -->
+  <circle cx="76" cy="116" r="12" fill="#E8B48A"/>
+  <circle cx="180" cy="116" r="12" fill="#E8B48A"/>
+  <!-- Face -->
+  <rect x="78" y="64" width="100" height="104" rx="48" fill="#F6CFA9"/>
+  <!-- Hair -->
+  <path d="M74 106C72 68 96 46 130 46C164 46 184 68 182 106C174 86 158 76 128 76C98 76 82 86 74 106Z" fill="#1E293B"/>
+  <path d="M90 66C106 54 146 52 164 68C144 64 112 66 90 66Z" fill="#334155"/>
+  <!-- Eyes -->
+  <circle cx="106" cy="114" r="5.5" fill="#0F172A"/>
+  <circle cx="150" cy="114" r="5.5" fill="#0F172A"/>
+  <circle cx="108" cy="112" r="1.8" fill="#FFFFFF"/>
+  <circle cx="152" cy="112" r="1.8" fill="#FFFFFF"/>
+  <!-- Eyebrows -->
+  <path d="M96 100C102 96 110 96 116 99" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M140 99C146 96 154 96 160 100" stroke="#1E293B" stroke-width="4" stroke-linecap="round"/>
+  <!-- Smile -->
+  <path d="M114 140C120 147 136 147 142 140" stroke="#9A5B3C" stroke-width="4" stroke-linecap="round"/>
+</svg>

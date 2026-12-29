@@ -822,6 +822,11 @@ router.post("/public/tournaments/:id/guest-join", guestJoinRateLimit, async (req
 
       const governorate = String(req.body?.governorate || "").trim().slice(0, 60) || null;
       const schoolName = String(req.body?.schoolName || "").trim().slice(0, 80) || null;
+      const avatarPreset = req.body?.avatarPreset === "girl" ? "girl" : "boy";
+      const defaultAvatarUrl =
+        avatarPreset === "girl"
+          ? "/images/avatars/girl-avatar.svg"
+          : "/images/avatars/boy-avatar.svg";
       const accessCode = `GUEST-${randomBytes(3).toString("hex").toUpperCase()}`;
       const isEnTrack = t.track === "en";
 
@@ -831,6 +836,7 @@ router.post("/public/tournaments/:id/guest-join", guestJoinRateLimit, async (req
           name: rawName,
           phone,
           accessCode,
+          avatarUrl: defaultAvatarUrl,
           status: "approved",
           paymentStatus: "unpaid",
           learningMode: "online",

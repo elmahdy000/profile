@@ -680,6 +680,24 @@ router.post("/student/avatar", requireStudent, async (req, res, next) => {
   }
 });
 
+router.post("/student/avatar/preset", requireStudent, async (req, res, next) => {
+  try {
+    const student = res.locals.student as typeof studentsTable.$inferSelect;
+    const preset = req.body?.preset === "girl" ? "girl" : "boy";
+    const avatarUrl =
+      preset === "girl"
+        ? "/images/avatars/girl-avatar.svg"
+        : "/images/avatars/boy-avatar.svg";
+    await db
+      .update(studentsTable)
+      .set({ avatarUrl, updatedAt: new Date() })
+      .where(eq(studentsTable.id, student.id));
+    res.json({ avatarUrl });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/student/avatar", requireStudent, async (_req, res, next) => {
   try {
     const student = res.locals.student as typeof studentsTable.$inferSelect;

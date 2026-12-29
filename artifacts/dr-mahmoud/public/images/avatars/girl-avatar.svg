@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bgGirl" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1529"/>
+      <stop offset="100%" stop-color="#172541"/>
+    </linearGradient>
+    <linearGradient id="hijabGirl" x1="60" y1="50" x2="196" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="128" fill="url(#bgGirl)"/>
+  <circle cx="128" cy="128" r="122" stroke="#FFB800" stroke-opacity="0.35" stroke-width="4"/>
+  <!-- Outer Hijab / Shoulders -->
+  <path d="M46 256C46 202 74 168 80 120C82 68 100 48 128 48C156 48 174 68 176 120C182 168 210 202 210 256H46Z" fill="url(#hijabGirl)"/>
+  <!-- Inner Hijab Fold -->
+  <path d="M84 178C98 198 158 198 172 178" stroke="#60A5FA" stroke-opacity="0.6" stroke-width="4" stroke-linecap="round"/>
+  <!-- Face -->
+  <rect x="84" y="72" width="88" height="96" rx="44" fill="#F8D5B4"/>
+  <!-- Soft blush -->
+  <ellipse cx="98" cy="130" rx="8" ry="4.5" fill="#F4A29E" fill-opacity="0.45"/>
+  <ellipse cx="158" cy="130" rx="8" ry="4.5" fill="#F4A29E" fill-opacity="0.45"/>
+  <!-- Eyes -->
+  <circle cx="109" cy="116" r="5" fill="#0F172A"/>
+  <circle cx="147" cy="116" r="5" fill="#0F172A"/>
+  <circle cx="111" cy="114" r="1.7" fill="#FFFFFF"/>
+  <circle cx="149" cy="114" r="1.7" fill="#FFFFFF"/>
+  <!-- Eyebrows -->
+  <path d="M100 103C105 99 113 99 118 102" stroke="#334155" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M138 102C143 99 151 99 156 103" stroke="#334155" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Smile -->
+  <path d="M116 140C121 146 135 146 140 140" stroke="#9A5B3C" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Gold pin accent -->
+  <circle cx="128" cy="186" r="4" fill="#FFB800"/>
+</svg>

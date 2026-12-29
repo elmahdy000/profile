@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  ImagePlus,
   KeyRound,
   Loader2,
   LogIn,
@@ -10,6 +11,7 @@ import {
   Phone,
   CheckCircle2,
   User,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +25,8 @@ interface GuestRegistrationFormProps {
   phone: string;
   pin: string;
   governorate: string;
+  avatarPreset: "boy" | "girl";
+  avatarFile: File | null;
   submitting: boolean;
   regOpen: boolean;
   formError: string | null;
@@ -31,6 +35,8 @@ interface GuestRegistrationFormProps {
   onPhoneChange: (v: string) => void;
   onPinChange: (v: string) => void;
   onGovernorateChange: (v: string) => void;
+  onAvatarPresetChange: (v: "boy" | "girl") => void;
+  onAvatarFileChange: (f: File | null) => void;
   onSubmit: (e: React.FormEvent) => void;
   onGoPlatformLogin: () => void;
   submitRef?: React.RefObject<HTMLButtonElement | null>;
@@ -216,6 +222,8 @@ export function GuestRegistrationForm({
   phone,
   pin,
   governorate,
+  avatarPreset,
+  avatarFile,
   submitting,
   regOpen,
   formError,
@@ -224,10 +232,18 @@ export function GuestRegistrationForm({
   onPhoneChange,
   onPinChange,
   onGovernorateChange,
+  onAvatarPresetChange,
+  onAvatarFileChange,
   onSubmit,
   onGoPlatformLogin,
   submitRef,
 }: GuestRegistrationFormProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const customPreview = useMemo(
+    () => (avatarFile ? URL.createObjectURL(avatarFile) : null),
+    [avatarFile],
+  );
+
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <div>
@@ -287,6 +303,103 @@ export function GuestRegistrationForm({
           المحافظة (اختياري)
         </label>
         <GovernorateSelect value={governorate} onChange={onGovernorateChange} />
+      </div>
+
+      {/* Avatar Picker (Boy / Girl) or Optional Photo Upload */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-700 dark:text-[#B4C2D9]">
+            اختر شكل الحساب (أفاتار)
+          </span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null;
+              onAvatarFileChange(f);
+              e.target.value = "";
+            }}
+          />
+          {!avatarFile ? (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
+            >
+              <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>أو ارفع صورة (اختياري)</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onAvatarFileChange(null)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-[#FB7185] hover:underline cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>إزالة الصورة</span>
+            </button>
+          )}
+        </div>
+
+        {avatarFile && customPreview ? (
+          <div className="flex items-center gap-3 p-2.5 rounded-[14px] border border-[#2563EB]/40 bg-[#2563EB]/10">
+            <img
+              src={customPreview}
+              alt="صورتك المختارة"
+              className="h-11 w-11 rounded-full object-cover border border-[#2563EB]/40 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-slate-900 dark:text-[#F8FAFC] truncate">
+                {avatarFile.name}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                سيتم استخدام صورتك الشخصية في البطولة
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            {(
+              [
+                { key: "boy" as const, label: "أفاتار ولد", src: "/images/avatars/boy-avatar.svg" },
+                { key: "girl" as const, label: "أفاتار بنت", src: "/images/avatars/girl-avatar.svg" },
+              ]
+            ).map((opt) => {
+              const active = avatarPreset === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => onAvatarPresetChange(opt.key)}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-[14px] border transition cursor-pointer text-right ${
+                    active
+                      ? "border-[#2563EB] bg-[#2563EB]/10 ring-2 ring-[#2563EB]/20"
+                      : "border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-[#060D1B] hover:border-slate-300 dark:hover:border-white/[0.16]"
+                  }`}
+                >
+                  <img
+                    src={opt.src}
+                    alt={opt.label}
+                    width={40}
+                    height={40}
+                    className="h-10 w-10 rounded-full object-cover shrink-0"
+                  />
+                  <span
+                    className={`text-xs font-bold ${
+                      active
+                        ? "text-[#2563EB] dark:text-[#60A5FA]"
+                        : "text-slate-700 dark:text-[#B4C2D9]"
+                    }`}
+                  >
+                    {opt.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {formError && (
