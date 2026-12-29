@@ -25,33 +25,39 @@ export async function ensureEssayCoachTable() {
   if (coachTablePromise) return coachTablePromise;
   coachTablePromise = (async () => {
     try {
-      await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS student_essay_practice_attempts (
-        id SERIAL PRIMARY KEY,
-        student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-        essay_question_id INTEGER NOT NULL REFERENCES essay_question_bank(id) ON DELETE CASCADE,
-        track VARCHAR(16) NOT NULL DEFAULT 'ar',
-        unit TEXT NOT NULL,
-        lesson TEXT NOT NULL,
-        practice_mode VARCHAR(32) NOT NULL DEFAULT 'write',
-        student_answer TEXT NOT NULL,
-        score INTEGER NOT NULL DEFAULT 0,
-        max_points INTEGER NOT NULL DEFAULT 5,
-        score_pct INTEGER NOT NULL DEFAULT 0,
-        matched_points JSONB NOT NULL DEFAULT '[]'::jsonb,
-        missing_points JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ai_feedback TEXT NOT NULL DEFAULT '',
-        grader_engine VARCHAR(24) NOT NULL DEFAULT 'gemini',
-        hints_used INTEGER NOT NULL DEFAULT 0,
-        attempt_number INTEGER NOT NULL DEFAULT 1,
-        needs_review BOOLEAN NOT NULL DEFAULT false,
-        next_review_at TIMESTAMP,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      const check = await db.execute(
+        sql`SELECT to_regclass('public.student_essay_practice_attempts') AS tbl`,
       );
-      CREATE INDEX IF NOT EXISTS idx_essay_practice_student_id ON student_essay_practice_attempts(student_id);
-      CREATE INDEX IF NOT EXISTS idx_essay_practice_question_id ON student_essay_practice_attempts(essay_question_id);
-      CREATE INDEX IF NOT EXISTS idx_essay_practice_needs_review ON student_essay_practice_attempts(student_id, needs_review);
-    `);
+      const exists = Boolean((check.rows?.[0] as { tbl?: string | null } | undefined)?.tbl);
+      if (!exists) {
+        await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS student_essay_practice_attempts (
+          id SERIAL PRIMARY KEY,
+          student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+          essay_question_id INTEGER NOT NULL REFERENCES essay_question_bank(id) ON DELETE CASCADE,
+          track VARCHAR(16) NOT NULL DEFAULT 'ar',
+          unit TEXT NOT NULL,
+          lesson TEXT NOT NULL,
+          practice_mode VARCHAR(32) NOT NULL DEFAULT 'write',
+          student_answer TEXT NOT NULL,
+          score INTEGER NOT NULL DEFAULT 0,
+          max_points INTEGER NOT NULL DEFAULT 5,
+          score_pct INTEGER NOT NULL DEFAULT 0,
+          matched_points JSONB NOT NULL DEFAULT '[]'::jsonb,
+          missing_points JSONB NOT NULL DEFAULT '[]'::jsonb,
+          ai_feedback TEXT NOT NULL DEFAULT '',
+          grader_engine VARCHAR(24) NOT NULL DEFAULT 'gemini',
+          hints_used INTEGER NOT NULL DEFAULT 0,
+          attempt_number INTEGER NOT NULL DEFAULT 1,
+          needs_review BOOLEAN NOT NULL DEFAULT false,
+          next_review_at TIMESTAMP,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_essay_practice_student_id ON student_essay_practice_attempts(student_id);
+        CREATE INDEX IF NOT EXISTS idx_essay_practice_question_id ON student_essay_practice_attempts(essay_question_id);
+        CREATE INDEX IF NOT EXISTS idx_essay_practice_needs_review ON student_essay_practice_attempts(student_id, needs_review);
+      `);
+      }
       coachTableReady = true;
     } catch (err) {
       coachTablePromise = null;

@@ -35,29 +35,57 @@ export function useDuelsSocket(
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
     let disposed = false;
+    let authBlocked = false;
+    let everOpened = false;
     let retries = 0;
     const MAX_RETRIES = 10;
 
+    const getToken = () =>
+      tokenOverride || localStorage.getItem("dr_mahmoud_student_token") || "";
+
     const scheduleReconnect = () => {
-      if (disposed || retries >= MAX_RETRIES) return;
+      if (disposed || authBlocked || retries >= MAX_RETRIES) return;
       const base = Math.min(30_000, 3000 * 2 ** retries);
       const delay = Math.round(base * (0.85 + Math.random() * 0.3));
       retries += 1;
       reconnectTimer = window.setTimeout(connect, delay);
     };
 
+    const verifyAuthOnHandshakeFail = async () => {
+      const token = getToken();
+      if (!token) {
+        authBlocked = true;
+        return;
+      }
+      try {
+        const res = await fetch("/api/student/me", {
+          credentials: "include",
+          headers: { Authorization: `Bearer ${token}`, "X-Student-Token": token },
+        });
+        if (res.status === 401 || res.status === 403) {
+          authBlocked = true;
+          return;
+        }
+      } catch {
+        // Network offline — allow normal backoff retry
+      }
+      scheduleReconnect();
+    };
+
     const connect = () => {
-      if (disposed) return;
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const params = new URLSearchParams();
-      if (tokenOverride) {
-        params.set("token", tokenOverride);
-      } else {
-        const token = localStorage.getItem("dr_mahmoud_student_token") || "";
-        if (token) params.set("token", token);
+      if (disposed || authBlocked) return;
+      const token = getToken();
+      if (!token) {
+        // Avoid unauthenticated /ws/duels 401 spam; wait for student-auth-changed
+        return;
       }
 
-      const url = `${protocol}//${window.location.host}/ws/duels${params.toString() ? `?${params.toString()}` : ""}`;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const params = new URLSearchParams();
+      params.set("token", token);
+
+      const url = `${protocol}//${window.location.host}/ws/duels?${params.toString()}`;
+      everOpened = false;
       try {
         ws = new WebSocket(url);
       } catch {
@@ -67,6 +95,7 @@ export function useDuelsSocket(
 
       ws.onopen = () => {
         if (disposed) return;
+        everOpened = true;
         retries = 0;
         setConnected(true);
         pingTimer = window.setInterval(() => {
@@ -91,6 +120,11 @@ export function useDuelsSocket(
           clearInterval(pingTimer);
           pingTimer = null;
         }
+        if (disposed || authBlocked) return;
+        if (!everOpened) {
+          void verifyAuthOnHandshakeFail();
+          return;
+        }
         scheduleReconnect();
       };
 
@@ -104,12 +138,24 @@ export function useDuelsSocket(
     };
 
     const tryReconnectNow = () => {
-      if (!disposed && (!ws || ws.readyState === WebSocket.CLOSED)) {
+      if (!disposed && !authBlocked && (!ws || ws.readyState === WebSocket.CLOSED)) {
         retries = 0;
         if (reconnectTimer) {
           clearTimeout(reconnectTimer);
           reconnectTimer = null;
         }
+        connect();
+      }
+    };
+
+    const onAuthChanged = () => {
+      authBlocked = false;
+      retries = 0;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (!ws || ws.readyState === WebSocket.CLOSED) {
         connect();
       }
     };
@@ -121,12 +167,14 @@ export function useDuelsSocket(
     };
 
     window.addEventListener("online", tryReconnectNow);
+    window.addEventListener("student-auth-changed", onAuthChanged);
     document.addEventListener("visibilitychange", onVisibilityChange);
     connect();
 
     return () => {
       disposed = true;
       window.removeEventListener("online", tryReconnectNow);
+      window.removeEventListener("student-auth-changed", onAuthChanged);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (pingTimer) clearInterval(pingTimer);
