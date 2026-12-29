@@ -825,8 +825,8 @@ router.post("/public/tournaments/:id/guest-join", guestJoinRateLimit, async (req
       const avatarPreset = req.body?.avatarPreset === "girl" ? "girl" : "boy";
       const defaultAvatarUrl =
         avatarPreset === "girl"
-          ? "/images/avatars/girl-avatar.svg"
-          : "/images/avatars/boy-avatar.svg";
+          ? "/images/avatars/girl-avatar.webp"
+          : "/images/avatars/boy-avatar.webp";
       const accessCode = `GUEST-${randomBytes(3).toString("hex").toUpperCase()}`;
       const isEnTrack = t.track === "en";
 

@@ -686,8 +686,8 @@ router.post("/student/avatar/preset", requireStudent, async (req, res, next) => 
     const preset = req.body?.preset === "girl" ? "girl" : "boy";
     const avatarUrl =
       preset === "girl"
-        ? "/images/avatars/girl-avatar.svg"
-        : "/images/avatars/boy-avatar.svg";
+        ? "/images/avatars/girl-avatar.webp"
+        : "/images/avatars/boy-avatar.webp";
     await db
       .update(studentsTable)
       .set({ avatarUrl, updatedAt: new Date() })

@@ -162,8 +162,8 @@ export function MandatoryAvatarModal({
           <div className="grid grid-cols-2 gap-3">
             {(
               [
-                { key: "boy" as const, label: "أفاتار ولد", src: "/images/avatars/boy-avatar.svg" },
-                { key: "girl" as const, label: "أفاتار بنت", src: "/images/avatars/girl-avatar.svg" },
+                { key: "boy" as const, label: "أفاتار ولد", src: "/images/avatars/boy-avatar.webp" },
+                { key: "girl" as const, label: "أفاتار بنت", src: "/images/avatars/girl-avatar.webp" },
               ]
             ).map((opt) => (
               <button
