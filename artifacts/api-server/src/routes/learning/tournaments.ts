@@ -549,6 +549,7 @@ function invalidateTournamentCache(tournamentId: number): void {
 }
 
 function chooseGroupCount(participantCount: number, bracketSize: number): number {
+  if (participantCount >= 64 && bracketSize >= 32) return 16;
   if (participantCount >= 24 && bracketSize >= 16) return 8;
   if (participantCount >= 12 && bracketSize >= 8) return 4;
   if (participantCount >= 6) return 2;
