@@ -672,6 +672,7 @@ export function StudentPlatform() {
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
   const [unresolvedMistakesCount, setUnresolvedMistakesCount] = useState(0);
   const [duelsEnabledForStudent, setDuelsEnabledForStudent] = useState(false);
+  const [duelsOpenForTournament, setDuelsOpenForTournament] = useState(false);
 
   useEffect(() => {
     if (!student?.id) {
@@ -2852,11 +2853,12 @@ export function StudentPlatform() {
                 transition={{ duration: 0.16, ease: "easeOut" }}
               >
             {tab === "dashboard" && !isUnpaid && <div ref={setEduSlot} />}
-            {tab === "dashboard" && (!isUnpaid || isTournamentGuest) && canAccessDuelsBeta && (
+            {tab === "dashboard" && canAccessDuelsBeta && (
               <div className="mb-4">
                 <Suspense fallback={null}>
                   <ChampionsArenaSpotlight
                     onOpenArena={(tid) => {
+                      setDuelsOpenForTournament(true);
                       setTab("duels");
                       window.setTimeout(() => {
                         window.dispatchEvent(
@@ -2990,7 +2992,7 @@ export function StudentPlatform() {
               </div>
             ) : (
             <PaidGate
-              isUnpaid={isUnpaid && !isTournamentGuest}
+              isUnpaid={isUnpaid && !isTournamentGuest && !duelsOpenForTournament}
               title="ساحة التنافس الفردي (1 ضد 1)"
               description="تم قفل التنافس الفردي لحين سداد اشتراك الشهر الجديد وتأكيد الدفع."
               onGoToPreview={() => setTab("lessons")}

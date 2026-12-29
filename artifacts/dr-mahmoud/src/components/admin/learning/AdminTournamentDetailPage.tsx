@@ -14,14 +14,17 @@ import {
   Layers,
   Loader2,
   Medal,
+  Pencil,
   Play,
   RefreshCw,
+  Save,
   Search,
   Send,
   Sparkles,
   Swords,
   Trophy,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -146,7 +149,44 @@ interface SingleTournamentDetailResponse {
   allMatches?: DetailMatch[];
 }
 
-type DetailSubTab = "podium" | "matches" | "groups" | "participants";
+type DetailSubTab = "podium" | "matches" | "groups" | "participants" | "questions";
+
+interface TournamentQuestionItem {
+  questionBankId: number;
+  unit: string;
+  lesson: string;
+  questionType: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string | null;
+  wasUsedBefore: boolean;
+}
+
+interface TournamentQuestionsResponse {
+  tournamentId: number;
+  title: string;
+  track: string;
+  scopeType: string;
+  scopeUnit: string | null;
+  totalEligible: number;
+  freshCount: number;
+  previouslyUsedCount: number;
+  rounds: Array<{
+    id: number;
+    roundCode: string;
+    roundNameAr: string;
+    status: string;
+    questions: Array<{
+      questionBankId: number;
+      prompt: string;
+      options: string[];
+      correctIndex: number;
+      explanation?: string | null;
+    }>;
+  }>;
+  questions: TournamentQuestionItem[];
+}
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   draft: { label: "مسودة", cls: "bg-slate-200 text-slate-700" },
@@ -227,6 +267,19 @@ export function AdminTournamentDetailPage({
   const [watchMatchId, setWatchMatchId] = useState<number | null>(null);
   const [certData, setCertData] = useState<CertificateData | null>(null);
 
+  const [questionsData, setQuestionsData] = useState<TournamentQuestionsResponse | null>(null);
+  const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [qSearch, setQSearch] = useState("");
+  const [qFilter, setQFilter] = useState<"all" | "fresh" | "used">("all");
+  const [qUnitFilter, setQUnitFilter] = useState<string>("all");
+  const [qVisibleCount, setQVisibleCount] = useState(60);
+  const [editingQuestion, setEditingQuestion] = useState<TournamentQuestionItem | null>(null);
+  const [editPrompt, setEditPrompt] = useState("");
+  const [editOptions, setEditOptions] = useState<string[]>([]);
+  const [editCorrectIndex, setEditCorrectIndex] = useState(0);
+  const [editExplanation, setEditExplanation] = useState("");
+  const [savingQuestion, setSavingQuestion] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const res = await adminApi<SingleTournamentDetailResponse>(
@@ -293,6 +346,84 @@ export function AdminTournamentDetailPage({
     }
   };
 
+  const fetchQuestions = useCallback(async () => {
+    setQuestionsLoading(true);
+    try {
+      const res = await adminApi<TournamentQuestionsResponse>(
+        `/api/admin/tournaments/${tournamentId}/questions`,
+      );
+      setQuestionsData(res);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        description: err instanceof Error ? err.message : "تعذّر تحميل أسئلة البطولة",
+      });
+    } finally {
+      setQuestionsLoading(false);
+    }
+  }, [adminApi, tournamentId, toast]);
+
+  const openEditQuestion = (q: TournamentQuestionItem) => {
+    setEditingQuestion(q);
+    setEditPrompt(q.prompt);
+    setEditOptions([...q.options]);
+    setEditCorrectIndex(q.correctIndex);
+    setEditExplanation(q.explanation || "");
+  };
+
+  const handleSaveQuestion = async () => {
+    if (!editingQuestion) return;
+    if (!editPrompt.trim() || editOptions.some((o) => !o.trim())) {
+      toast({
+        variant: "destructive",
+        description: "تأكد من ملء نص السؤال وجميع الاختيارات.",
+      });
+      return;
+    }
+    setSavingQuestion(true);
+    try {
+      await adminApi(
+        `/api/admin/tournaments/${tournamentId}/questions/${editingQuestion.questionBankId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            prompt: editPrompt.trim(),
+            options: editOptions.map((o) => o.trim()),
+            correctIndex: editCorrectIndex,
+            explanation: editExplanation.trim(),
+          }),
+        },
+      );
+      setQuestionsData((prev) =>
+        prev
+          ? {
+              ...prev,
+              questions: prev.questions.map((item) =>
+                item.questionBankId === editingQuestion.questionBankId
+                  ? {
+                      ...item,
+                      prompt: editPrompt.trim(),
+                      options: editOptions.map((o) => o.trim()),
+                      correctIndex: editCorrectIndex,
+                      explanation: editExplanation.trim() || null,
+                    }
+                  : item,
+              ),
+            }
+          : prev,
+      );
+      toast({ title: "تم حفظ تعديل السؤال وتحديثه بنجاح ✅" });
+      setEditingQuestion(null);
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        description: err instanceof Error ? err.message : "تعذّر حفظ تعديل السؤال",
+      });
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
+
   const matches = data?.allMatches ?? data?.activeMatches ?? [];
   const groups = data?.groups ?? [];
 
@@ -305,6 +436,32 @@ export function AdminTournamentDetailPage({
     if (st === "qualifiers" || groups.length > 0) return "groups";
     return "participants";
   }, [subTab, data?.tournament.status, data?.hallOfFame, matches.length, groups.length]);
+
+  useEffect(() => {
+    if (resolvedSubTab === "questions" && !questionsData && !questionsLoading) {
+      void fetchQuestions();
+    }
+  }, [resolvedSubTab, questionsData, questionsLoading, fetchQuestions]);
+
+  const questionUnits = useMemo(() => {
+    if (!questionsData) return [];
+    return Array.from(new Set(questionsData.questions.map((q) => q.unit).filter(Boolean)));
+  }, [questionsData]);
+
+  const filteredQuestions = useMemo(() => {
+    if (!questionsData) return [];
+    const term = qSearch.trim().toLowerCase();
+    return questionsData.questions.filter((q) => {
+      if (qFilter === "fresh" && q.wasUsedBefore) return false;
+      if (qFilter === "used" && !q.wasUsedBefore) return false;
+      if (qUnitFilter !== "all" && q.unit !== qUnitFilter) return false;
+      if (term) {
+        const hay = `${q.prompt} ${q.options.join(" ")} ${q.unit} ${q.lesson} ${q.questionBankId}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [questionsData, qFilter, qUnitFilter, qSearch]);
 
   const availableStages = useMemo(() => {
     const codeSet = new Set(matches.map((m) => m.roundCode || ""));
@@ -605,6 +762,18 @@ export function AdminTournamentDetailPage({
         >
           <Users className="h-3.5 w-3.5" />
           كل المسجلين ({data.participants.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("questions")}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+            resolvedSubTab === "questions"
+              ? "bg-[#2563EB] text-white shadow-xs"
+              : "text-slate-600 hover:bg-[#F5F7FB]"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          مراجعة وتعديل الأسئلة{questionsData ? ` (${questionsData.totalEligible})` : ""}
         </button>
       </div>
 
@@ -1049,6 +1218,311 @@ export function AdminTournamentDetailPage({
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {/* SUB-TAB E: TOURNAMENT QUESTIONS REVIEW & EDIT */}
+      {resolvedSubTab === "questions" && (
+        <div className="rounded-3xl bg-white border border-slate-200/80 p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-[#172033] flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-[#2563EB]" />
+                مراجعة وتعديل أسئلة البطولة
+              </h3>
+              <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                النطاق: {questionsData?.scopeUnit || t.scopeUnit || "المنهج كامل"} — يتم استبعاد الأسئلة المستخدمة في بطولات سابقة تلقائياً ما دامت الأسئلة الجديدة تكفي.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={questionsLoading}
+              onClick={() => void fetchQuestions()}
+              className="rounded-xl gap-1.5 text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${questionsLoading ? "animate-spin" : ""}`} />
+              تحديث القائمة
+            </Button>
+          </div>
+
+          {questionsLoading && !questionsData ? (
+            <div className="py-12 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#2563EB]" />
+              جاري تحميل أسئلة البطولة...
+            </div>
+          ) : questionsData ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-2xl bg-[#F5F7FB] border border-slate-200/80 p-3">
+                  <div className="text-[11px] font-bold text-slate-500">إجمالي الأسئلة المؤهلة</div>
+                  <div className="text-xl font-black text-[#172033] tabular-nums mt-0.5">
+                    {questionsData.totalEligible}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3">
+                  <div className="text-[11px] font-bold text-emerald-700">أسئلة جديدة (لم تتكرر)</div>
+                  <div className="text-xl font-black text-emerald-800 tabular-nums mt-0.5">
+                    {questionsData.freshCount}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3">
+                  <div className="text-[11px] font-bold text-amber-700">استُخدمت في بطولات سابقة</div>
+                  <div className="text-xl font-black text-amber-800 tabular-nums mt-0.5">
+                    {questionsData.previouslyUsedCount}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    value={qSearch}
+                    onChange={(e) => {
+                      setQSearch(e.target.value);
+                      setQVisibleCount(60);
+                    }}
+                    placeholder="ابحث بنص السؤال أو الدرس أو رقم السؤال..."
+                    className="w-full pr-8 pl-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+                  />
+                </div>
+                <div className="flex items-center gap-1 bg-[#F5F7FB] p-1 rounded-xl">
+                  {(
+                    [
+                      ["all", "الكل"],
+                      ["fresh", "جديدة فقط"],
+                      ["used", "مستخدمة سابقاً"],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setQFilter(k);
+                        setQVisibleCount(60);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                        qFilter === k
+                          ? "bg-[#2563EB] text-white"
+                          : "text-slate-600 hover:bg-white"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                {questionUnits.length > 1 && (
+                  <select
+                    value={qUnitFilter}
+                    onChange={(e) => {
+                      setQUnitFilter(e.target.value);
+                      setQVisibleCount(60);
+                    }}
+                    className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white focus:outline-none"
+                  >
+                    <option value="all">كل الوحدات ({questionUnits.length})</option>
+                    {questionUnits.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {filteredQuestions.length === 0 ? (
+                <div className="py-10 text-center text-xs font-bold text-slate-400">
+                  لا توجد أسئلة مطابقة للبحث الحالي.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredQuestions.slice(0, qVisibleCount).map((q, idx) => (
+                    <div
+                      key={q.questionBankId}
+                      className="rounded-2xl border border-slate-200/90 bg-[#FAFBFF] p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-lg bg-[#0B1533] text-white font-black tabular-nums">
+                            #{q.questionBankId}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200">
+                            {q.unit}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
+                            {q.lesson}
+                          </span>
+                          {q.wasUsedBefore ? (
+                            <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300">
+                              استُخدم سابقاً
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              جديد لم يتكرر
+                            </span>
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditQuestion(q)}
+                          className="h-8 px-3 rounded-xl text-xs font-black gap-1.5 border-[#2563EB]/30 text-[#2563EB] hover:bg-[#2563EB]/5 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          تعديل السؤال
+                        </Button>
+                      </div>
+
+                      <div className="text-sm font-black text-[#172033] leading-relaxed">
+                        {idx + 1}. {q.prompt}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {q.options.map((opt, optIdx) => {
+                          const isCorrect = optIdx === q.correctIndex;
+                          return (
+                            <div
+                              key={optIdx}
+                              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-between gap-2 ${
+                                isCorrect
+                                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                                  : "bg-white border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              <span>{opt}</span>
+                              {isCorrect && (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {q.explanation && (
+                        <div className="text-[11px] font-semibold text-slate-600 bg-slate-100/80 rounded-xl px-3 py-2">
+                          <span className="font-black text-[#172033]">التوضيح: </span>
+                          {q.explanation}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {filteredQuestions.length > qVisibleCount && (
+                    <div className="pt-2 text-center">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setQVisibleCount((c) => c + 60)}
+                        className="rounded-xl text-xs font-black cursor-pointer"
+                      >
+                        عرض المزيد ({filteredQuestions.length - qVisibleCount} سؤال متبقي)
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {editingQuestion && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          dir="rtl"
+        >
+          <div className="w-full max-w-xl rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-[#172033]">
+                  تعديل السؤال #{editingQuestion.questionBankId}
+                </h4>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {editingQuestion.unit} — {editingQuestion.lesson}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-[#172033]">نص السؤال</label>
+              <textarea
+                rows={3}
+                value={editPrompt}
+                onChange={(e) => setEditPrompt(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 p-3 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-black text-[#172033]">
+                الاختيارات (اختر الإجابة الصحيحة)
+              </label>
+              {editOptions.map((opt, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditCorrectIndex(idx)}
+                    className={`px-2.5 py-2 rounded-xl text-[11px] font-black border shrink-0 cursor-pointer transition ${
+                      editCorrectIndex === idx
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {editCorrectIndex === idx ? "صحيح ✓" : `اختيار ${idx + 1}`}
+                  </button>
+                  <input
+                    value={opt}
+                    onChange={(e) =>
+                      setEditOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                    }
+                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-[#172033]">التوضيح / الشرح (اختياري)</label>
+              <textarea
+                rows={2}
+                value={editExplanation}
+                onChange={(e) => setEditExplanation(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 p-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingQuestion(null)}
+                className="rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </Button>
+              <Button
+                size="sm"
+                disabled={savingQuestion}
+                onClick={() => void handleSaveQuestion()}
+                className="rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-black gap-1.5 cursor-pointer"
+              >
+                {savingQuestion ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                حفظ التعديل
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 

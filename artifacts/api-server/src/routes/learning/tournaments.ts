@@ -503,10 +503,40 @@ async function autoCloseExpiredRegistrations(): Promise<void> {
     );
 }
 
+async function getPreviousTournamentUsedQuestions(
+  track: "ar" | "en",
+  excludeTournamentId: number,
+): Promise<{ usedIds: Set<number>; usedPrompts: Set<string> }> {
+  const usedIds = new Set<number>();
+  const usedPrompts = new Set<string>();
+  const prevTournaments = await db
+    .select({ id: tournamentsTable.id })
+    .from(tournamentsTable)
+    .where(and(eq(tournamentsTable.track, track), sql`${tournamentsTable.id} <> ${excludeTournamentId}`))
+    .orderBy(desc(tournamentsTable.id))
+    .limit(15);
+  const prevIds = prevTournaments.map((pt) => pt.id);
+  if (prevIds.length === 0) return { usedIds, usedPrompts };
+  const prevRounds = await db
+    .select({ questionSnapshot: tournamentRoundsTable.questionSnapshot })
+    .from(tournamentRoundsTable)
+    .where(inArray(tournamentRoundsTable.tournamentId, prevIds));
+  for (const r of prevRounds) {
+    for (const q of r.questionSnapshot || []) {
+      if (q.questionBankId) usedIds.add(q.questionBankId);
+      const pk = normalizeQuestionPrompt(String(q.prompt || ""));
+      if (pk) usedPrompts.add(pk);
+    }
+  }
+  return { usedIds, usedPrompts };
+}
+
 // 1.5s shared read cache for high-concurrency tournament polling (85+ concurrent students)
 const detailSnapshotCache = new Map<number, { ts: number; data: any }>();
 function invalidateTournamentCache(tournamentId: number): void {
   detailSnapshotCache.delete(tournamentId);
+  liveWallCache.delete(tournamentId);
+  broadcastTournamentUpdate(tournamentId, "status_changed");
 }
 
 function chooseGroupCount(participantCount: number, bracketSize: number): number {
@@ -3108,6 +3138,7 @@ router.post("/admin/tournaments/:id/publish", requireAdmin, async (req, res, nex
       metadata: { notifiedCount: targetIds.length },
     });
 
+    invalidateTournamentCache(t.id);
     res.json({ ok: true, status: "registration_open", notifiedCount: targetIds.length });
   } catch (err) {
     next(err);
@@ -3136,14 +3167,15 @@ const startQualifiersHandler = async (req: Request, res: Response, next: NextFun
       return;
     }
 
+    const prevUsed = await getPreviousTournamentUsedQuestions(t.track as "ar" | "en", t.id);
     const { questions, availableCount } = await buildFrozenRoundQuestions(
       t.track as "ar" | "en",
       t.scopeType,
       t.scopeUnit,
       t.scopeLesson,
       t.questionsPerRound,
-      new Set(),
-      new Set(),
+      prevUsed.usedIds,
+      prevUsed.usedPrompts,
       { units: t.scopeUnits, lessons: t.scopeLessons },
     );
     if (questions.length < t.questionsPerRound) {
@@ -3255,8 +3287,9 @@ const advanceRoundHandler = async (req: Request, res: Response, next: NextFuncti
 
     const actorType = (req as Request & { __actorType?: "admin" | "system" }).__actorType === "system" ? "system" : "admin";
     const breakSec = actorType === "system" ? ROUND_BREAK_SECONDS : 0;
-    const usedQuestionIds = new Set<number>();
-    const usedQuestionPrompts = new Set<string>();
+    const prevUsed = await getPreviousTournamentUsedQuestions(t.track as "ar" | "en", t.id);
+    const usedQuestionIds = new Set<number>(prevUsed.usedIds);
+    const usedQuestionPrompts = new Set<string>(prevUsed.usedPrompts);
     for (const r of rounds) {
       for (const q of r.questionSnapshot || []) {
         if (q.questionBankId) usedQuestionIds.add(q.questionBankId);
@@ -3785,6 +3818,169 @@ const advanceRoundHandler = async (req: Request, res: Response, next: NextFuncti
   }
 };
 router.post("/admin/tournaments/:id/advance-round", requireAdmin, advanceRoundHandler);
+
+// GET /api/admin/tournaments/:id/questions (Review eligible & frozen questions before/during tournament)
+router.get("/admin/tournaments/:id/questions", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    if (!t) {
+      res.status(404).json({ error: "البطولة غير موجودة." });
+      return;
+    }
+
+    const prevUsed = await getPreviousTournamentUsedQuestions(t.track as "ar" | "en", t.id);
+    const poolRes = await buildFrozenRoundQuestions(
+      t.track as "ar" | "en",
+      t.scopeType,
+      t.scopeUnit,
+      t.scopeLesson,
+      5000,
+      prevUsed.usedIds,
+      prevUsed.usedPrompts,
+      { units: t.scopeUnits, lessons: t.scopeLessons },
+    );
+
+    const rounds = await db
+      .select({
+        id: tournamentRoundsTable.id,
+        roundCode: tournamentRoundsTable.roundCode,
+        status: tournamentRoundsTable.status,
+        questionSnapshot: tournamentRoundsTable.questionSnapshot,
+      })
+      .from(tournamentRoundsTable)
+      .where(eq(tournamentRoundsTable.tournamentId, t.id))
+      .orderBy(asc(tournamentRoundsTable.roundOrder));
+
+    const eligibleQuestions = poolRes.questions.map((q) => {
+      const pk = normalizeQuestionPrompt(String(q.prompt || ""));
+      const wasUsedBefore =
+        (q.questionBankId ? prevUsed.usedIds.has(q.questionBankId) : false) ||
+        (pk ? prevUsed.usedPrompts.has(pk) : false);
+      return {
+        questionBankId: q.questionBankId,
+        unit: q.unit,
+        lesson: q.lesson,
+        questionType: q.questionType,
+        prompt: q.prompt,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        explanation: q.explanation,
+        wasUsedBefore,
+      };
+    });
+
+    res.json({
+      tournamentId: t.id,
+      title: t.title,
+      track: t.track,
+      scopeType: t.scopeType,
+      scopeUnit: t.scopeUnit,
+      totalEligible: poolRes.availableCount,
+      freshCount: eligibleQuestions.filter((q) => !q.wasUsedBefore).length,
+      previouslyUsedCount: eligibleQuestions.filter((q) => q.wasUsedBefore).length,
+      rounds: rounds.map((r) => ({
+        id: r.id,
+        roundCode: r.roundCode,
+        roundNameAr: getRoundDisplayNameAr(r.roundCode as TournamentRoundCode),
+        status: r.status,
+        questions: r.questionSnapshot || [],
+      })),
+      questions: eligibleQuestions,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/admin/tournaments/:id/questions/:questionBankId (Edit question in bank + active/pending round snapshots)
+router.patch("/admin/tournaments/:id/questions/:questionBankId", requireAdmin, async (req, res, next) => {
+  try {
+    await ensureTournamentTables();
+    const id = Number(req.params.id);
+    const qId = Number(req.params.questionBankId);
+    if (!Number.isInteger(id) || !Number.isInteger(qId) || qId <= 0) {
+      res.status(400).json({ error: "معرّف غير صالح." });
+      return;
+    }
+
+    const [t] = await db.select().from(tournamentsTable).where(eq(tournamentsTable.id, id)).limit(1);
+    const [qbRow] = await db.select().from(questionBankTable).where(eq(questionBankTable.id, qId)).limit(1);
+    if (!t || !qbRow) {
+      res.status(404).json({ error: "البطولة أو السؤال غير موجود." });
+      return;
+    }
+
+    const prompt = String(req.body?.prompt || "").trim();
+    const options = Array.isArray(req.body?.options)
+      ? req.body.options.map((o: unknown) => String(o || "").trim()).filter(Boolean)
+      : [];
+    const correctIndex = Number(req.body?.correctIndex);
+    const explanation = String(req.body?.explanation || "").trim();
+
+    if (prompt.length < 5 || options.length < 2 || !Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= options.length) {
+      res.status(400).json({ error: "تأكد من كتابة نص السؤال، وجود اختيارين على الأقل، وتحديد رقم الإجابة الصحيحة." });
+      return;
+    }
+
+    const oldJson = (qbRow.question || {}) as Record<string, unknown>;
+    const updatedJson = {
+      ...oldJson,
+      prompt,
+      question: prompt,
+      options,
+      correctIndex,
+      correctAnswer: options[correctIndex],
+      explanation,
+    };
+
+    await db
+      .update(questionBankTable)
+      .set({ question: updatedJson as any, updatedAt: new Date() })
+      .where(eq(questionBankTable.id, qId));
+
+    // Also update frozen snapshots in any non-completed round of this tournament
+    const rounds = await db
+      .select()
+      .from(tournamentRoundsTable)
+      .where(eq(tournamentRoundsTable.tournamentId, t.id));
+    for (const r of rounds) {
+      if (r.status === "completed") continue;
+      const snap = r.questionSnapshot || [];
+      let changed = false;
+      const nextSnap = snap.map((item) => {
+        if (item.questionBankId !== qId) return item;
+        changed = true;
+        return {
+          ...item,
+          prompt,
+          options,
+          correctIndex,
+          explanation,
+        };
+      });
+      if (changed) {
+        await db
+          .update(tournamentRoundsTable)
+          .set({ questionSnapshot: nextSnap })
+          .where(eq(tournamentRoundsTable.id, r.id));
+      }
+    }
+
+    invalidateTournamentCache(t.id);
+    await db.insert(tournamentAuditLogsTable).values({
+      tournamentId: t.id,
+      actorType: "admin",
+      action: "edit_tournament_question",
+      metadata: { questionBankId: qId },
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // GET /api/admin/tournaments/:id/monitor (Live Admin Monitoring)
 router.get("/admin/tournaments/:id/monitor", requireAdmin, async (req, res, next) => {
