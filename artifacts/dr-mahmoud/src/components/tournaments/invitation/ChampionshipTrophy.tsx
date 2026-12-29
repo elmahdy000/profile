@@ -1,53 +1,42 @@
 export function ChampionshipTrophy() {
   return (
-    <div className="relative mx-auto w-[220px] h-[220px] sm:w-[290px] sm:h-[290px] lg:w-[330px] lg:h-[330px] flex items-center justify-center select-none">
-      {/* Soft atmospheric gold stadium glow (behind trophy) */}
+    <div className="relative mx-auto w-[230px] h-[230px] sm:w-[290px] sm:h-[290px] lg:w-[330px] lg:h-[330px] flex items-center justify-center select-none">
+      {/* Dark atmospheric stadium pedestal aura (also ensures contrast in light mode) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-4 rounded-full opacity-80 dark:opacity-100"
+        className="pointer-events-none absolute inset-3 rounded-full"
         style={{
           background:
-            "radial-gradient(circle at 50% 45%, rgba(255, 184, 0, 0.24) 0%, rgba(37, 99, 235, 0.10) 48%, transparent 74%)",
+            "radial-gradient(circle at 50% 52%, rgba(255, 184, 0, 0.28) 0%, rgba(11, 21, 41, 0.45) 45%, transparent 74%)",
         }}
       />
 
-      {/* Subtle volumetric beam */}
+      {/* Soft overhead stadium rim beam */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-6 inset-x-10 h-28 blur-2xl opacity-40"
+        className="pointer-events-none absolute -top-4 inset-x-10 h-24 blur-2xl opacity-55"
         style={{
           background:
-            "linear-gradient(180deg, rgba(255, 224, 154, 0.32) 0%, transparent 100%)",
+            "linear-gradient(180deg, rgba(255, 224, 154, 0.36) 0%, transparent 100%)",
         }}
       />
 
-      {/* Minimal floating gold particles */}
-      <span
+      {/* Ground reflection shadow under marble pedestal */}
+      <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-8 right-10 h-1.5 w-1.5 rounded-full bg-[#FFE09A]/75"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-16 left-8 h-1 w-1 rounded-full bg-[#FFB800]/70"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-14 right-8 h-1 w-1 rounded-full bg-[#FFE09A]/60"
+        className="pointer-events-none absolute bottom-3 inset-x-12 h-5 rounded-full blur-md bg-black/55 dark:bg-black/75"
       />
 
-      {/* Trophy asset with gentle float animation */}
-      <div className="relative z-10 rounded-[28px] p-2 bg-[#0B1529]/90 dark:bg-[#0B1529]/60 border border-[#FFB800]/25 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] animate-[trophyFloat_6s_ease-in-out_infinite] motion-reduce:animate-none">
-        <img
-          src="/images/tournaments/champions-trophy.webp"
-          alt="كأس بطولة ساحة الأبطال الذهبي"
-          width={310}
-          height={310}
-          fetchPriority="high"
-          className="w-[196px] h-[196px] sm:w-[260px] sm:h-[260px] lg:w-[296px] lg:h-[296px] rounded-[22px] object-cover"
-        />
-      </div>
+      {/* Transparent 3D coding laurel trophy floating cleanly without a square box */}
+      <img
+        src="/images/tournaments/coding-laurel-trophy.webp"
+        alt="كأس بطولة البرمجة الذهبي مع أوراق الغار"
+        width={320}
+        height={320}
+        fetchPriority="high"
+        className="relative z-10 w-[210px] h-[210px] sm:w-[270px] sm:h-[270px] lg:w-[310px] lg:h-[310px] object-contain drop-shadow-[0_18px_36px_rgba(0,0,0,0.55)] animate-[trophyFloat_6s_ease-in-out_infinite] motion-reduce:animate-none"
+      />
 
-      {/* Inline keyframes for subtle 5px float without global CSS edits */}
       <style>{`
         @keyframes trophyFloat {
           0%, 100% { transform: translateY(0px); }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 
 interface TournamentCountdownProps {
@@ -75,31 +75,36 @@ export function TournamentCountdown({
     >
       <div className="flex items-center justify-center sm:justify-start gap-2 mb-3">
         <Clock className="h-4 w-4 text-amber-600 dark:text-[#FFB800]" aria-hidden="true" />
-        <h2 className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-[#FFE09A]">
+        <h2 className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-[#F8FAFC]">
           {heading}
         </h2>
       </div>
 
-      {/* LTR sequence for numeric countdown units without layout shifts */}
+      {/* LTR sequence for numeric countdown units with subtle colon separators */}
       <div
         dir="ltr"
         aria-live="off"
-        className={`grid gap-2.5 sm:gap-3 ${
-          units.length === 4 ? "grid-cols-4" : "grid-cols-3"
-        }`}
+        className="flex items-center justify-center gap-1.5 sm:gap-2.5"
       >
-        {units.map((u) => (
-          <div
-            key={u.label}
-            className="rounded-xl border border-amber-500/20 dark:border-[#FFB800]/24 bg-slate-50 dark:bg-[#111D35] px-2 py-3 sm:py-3.5 text-center"
-          >
-            <div className="text-2xl sm:text-4xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-[#F8FAFC] leading-none">
-              {u.value}
+        {units.map((u, idx) => (
+          <Fragment key={u.label}>
+            <div className="flex-1 min-w-0 rounded-xl border border-amber-500/20 dark:border-[#FFB800]/24 bg-slate-50 dark:bg-[#111D35] px-2 py-3 sm:py-3.5 text-center">
+              <div className="text-2xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-amber-600 dark:text-[#FFB800] leading-none">
+                {u.value}
+              </div>
+              <div className="mt-1.5 text-[11px] sm:text-xs font-medium text-slate-500 dark:text-[#94A3B8]">
+                {u.label}
+              </div>
             </div>
-            <div className="mt-1.5 text-[11px] sm:text-xs font-medium text-slate-500 dark:text-[#94A3B8]">
-              {u.label}
-            </div>
-          </div>
+            {idx < units.length - 1 && (
+              <span
+                aria-hidden="true"
+                className="text-lg sm:text-2xl font-bold text-slate-300 dark:text-white/30 pb-4 shrink-0"
+              >
+                :
+              </span>
+            )}
+          </Fragment>
         ))}
       </div>
     </section>
