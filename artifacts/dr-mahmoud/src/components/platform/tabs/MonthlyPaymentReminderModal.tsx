@@ -52,7 +52,7 @@ export function MonthlyPaymentReminderModal({
     }
   }, [student.paymentStatus, forceOpen]);
 
-  if (!isOpen || student.paymentStatus === "paid") {
+  if (!isOpen || (!forceOpen && student.paymentStatus === "paid")) {
     return null;
   }
 
@@ -129,7 +129,7 @@ export function MonthlyPaymentReminderModal({
             </div>
             <div>
               <span className="inline-block rounded-full bg-white/25 px-2.5 py-0.5 text-[10px] font-black tracking-wide">
-                شهر أكتوبر 2026 📅
+                تجديد الاشتراك الشهري 📅
               </span>
               <h3 className="mt-1 text-lg font-black sm:text-xl">
                 {isPendingReview ? "إيصال الدفع قيد المراجعة ⏳" : "تنبيه بدء اشتراك الشهر الجديد 💳"}
