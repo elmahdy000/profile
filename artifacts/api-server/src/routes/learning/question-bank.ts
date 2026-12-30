@@ -3202,5 +3202,249 @@ setTimeout(() => {
   void repairTruncatedQuestions();
 }, 2000);
 
+function tokenizeArabicOrEn(text: string): Set<string> {
+  return new Set(
+    String(text || "")
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, "")
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 1)
+  );
+}
+
+function scoreOptimalMcq(options: string[]): number {
+  if (!Array.isArray(options) || options.length < 2) return 0;
+  const trivialRegex = /(جميع ما سبق|كل ما سبق|لا شيء مما سبق|أ و ب|أ، ب)/i;
+  let penalty = 0;
+  for (const opt of options) {
+    if (trivialRegex.test(opt)) penalty += 0.35;
+  }
+
+  const tokenSets = options.map((o) => tokenizeArabicOrEn(o));
+  let pairJaccardSum = 0;
+  let pairs = 0;
+  for (let i = 0; i < tokenSets.length; i++) {
+    for (let j = i + 1; j < tokenSets.length; j++) {
+      const a = tokenSets[i];
+      const b = tokenSets[j];
+      if (a.size === 0 && b.size === 0) continue;
+      let inter = 0;
+      for (const t of a) if (b.has(t)) inter++;
+      const union = a.size + b.size - inter;
+      pairJaccardSum += union > 0 ? inter / union : 0;
+      pairs++;
+    }
+  }
+  const avgJaccard = pairs > 0 ? pairJaccardSum / pairs : 0;
+
+  const lengths = options.map((o) => String(o || "").trim().length);
+  const avgLen = lengths.reduce((s, v) => s + v, 0) / Math.max(1, lengths.length);
+  const variance = lengths.reduce((s, v) => s + Math.pow(v - avgLen, 2), 0) / Math.max(1, lengths.length);
+  const lenUniformity = avgLen > 0 ? Math.max(0, 1 - Math.sqrt(variance) / (avgLen * 1.5)) : 0;
+
+  return avgJaccard * 2.2 + lenUniformity * 0.8 - penalty;
+}
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function dealDisjointByLessons<T extends { lesson: string }>(
+  pool: T[],
+  modelCount: number,
+  perModelCount: number,
+  preferOrder: boolean
+): T[][] {
+  const models: T[][] = Array.from({ length: modelCount }, () => []);
+  if (perModelCount <= 0 || pool.length === 0) return models;
+
+  const byLesson = new Map<string, T[]>();
+  for (const item of pool) {
+    const key = String(item.lesson || "عام").trim() || "عام";
+    const list = byLesson.get(key) || [];
+    list.push(item);
+    byLesson.set(key, list);
+  }
+
+  const lessonKeys = Array.from(byLesson.keys()).sort((a, b) => parseLessonSortOrder(a) - parseLessonSortOrder(b));
+  for (const k of lessonKeys) {
+    const items = byLesson.get(k)!;
+    if (!preferOrder) byLesson.set(k, shuffleArray(items));
+  }
+
+  // Build a round-robin flat queue across lessons so every model covers all lessons evenly
+  const interleaved: T[] = [];
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const k of lessonKeys) {
+      const list = byLesson.get(k)!;
+      if (list.length > 0) {
+        interleaved.push(list.shift()!);
+        remaining = true;
+      }
+    }
+  }
+
+  // Deal round-robin across models so every model gets balanced lessons & optimal-tier questions without ANY overlap
+  let idx = 0;
+  for (let slot = 0; slot < perModelCount; slot++) {
+    for (let m = 0; m < modelCount; m++) {
+      if (idx >= interleaved.length) break;
+      models[m].push(interleaved[idx++]);
+    }
+  }
+  return models;
+}
+
+router.post("/admin/learning/test-bank/generate-models", requireAdmin, async (req, res) => {
+  try {
+    const unit = String(req.body?.unit || "").trim();
+    const stage = String(req.body?.stage || "").trim();
+    const modelCount = Math.max(1, Math.min(10, Number(req.body?.modelCount ?? 2) || 2));
+    const mcqCount = Math.max(0, Math.min(150, Number(req.body?.mcqCount ?? 0) || 0));
+    const tfCount = Math.max(0, Math.min(150, Number(req.body?.tfCount ?? 0) || 0));
+    const essayCount = Math.max(0, Math.min(100, Number(req.body?.essayCount ?? 0) || 0));
+    const preferOptimal = req.body?.preferOptimal !== false;
+
+    if (!unit) {
+      return res.status(400).json({ error: "يرجى تحديد الوحدة أولاً" });
+    }
+    if (mcqCount + tfCount + essayCount === 0) {
+      return res.status(400).json({ error: "يرجى تحديد عدد الأسئلة لنوع واحد على الأقل" });
+    }
+
+    const qbWhere = stage
+      ? and(eq(questionBankTable.unit, unit), eq(questionBankTable.stage, stage))
+      : eq(questionBankTable.unit, unit);
+    const essayWhere = stage
+      ? and(eq(essayQuestionBankTable.unit, unit), eq(essayQuestionBankTable.stage, stage))
+      : eq(essayQuestionBankTable.unit, unit);
+
+    const [qbRows, essayRows] = await Promise.all([
+      db.select().from(questionBankTable).where(qbWhere),
+      essayCount > 0 ? db.select().from(essayQuestionBankTable).where(essayWhere) : Promise.resolve([]),
+    ]);
+
+    const seenPrompts = new Set<string>();
+    type NormalizedOut = {
+      id: string;
+      type: "MCQ" | "TRUE_FALSE" | "ESSAY";
+      statement: string;
+      prompt: string;
+      options: { text: string; isCorrect: boolean; id: number }[];
+      answer: string;
+      correctAnswer: string;
+      modelAnswer?: string;
+      explanation: string;
+      translation: string;
+      unit: string;
+      lesson: string;
+      enabled: boolean;
+      _score?: number;
+    };
+
+    const mcqPool: NormalizedOut[] = [];
+    const tfPool: NormalizedOut[] = [];
+
+    for (const row of qbRows) {
+      const q = row.question as any;
+      if (!q || !isCompleteValidQuestion(q)) continue;
+      const rawPrompt = String(q.prompt || "").trim();
+      const norm = normalizeQuestionPrompt(rawPrompt);
+      if (!norm || seenPrompts.has(norm)) continue;
+      seenPrompts.add(norm);
+
+      const opts: string[] = Array.isArray(q.options) ? q.options.map((o: any) => String(o || "").trim()).filter(Boolean) : [];
+      const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
+      const isTf = q.questionType === "true_false" || (opts.length === 2 && /^(صح|خطأ|true|false)/i.test(opts[0] || ""));
+
+      const normItem: NormalizedOut = {
+        id: `bank-${row.id}`,
+        type: isTf ? "TRUE_FALSE" : "MCQ",
+        statement: rawPrompt,
+        prompt: rawPrompt,
+        options: opts.map((text, i) => ({ text, isCorrect: i === correctIdx, id: i })),
+        answer: opts[correctIdx] || String(q.correctAnswer || ""),
+        correctAnswer: opts[correctIdx] || String(q.correctAnswer || ""),
+        explanation: String(q.explanation || ""),
+        translation: String(row.translation || ""),
+        unit: String(row.unit || unit),
+        lesson: String(row.lesson || ""),
+        enabled: true,
+        _score: isTf ? 0 : scoreOptimalMcq(opts) + Math.random() * 0.25,
+      };
+
+      if (isTf) tfPool.push(normItem);
+      else mcqPool.push(normItem);
+    }
+
+    if (preferOptimal) {
+      mcqPool.sort((a, b) => (b._score || 0) - (a._score || 0));
+    }
+
+    const essayPool: NormalizedOut[] = [];
+    for (const row of essayRows) {
+      const rawPrompt = String(row.prompt || "").trim();
+      const norm = normalizeQuestionPrompt(rawPrompt);
+      if (!norm || seenPrompts.has(norm)) continue;
+      seenPrompts.add(norm);
+      const modelAns = String(row.modelAnswer || "").trim();
+      essayPool.push({
+        id: `essay-${row.id}`,
+        type: "ESSAY",
+        statement: rawPrompt,
+        prompt: rawPrompt,
+        options: [],
+        answer: modelAns,
+        correctAnswer: modelAns,
+        modelAnswer: modelAns,
+        explanation: String(row.explanation || ""),
+        translation: String(row.translation || ""),
+        unit: String(row.unit || unit),
+        lesson: String(row.lesson || ""),
+        enabled: true,
+      });
+    }
+
+    const mcqModels = dealDisjointByLessons(mcqPool, modelCount, mcqCount, preferOptimal);
+    const tfModels = dealDisjointByLessons(tfPool, modelCount, tfCount, false);
+    const essayModels = dealDisjointByLessons(essayPool, modelCount, essayCount, false);
+
+    const models = Array.from({ length: modelCount }, (_, idx) => {
+      const mcqs = mcqModels[idx].map(({ _score, ...rest }) => rest);
+      const tfs = tfModels[idx].map(({ _score, ...rest }) => rest);
+      const essays = essayModels[idx].map(({ _score, ...rest }) => rest);
+      const combined = [...mcqs, ...tfs, ...essays];
+      const warnings: string[] = [];
+      if (mcqs.length < mcqCount) warnings.push(`متاح ${mcqs.length} اختياري فقط لهذا النموذج`);
+      if (tfs.length < tfCount) warnings.push(`متاح ${tfs.length} صح/خطأ فقط لهذا النموذج`);
+      if (essays.length < essayCount) warnings.push(`متاح ${essays.length} مقالي فقط لهذا النموذج`);
+      return {
+        modelIndex: idx + 1,
+        title: `نموذج (${idx + 1})`,
+        questions: combined,
+        counts: { mcq: mcqs.length, tf: tfs.length, essay: essays.length, total: combined.length },
+        warnings,
+      };
+    });
+
+    return res.json({
+      unit,
+      available: { mcq: mcqPool.length, tf: tfPool.length, essay: essayPool.length },
+      models,
+    });
+  } catch (error) {
+    console.error("[generate-models error]", error);
+    return res.status(500).json({ error: "تعذر توليد النماذج" });
+  }
+});
+
 export default router;
 

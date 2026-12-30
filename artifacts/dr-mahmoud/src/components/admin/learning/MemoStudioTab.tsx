@@ -982,6 +982,23 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({});
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
 
+  // Multi-Model Disjoint Exam Generator State
+  const [genUnit, setGenUnit] = useState<string>("");
+  const [genModelCount, setGenModelCount] = useState<number>(5);
+  const [genMcqCount, setGenMcqCount] = useState<number>(50);
+  const [genTfCount, setGenTfCount] = useState<number>(0);
+  const [genEssayCount, setGenEssayCount] = useState<number>(10);
+  const [genPreferOptimal, setGenPreferOptimal] = useState<boolean>(true);
+  const [generatingModels, setGeneratingModels] = useState<boolean>(false);
+  const [generatedModels, setGeneratedModels] = useState<Array<{
+    modelIndex: number;
+    title: string;
+    questions: NormalizedQuestion[];
+    counts: { mcq: number; tf: number; essay: number; total: number };
+    warnings?: string[];
+  }>>([]);
+  const [activeModelIdx, setActiveModelIdx] = useState<number>(0);
+
   // Question editing modal & creation
   const [editingQuestion, setEditingQuestion] = useState<{
     index: number;
@@ -1134,6 +1151,108 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       });
     }
   }, [stageUnits]);
+
+  useEffect(() => {
+    if (stageUnits.length > 0 && (!genUnit || !stageUnits.some((u: any) => u.unit === genUnit))) {
+      setGenUnit(stageUnits[0].unit);
+    }
+  }, [stageUnits, genUnit]);
+
+  const handleGenerateModels = async () => {
+    const unitToUse = genUnit || stageUnits[0]?.unit || "";
+    if (!unitToUse) {
+      toast({ title: "اختر الوحدة أولاً", variant: "destructive" });
+      return;
+    }
+    if (genMcqCount + genTfCount + genEssayCount === 0) {
+      toast({ title: "حدد عدد الأسئلة لنوع واحد على الأقل", variant: "destructive" });
+      return;
+    }
+    setGeneratingModels(true);
+    try {
+      const res = await adminApi<{
+        unit: string;
+        available: { mcq: number; tf: number; essay: number };
+        models: Array<{
+          modelIndex: number;
+          title: string;
+          questions: any[];
+          counts: { mcq: number; tf: number; essay: number; total: number };
+          warnings?: string[];
+        }>;
+      }>("/api/admin/learning/test-bank/generate-models", {
+        method: "POST",
+        body: JSON.stringify({
+          unit: unitToUse,
+          stage: selectedStageName || undefined,
+          modelCount: genModelCount,
+          mcqCount: genMcqCount,
+          tfCount: genTfCount,
+          essayCount: genEssayCount,
+          preferOptimal: genPreferOptimal,
+        }),
+      });
+      const normalizedModels = (res.models || []).map((m) => ({
+        ...m,
+        questions: (m.questions || []).map(normalizeQuestion),
+      }));
+      if (normalizedModels.length === 0 || normalizedModels[0].questions.length === 0) {
+        toast({ title: "لا توجد أسئلة كافية في هذه الوحدة", variant: "destructive" });
+        return;
+      }
+      setGeneratedModels(normalizedModels);
+      setActiveModelIdx(0);
+      setQuestions(normalizedModels[0].questions);
+      setSettings((s) => ({
+        ...s,
+        subHeaderText: `${unitToUse} — ${normalizedModels[0].title}`,
+      }));
+      setPageIndex(0);
+      const warnCount = normalizedModels.reduce((acc, m) => acc + (m.warnings?.length || 0), 0);
+      toast({
+        title: `تم توليد ${normalizedModels.length} نماذج مختلفة كلياً ✅`,
+        description: warnCount > 0
+          ? `متاح بالبنك: ${res.available.mcq} اختياري • ${res.available.tf} صح/خطأ • ${res.available.essay} مقالي`
+          : `كل نموذج يحتوي ${normalizedModels[0].questions.length} سؤال بدون أي تكرار بين النماذج`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "تعذر توليد النماذج",
+        description: err?.message || "حدث خطأ أثناء التوليد",
+        variant: "destructive",
+      });
+    } finally {
+      setGeneratingModels(false);
+    }
+  };
+
+  const handleSwitchGeneratedModel = (targetIdx: number) => {
+    if (targetIdx < 0 || targetIdx >= generatedModels.length || targetIdx === activeModelIdx) return;
+    const updatedModels = generatedModels.map((m, idx) =>
+      idx === activeModelIdx
+        ? {
+            ...m,
+            questions: [...questions],
+            counts: {
+              mcq: questions.filter((q) => q.type === "MCQ").length,
+              tf: questions.filter((q) => q.type === "TRUE_FALSE").length,
+              essay: questions.filter((q) => q.type === "ESSAY").length,
+              total: questions.length,
+            },
+          }
+        : m
+    );
+    setGeneratedModels(updatedModels);
+    setActiveModelIdx(targetIdx);
+    const nextModel = updatedModels[targetIdx];
+    setQuestions(nextModel.questions);
+    const unitLabel = genUnit || nextModel.questions[0]?.unit || "";
+    setSettings((s) => ({
+      ...s,
+      subHeaderText: unitLabel ? `${unitLabel} — ${nextModel.title}` : nextModel.title,
+    }));
+    setPageIndex(0);
+  };
 
   // Sync lessonAllocations with selectedLessons
   useEffect(() => {
@@ -3895,6 +4014,110 @@ ${htmlChunks.join("")}
               {/* Source A: CURRICULUM QUESTION BANK */}
               {contentSourceTab === "curriculum" && (
                 <div className="space-y-3.5">
+                  {/* Fast Multi-Model Disjoint Exam Generator */}
+                  <div className="p-3 rounded-xl border border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-background to-primary/5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
+                        <span className="text-xs font-black text-foreground">توليد نماذج امتحانات مختلفة كلياً</span>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        بدون أي تكرار
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-muted-foreground block">اختر الوحدة</label>
+                      <select
+                        value={genUnit}
+                        onChange={(e) => setGenUnit(e.target.value)}
+                        className="w-full h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      >
+                        {stageUnits.length === 0 ? (
+                          <option value="">جاري تحميل الوحدات...</option>
+                        ) : (
+                          stageUnits.map((u: any) => (
+                            <option key={u.unit} value={u.unit}>
+                              {u.unit} ({u.totalQuestions || 0} أسئلة + {u.totalEssays || 0} مقالي)
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-muted-foreground block mb-0.5">عدد النماذج</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={genModelCount}
+                          onChange={(e) => setGenModelCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                          className="w-full h-8 px-2 rounded-lg border border-border bg-background text-xs font-mono font-bold text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-muted-foreground block mb-0.5">اختياري</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={150}
+                          value={genMcqCount}
+                          onChange={(e) => setGenMcqCount(Math.max(0, Math.min(150, Number(e.target.value) || 0)))}
+                          className="w-full h-8 px-2 rounded-lg border border-border bg-background text-xs font-mono font-bold text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-muted-foreground block mb-0.5">صح / خطأ</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={150}
+                          value={genTfCount}
+                          onChange={(e) => setGenTfCount(Math.max(0, Math.min(150, Number(e.target.value) || 0)))}
+                          className="w-full h-8 px-2 rounded-lg border border-border bg-background text-xs font-mono font-bold text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-muted-foreground block mb-0.5">مقالي</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={genEssayCount}
+                          onChange={(e) => setGenEssayCount(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                          className="w-full h-8 px-2 rounded-lg border border-border bg-background text-xs font-mono font-bold text-center"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={genPreferOptimal}
+                          onChange={(e) => setGenPreferOptimal(e.target.checked)}
+                          className="rounded border-border accent-amber-500"
+                        />
+                        <span>أولوية أسئلة الاختيار الأمثل (إجابات متقاربة)</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={generatingModels || !genUnit}
+                        onClick={handleGenerateModels}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black shadow-sm transition cursor-pointer shrink-0"
+                      >
+                        {generatingModels ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>{generatingModels ? "جاري التوليد..." : "توليد النماذج الآن"}</span>
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Compact Hierarchical Filter Controls */}
                   <div className="space-y-2 p-3 bg-muted/40 rounded-xl border border-border">
                     {/* Grade Selector */}
@@ -6192,6 +6415,54 @@ ${htmlChunks.join("")}
               </div>
             </div>
           </div>
+
+          {/* Multi-Model Switcher Bar (when disjoint models were generated) */}
+          {generatedModels.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-xl">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1">
+                  النماذج المولّدة:
+                </span>
+                {generatedModels.map((m, idx) => {
+                  const isActive = idx === activeModelIdx;
+                  return (
+                    <button
+                      key={m.modelIndex}
+                      type="button"
+                      onClick={() => handleSwitchGeneratedModel(idx)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+                        isActive
+                          ? "bg-amber-600 text-white shadow-sm"
+                          : "bg-background text-foreground border border-border hover:border-amber-500/60"
+                      }`}
+                    >
+                      {m.title} ({isActive ? questions.length : m.questions.length})
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveStep("step4_questions")}
+                  className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-black transition cursor-pointer"
+                >
+                  تعديل / تبديل الأسئلة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGeneratedModels([]);
+                    setActiveModelIdx(0);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-muted hover:bg-destructive/10 hover:text-destructive text-[11px] font-bold text-muted-foreground transition cursor-pointer"
+                  title="إخفاء شريط النماذج"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Rendered Scaled A4 Document Canvas */}
           <div
