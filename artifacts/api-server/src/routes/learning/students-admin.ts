@@ -762,12 +762,12 @@ router.patch("/admin/students/:id", requireAdmin, async (req, res, next) => {
     if (req.body.paymentStatus === "paid") {
       await db
         .update(studentNotificationsTable)
-        .set({ isRead: true })
+        .set({ readAt: new Date() })
         .where(
           and(
             eq(studentNotificationsTable.studentId, id),
             eq(studentNotificationsTable.type, "payment_reminder"),
-            eq(studentNotificationsTable.isRead, false),
+            isNull(studentNotificationsTable.readAt),
           ),
         );
     }

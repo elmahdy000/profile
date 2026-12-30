@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, lte, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import {
   db,
   monthlySubscriptionsTable,
@@ -168,12 +168,12 @@ router.post("/admin/subscriptions/:id/mark-paid", requireAdmin, async (req, res,
     // Clear any pending payment_reminder notifications for this student
     await db
       .update(studentNotificationsTable)
-      .set({ isRead: true })
+      .set({ readAt: new Date() })
       .where(
         and(
           eq(studentNotificationsTable.studentId, subscription.studentId),
           eq(studentNotificationsTable.type, "payment_reminder"),
-          eq(studentNotificationsTable.isRead, false),
+          isNull(studentNotificationsTable.readAt),
         ),
       );
 
@@ -237,12 +237,12 @@ router.post("/admin/subscriptions/:id/mark-overdue", requireAdmin, async (req, r
     // Clear any pending payment_reminder notifications for this student
     await db
       .update(studentNotificationsTable)
-      .set({ isRead: true })
+      .set({ readAt: new Date() })
       .where(
         and(
           eq(studentNotificationsTable.studentId, subscription.studentId),
           eq(studentNotificationsTable.type, "payment_reminder"),
-          eq(studentNotificationsTable.isRead, false),
+          isNull(studentNotificationsTable.readAt),
         ),
       );
 
