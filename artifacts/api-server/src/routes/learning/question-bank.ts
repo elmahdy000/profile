@@ -3356,6 +3356,7 @@ router.post("/admin/learning/test-bank/generate-models", requireAdmin, async (re
     for (const row of qbRows) {
       const q = row.question as any;
       if (!q || !isCompleteValidQuestion(q)) continue;
+      if (q.questionType === "matching" || q.questionType === "match") continue;
       const rawPrompt = String(q.prompt || "").trim();
       const norm = normalizeQuestionPrompt(rawPrompt);
       if (!norm || seenPrompts.has(norm)) continue;

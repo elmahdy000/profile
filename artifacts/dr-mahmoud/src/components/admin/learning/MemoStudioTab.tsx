@@ -1205,9 +1205,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       setQuestions(normalizedModels[0].questions);
       setSettings((s) => ({
         ...s,
+        examModelVariant: "none",
         subHeaderText: `${unitToUse} — ${normalizedModels[0].title}`,
       }));
       setPageIndex(0);
+      setMobileWorkspaceTab("preview");
       const warnCount = normalizedModels.reduce((acc, m) => acc + (m.warnings?.length || 0), 0);
       toast({
         title: `تم توليد ${normalizedModels.length} نماذج مختلفة كلياً ✅`,
@@ -1577,6 +1579,11 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
   }, [questions, settings.examModelVariant]);
 
   const modelBadgeText = useMemo(() => {
+    if (generatedModels.length > 0 && generatedModels[activeModelIdx]) {
+      return settings.contentDir === "rtl"
+        ? generatedModels[activeModelIdx].title
+        : `Model (${generatedModels[activeModelIdx].modelIndex})`;
+    }
     const v = settings.examModelVariant || "none";
     if (v === "none") return "";
     const isRtl = settings.contentDir === "rtl";
@@ -1588,7 +1595,7 @@ export const MemoStudioTab: React.FC<MemoStudioTabProps> = ({
       E: "نموذج (هـ)",
     };
     return isRtl ? (arLabels[v] ?? `نموذج (${v})`) : `Model ${v}`;
-  }, [settings.examModelVariant, settings.contentDir]);
+  }, [generatedModels, activeModelIdx, settings.examModelVariant, settings.contentDir]);
 
   const arrangedQuestions = useMemo(() => {
     const shouldGroupByLesson = settings.groupByLesson !== false && (settings.examModelVariant || "none") === "none";
@@ -6418,49 +6425,61 @@ ${htmlChunks.join("")}
 
           {/* Multi-Model Switcher Bar (when disjoint models were generated) */}
           {generatedModels.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-xl">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1">
-                  النماذج المولّدة:
-                </span>
-                {generatedModels.map((m, idx) => {
-                  const isActive = idx === activeModelIdx;
-                  return (
-                    <button
-                      key={m.modelIndex}
-                      type="button"
-                      onClick={() => handleSwitchGeneratedModel(idx)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
-                        isActive
-                          ? "bg-amber-600 text-white shadow-sm"
-                          : "bg-background text-foreground border border-border hover:border-amber-500/60"
-                      }`}
-                    >
-                      {m.title} ({isActive ? questions.length : m.questions.length})
-                    </button>
-                  );
-                })}
+            <div className="bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-xl space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-black text-amber-800 dark:text-amber-300 ml-1">
+                    النماذج المولّدة:
+                  </span>
+                  {generatedModels.map((m, idx) => {
+                    const isActive = idx === activeModelIdx;
+                    return (
+                      <button
+                        key={m.modelIndex}
+                        type="button"
+                        onClick={() => handleSwitchGeneratedModel(idx)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+                          isActive
+                            ? "bg-amber-600 text-white shadow-sm"
+                            : "bg-background text-foreground border border-border hover:border-amber-500/60"
+                        }`}
+                      >
+                        {m.title} ({isActive ? questions.length : m.questions.length})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep("step4_questions")}
+                    className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-black transition cursor-pointer"
+                  >
+                    تعديل / تبديل الأسئلة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGeneratedModels([]);
+                      setActiveModelIdx(0);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-muted hover:bg-destructive/10 hover:text-destructive text-[11px] font-bold text-muted-foreground transition cursor-pointer"
+                    title="إخفاء شريط النماذج"
+                  >
+                    إغلاق
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveStep("step4_questions")}
-                  className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-[11px] font-black transition cursor-pointer"
-                >
-                  تعديل / تبديل الأسئلة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGeneratedModels([]);
-                    setActiveModelIdx(0);
-                  }}
-                  className="px-2 py-1 rounded-lg bg-muted hover:bg-destructive/10 hover:text-destructive text-[11px] font-bold text-muted-foreground transition cursor-pointer"
-                  title="إخفاء شريط النماذج"
-                >
-                  إغلاق
-                </button>
-              </div>
+              {generatedModels[activeModelIdx]?.warnings && generatedModels[activeModelIdx].warnings!.length > 0 && (
+                <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 flex flex-wrap gap-2">
+                  <span>تنبيه سعة البنك:</span>
+                  {generatedModels[activeModelIdx].warnings!.map((w, wi) => (
+                    <span key={wi} className="px-2 py-0.5 rounded bg-amber-500/15">
+                      {w}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
