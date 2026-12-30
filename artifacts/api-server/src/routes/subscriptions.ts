@@ -165,6 +165,18 @@ router.post("/admin/subscriptions/:id/mark-paid", requireAdmin, async (req, res,
       .where(eq(studentsTable.id, subscription.studentId))
       .returning();
 
+    // Clear any pending payment_reminder notifications for this student
+    await db
+      .update(studentNotificationsTable)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(studentNotificationsTable.studentId, subscription.studentId),
+          eq(studentNotificationsTable.type, "payment_reminder"),
+          eq(studentNotificationsTable.isRead, false),
+        ),
+      );
+
     // Notify student
     await db.insert(studentNotificationsTable).values({
       studentId: subscription.studentId,
@@ -221,6 +233,18 @@ router.post("/admin/subscriptions/:id/mark-overdue", requireAdmin, async (req, r
         updatedAt: new Date(),
       })
       .where(eq(studentsTable.id, updated.studentId));
+
+    // Clear any pending payment_reminder notifications for this student
+    await db
+      .update(studentNotificationsTable)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(studentNotificationsTable.studentId, subscription.studentId),
+          eq(studentNotificationsTable.type, "payment_reminder"),
+          eq(studentNotificationsTable.isRead, false),
+        ),
+      );
 
     // Notify student
     await db.insert(studentNotificationsTable).values({

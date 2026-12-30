@@ -7,6 +7,7 @@ import {
   CheckCheck,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   CreditCard,
   MapPin,
   Sparkles,
@@ -22,6 +23,7 @@ interface StudentNotificationsModalProps {
   onMarkOneRead: (notification: StudentNotification) => Promise<void> | void;
   onMarkAllRead: () => Promise<void> | void;
   onNavigateTab?: (tab: string) => void;
+  onOpenPayment?: () => void;
 }
 
 interface ParsedPodiumWinner {
@@ -128,6 +130,15 @@ function PodiumMedalBadge({ rank }: { rank: 1 | 2 | 3 }) {
 function getNotificationStyle(type?: string | null, title?: string) {
   const t = (type || "").toLowerCase();
   const ttl = (title || "").toLowerCase();
+  if (t === "payment_reminder" || ttl.includes("اشتراك الشهر")) {
+    return {
+      icon: Clock,
+      badge: "تذكير سداد الشهر",
+      color: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25",
+      actionLabel: "دفع / تفعيل الاشتراك",
+      targetTab: "__open_payment__",
+    };
+  }
   if (t === "tournament_guide" || ttl.includes("ساحة الأبطال") || ttl.includes("كأس التفوق")) {
     return {
       icon: Trophy,
@@ -206,6 +217,7 @@ export function StudentNotificationsModal({
   onMarkOneRead,
   onMarkAllRead,
   onNavigateTab,
+  onOpenPayment,
 }: StudentNotificationsModalProps) {
   const [busyId, setBusyId] = useState<number | "all" | null>(null);
 
@@ -561,7 +573,22 @@ export function StudentNotificationsModal({
                 </p>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1 pr-11">
-                  {meta.actionLabel && meta.targetTab && onNavigateTab && (
+                  {meta.actionLabel && meta.targetTab === "__open_payment__" && onOpenPayment && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => {
+                        void handleAckOne(item);
+                        onOpenPayment();
+                      }}
+                      className="h-8 px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span>{meta.actionLabel}</span>
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                  {meta.actionLabel && meta.targetTab && meta.targetTab !== "__open_payment__" && onNavigateTab && (
                     <Button
                       type="button"
                       size="sm"

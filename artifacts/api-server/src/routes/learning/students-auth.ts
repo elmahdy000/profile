@@ -18,6 +18,7 @@ import {
   requireStudent,
   STUDENT_COOKIE,
   getApprovedStudent,
+  getStudentRenewalStatus,
   getStudentAllowedCategories,
   canStudentAccessCategory,
   canStudentAccessContent,
@@ -645,8 +646,15 @@ router.get("/student/me", async (req, res, next) => {
       overallProgress = Math.round(totalProgressSum / studentAccessibleVideos.length);
     }
     const motivation = generateStudentMotivationMessage(student.name, overallProgress);
+    const renewal = await getStudentRenewalStatus(student);
 
-    res.json({ student: publicStudent(student), streak, overallProgress, motivation });
+    res.json({
+      student: publicStudent(student),
+      streak,
+      overallProgress,
+      motivation,
+      renewalWarning: renewal.warning,
+    });
   } catch (error) {
     next(error);
   }

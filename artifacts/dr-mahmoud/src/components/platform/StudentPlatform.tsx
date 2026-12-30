@@ -604,6 +604,91 @@ export function buildPlatformUrl(targetTab: PlatformTab): string {
   return `/platform/${targetTab}`;
 }
 
+interface RenewalWarningInfo {
+  active: boolean;
+  deadlineAt: string;
+  serverOffsetMs: number;
+}
+
+function MonthlyRenewalCountdownBanner({
+  deadlineAt,
+  serverOffsetMs,
+  onPayClick,
+  onExpire,
+}: {
+  deadlineAt: string;
+  serverOffsetMs: number;
+  onPayClick: () => void;
+  onExpire: () => void;
+}) {
+  const [remainingSec, setRemainingSec] = useState(() =>
+    Math.max(0, Math.floor((new Date(deadlineAt).getTime() - (Date.now() + serverOffsetMs)) / 1000)),
+  );
+
+  useEffect(() => {
+    let fired = false;
+    const tick = () => {
+      const sec = Math.max(
+        0,
+        Math.floor((new Date(deadlineAt).getTime() - (Date.now() + serverOffsetMs)) / 1000),
+      );
+      setRemainingSec(sec);
+      if (sec === 0 && !fired) {
+        fired = true;
+        onExpire();
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [deadlineAt, serverOffsetMs, onExpire]);
+
+  const hours = Math.floor(remainingSec / 3600);
+  const mins = Math.floor((remainingSec % 3600) / 60);
+  const secs = remainingSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  return (
+    <div
+      className="mb-5 rounded-2xl bg-gradient-to-l from-[#991B1B] via-[#B91C1C] to-[#DC2626] text-white border border-rose-400/40 shadow-[0_10px_28px_-10px_rgba(220,38,38,0.45)] px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+      dir="rtl"
+    >
+      <div className="flex items-center gap-3">
+        <span className="h-9 w-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+          <Clock className="h-4 w-4 text-white" />
+        </span>
+        <div>
+          <div className="text-xs sm:text-sm font-extrabold leading-snug">
+            باقي يومين على سداد اشتراك الشهر — سيتم إيقاف المنصة تلقائياً عند انتهاء العداد
+          </div>
+          <div className="text-[11px] text-rose-100 mt-0.5">
+            يختفي هذا التنبيه فوراً وتُفعَّل المنصة بمجرد تأكيد السكرتارية للدفع
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-2.5 self-end sm:self-center shrink-0">
+        <div
+          dir="ltr"
+          className="flex items-center gap-1 bg-black/30 border border-white/20 rounded-xl px-3 py-1.5 font-mono text-sm sm:text-base font-black tabular-nums tracking-wider"
+        >
+          <span>{pad(hours)}</span>
+          <span className="text-rose-200">:</span>
+          <span>{pad(mins)}</span>
+          <span className="text-rose-200">:</span>
+          <span>{pad(secs)}</span>
+        </div>
+        <button
+          type="button"
+          onClick={onPayClick}
+          className="px-3.5 py-2 rounded-xl bg-white text-[#991B1B] hover:bg-rose-50 text-xs font-black cursor-pointer transition shadow-xs"
+        >
+          تفاصيل الدفع
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function StudentPlatform() {
   const [location, setLocation] = useLocation();
   const tab = useMemo(() => resolveTabFromPath(location), [location]);
@@ -698,6 +783,7 @@ export function StudentPlatform() {
   const handleNotificationClickRef = useRef<(n: StudentNotification) => void>(() => {});
   const openNotificationsRef = useRef<() => void>(() => {});
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [renewalWarning, setRenewalWarning] = useState<RenewalWarningInfo | null>(null);
   const [eduLesson,setEduLesson]=useState<{unit?:string;lesson?:string}>();
   const openEduCoach=useCallback((unit?:string,lesson?:string)=>{
     setEduLesson({unit,lesson});
@@ -1800,9 +1886,24 @@ export function StudentPlatform() {
   submitQuizRef.current = submitQuiz;
 
   useEffect(() => {
-    api<{ student: Student | null }>("/api/student/me")
+    api<{
+      student: Student | null;
+      renewalWarning?: { active: boolean; deadlineAt: string; serverNow?: string } | null;
+    }>("/api/student/me")
       .then((r) => {
         setStudent(r.student);
+        if (r.renewalWarning?.active && r.renewalWarning.deadlineAt) {
+          const offset = r.renewalWarning.serverNow
+            ? new Date(r.renewalWarning.serverNow).getTime() - Date.now()
+            : 0;
+          setRenewalWarning({
+            active: true,
+            deadlineAt: r.renewalWarning.deadlineAt,
+            serverOffsetMs: offset,
+          });
+        } else {
+          setRenewalWarning(null);
+        }
         if (r.student?.accessCode) {
           localStorage.setItem("dr_mahmoud_student_code", r.student.accessCode.trim().toUpperCase());
         }
@@ -1973,7 +2074,24 @@ export function StudentPlatform() {
       if (document.visibilityState !== "visible") return;
       try {
         // Also check if student approval status, payment status, or enrolled courses updated from admin side
-        const meRes = await api<{ student: Student | null }>("/api/student/me").catch(() => null);
+        const meRes = await api<{
+          student: Student | null;
+          renewalWarning?: { active: boolean; deadlineAt: string; serverNow?: string } | null;
+        }>("/api/student/me").catch(() => null);
+        if (meRes) {
+          if (meRes.renewalWarning?.active && meRes.renewalWarning.deadlineAt) {
+            const offset = meRes.renewalWarning.serverNow
+              ? new Date(meRes.renewalWarning.serverNow).getTime() - Date.now()
+              : 0;
+            setRenewalWarning({
+              active: true,
+              deadlineAt: meRes.renewalWarning.deadlineAt,
+              serverOffsetMs: offset,
+            });
+          } else {
+            setRenewalWarning(null);
+          }
+        }
         if (meRes?.student) {
           const statusChanged = meRes.student.status !== student.status || meRes.student.paymentStatus !== student.paymentStatus;
           const oldCourses = [...(student.enrolledCourseIds ?? [])].sort().join(",");
@@ -2851,6 +2969,24 @@ export function StudentPlatform() {
             </div>
           </div>
           <div className="mx-auto max-w-[1440px] p-4 pb-8 sm:p-6 lg:p-8">
+            {renewalWarning?.active && !isUnpaid && !isTournamentGuest && (
+              <MonthlyRenewalCountdownBanner
+                deadlineAt={renewalWarning.deadlineAt}
+                serverOffsetMs={renewalWarning.serverOffsetMs}
+                onPayClick={() => setShowPaymentModal(true)}
+                onExpire={() => {
+                  api<{
+                    student: Student | null;
+                    renewalWarning?: { active: boolean; deadlineAt: string; serverNow?: string } | null;
+                  }>("/api/student/me")
+                    .then((r) => {
+                      if (r?.student) setStudent(r.student);
+                      if (!r?.renewalWarning?.active) setRenewalWarning(null);
+                    })
+                    .catch(() => {});
+                }}
+              />
+            )}
             {/* Minimal Clean PWA & Offline Push Notifications Banner */}
             {!dismissedPushBanner && ((isPushSupported && !isPushSubscribed) || !isStandalonePwa) && (
               <div className="mb-6 rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)]">
@@ -4445,6 +4581,7 @@ export function StudentPlatform() {
               onMarkOneRead={markNotificationRead}
               onMarkAllRead={markAllNotificationsRead}
               onNavigateTab={(targetTab) => setTab(targetTab as any)}
+              onOpenPayment={() => setShowPaymentModal(true)}
             />
           )}
         {student && (

@@ -1,10 +1,91 @@
 import { createHash } from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import { and, eq, gt, ne, sql } from "drizzle-orm";
-import { db, studentSessionsTable, studentsTable } from "@workspace/db";
+import { db, siteSettingsTable, studentSessionsTable, studentsTable } from "@workspace/db";
 import { getAcademicStageDimensions } from "../lib/academic-stages";
 
 export const STUDENT_COOKIE = "student_session";
+
+export interface MonthlyRenewalGraceConfig {
+  active: boolean;
+  startedAt: string;
+  deadlineAt: string;
+}
+
+let cachedRenewalGrace: { value: MonthlyRenewalGraceConfig | null; expiresAt: number } = {
+  value: null,
+  expiresAt: 0,
+};
+
+export async function getMonthlyRenewalGraceConfig(): Promise<MonthlyRenewalGraceConfig | null> {
+  const now = Date.now();
+  if (now < cachedRenewalGrace.expiresAt) {
+    return cachedRenewalGrace.value;
+  }
+  try {
+    const [row] = await db
+      .select({ value: siteSettingsTable.value })
+      .from(siteSettingsTable)
+      .where(eq(siteSettingsTable.key, "monthly_renewal_grace"))
+      .limit(1);
+    let parsed: MonthlyRenewalGraceConfig | null = null;
+    if (row?.value) {
+      const obj = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
+      if (obj && obj.active && obj.startedAt && obj.deadlineAt) {
+        parsed = {
+          active: true,
+          startedAt: String(obj.startedAt),
+          deadlineAt: String(obj.deadlineAt),
+        };
+      }
+    }
+    cachedRenewalGrace = { value: parsed, expiresAt: now + 15_000 };
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function getStudentRenewalStatus(student: ApprovedStudent): Promise<{
+  expiredUnpaid: boolean;
+  warning: { active: true; deadlineAt: string; serverNow: string } | null;
+}> {
+  if (
+    student.status !== "approved" ||
+    student.accessCode?.startsWith("GUEST-") ||
+    student.notes?.startsWith("[TOURNAMENT_GUEST]")
+  ) {
+    return { expiredUnpaid: false, warning: null };
+  }
+  const grace = await getMonthlyRenewalGraceConfig();
+  if (!grace || !grace.active) {
+    return { expiredUnpaid: false, warning: null };
+  }
+  const startedMs = new Date(grace.startedAt).getTime();
+  const deadlineMs = new Date(grace.deadlineAt).getTime();
+  if (!Number.isFinite(startedMs) || !Number.isFinite(deadlineMs)) {
+    return { expiredUnpaid: false, warning: null };
+  }
+  const subStartMs = student.subscriptionStartDate
+    ? new Date(student.subscriptionStartDate).getTime()
+    : 0;
+  const renewedForCycle = subStartMs >= startedMs;
+  if (renewedForCycle) {
+    return { expiredUnpaid: false, warning: null };
+  }
+  const nowMs = Date.now();
+  if (nowMs >= deadlineMs) {
+    return { expiredUnpaid: true, warning: null };
+  }
+  return {
+    expiredUnpaid: false,
+    warning: {
+      active: true,
+      deadlineAt: grace.deadlineAt,
+      serverNow: new Date(nowMs).toISOString(),
+    },
+  };
+}
 
 export type ApprovedStudent = typeof studentsTable.$inferSelect;
 
@@ -533,7 +614,14 @@ export async function getApprovedStudent(
     if (!isGuestAllowedDuelEndpoint) {
       return null;
     }
-    return student;
+    if (student && student.status === "approved" && student.paymentStatus === "paid") {
+    const renewal = await getStudentRenewalStatus(student);
+    if (renewal.expiredUnpaid) {
+      student = { ...student, paymentStatus: "unpaid" };
+    }
+  }
+
+  return student;
   }
 
   if (student) {
@@ -576,6 +664,13 @@ export async function getApprovedStudent(
           }
         }
       }
+    }
+  }
+
+  if (student && student.status === "approved" && student.paymentStatus === "paid") {
+    const renewal = await getStudentRenewalStatus(student);
+    if (renewal.expiredUnpaid) {
+      student = { ...student, paymentStatus: "unpaid" };
     }
   }
 

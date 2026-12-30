@@ -759,6 +759,18 @@ router.patch("/admin/students/:id", requireAdmin, async (req, res, next) => {
     if (student && student.status === "approved" && !adminExplicitlySetEnrollment) {
       student = await ensureAutomaticCourseAssignments(student);
     }
+    if (req.body.paymentStatus === "paid") {
+      await db
+        .update(studentNotificationsTable)
+        .set({ isRead: true })
+        .where(
+          and(
+            eq(studentNotificationsTable.studentId, id),
+            eq(studentNotificationsTable.type, "payment_reminder"),
+            eq(studentNotificationsTable.isRead, false),
+          ),
+        );
+    }
     if (req.body.status === "approved" && current.status !== "approved") {
       await db.insert(studentNotificationsTable).values({
         studentId: id,
