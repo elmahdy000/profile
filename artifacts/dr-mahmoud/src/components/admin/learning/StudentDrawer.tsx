@@ -509,10 +509,10 @@ export function StudentDrawer({
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity" onClick={onClose} />
 
         {/* Drawer Panel */}
-        <div className="relative z-10 flex h-full w-full flex-col overflow-hidden border border-border bg-card text-foreground shadow-2xl sm:h-[calc(100vh-2rem)] sm:max-w-6xl sm:rounded-[28px] lg:h-[min(900px,calc(100vh-3rem))]">
+        <div className="relative z-10 flex h-dvh w-full flex-col overflow-hidden border border-border bg-card text-foreground shadow-2xl sm:h-[calc(100vh-2rem)] sm:max-w-6xl sm:rounded-[28px] lg:h-[min(900px,calc(100vh-3rem))]">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-4 sm:px-7 sm:py-5">
-            <div className="flex items-center gap-3.5">
+          <div className="flex items-center justify-between gap-2.5 border-b border-border bg-muted/40 px-3.5 py-3 sm:px-7 sm:py-5 shrink-0">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3.5">
               <input
                 ref={adminAvatarInputRef}
                 type="file"
@@ -567,23 +567,23 @@ export function StudentDrawer({
                   )}
                 </button>
               )}
-              <div>
-                <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-bold text-foreground sm:text-xl">{student.name}</h2>
-                  <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${student.status === "approved" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : student.status === "suspended" ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300" : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
-                    {student.status === "approved" ? "حساب نشط" : student.status === "suspended" ? "حساب موقوف" : "بانتظار التفعيل"}
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h2 className="truncate text-base font-bold text-foreground sm:text-xl">{currentStudent.name}</h2>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${currentStudent.status === "approved" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : currentStudent.status === "suspended" ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300" : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
+                    {currentStudent.status === "approved" ? "حساب نشط" : currentStudent.status === "suspended" ? "حساب موقوف" : "بانتظار التفعيل"}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="dir-ltr text-blue-600 dark:text-blue-400 font-mono font-semibold">{student.phone}</span>
-                  {student.accessCode && (
+                  <span className="dir-ltr text-blue-600 dark:text-blue-400 font-mono font-semibold">{currentStudent.phone}</span>
+                  {currentStudent.accessCode && (
                     <button
                       type="button"
                       onClick={handleCopyCode}
                       className="inline-flex items-center gap-1 rounded bg-muted border border-border px-2 py-0.5 text-[11px] font-mono text-blue-600 dark:text-blue-400 hover:bg-muted/80 cursor-pointer"
                     >
                       {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                      <span>{student.accessCode}</span>
+                      <span>{currentStudent.accessCode}</span>
                     </button>
                   )}
                 </div>
@@ -594,15 +594,15 @@ export function StudentDrawer({
               type="button"
               onClick={onClose}
               aria-label="إغلاق ملف الطالب"
-              className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer sm:h-10 sm:w-10"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
           {/* Sub-Header Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 sm:px-7">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2.5 sm:gap-3 sm:px-7 sm:py-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {student.status !== "approved" ? (
                 <Button
                   size="sm"
@@ -727,10 +727,10 @@ export function StudentDrawer({
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex overflow-x-auto border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 scrollbar-none sm:px-7">
+          <div className="grid grid-cols-2 gap-1.5 border-b border-[#E2E8F0] bg-[#F8FAFC] p-2 sm:flex sm:gap-0 sm:overflow-x-auto sm:p-0 sm:px-7 sm:scrollbar-none shrink-0">
             {[
               { id: "overview", label: "نظرة عامة" },
-              { id: "payments", label: "الاشتراكات والاشتراك 💳" },
+              { id: "payments", label: "الاشتراكات 💳" },
               { id: "summaries", label: "تلخيصات الكشكول 📝" },
               { id: "courses", label: "الكورسات والصلاحيات 📚" },
               { id: "attendance", label: "الحضور والدروس ⏱️" },
@@ -742,10 +742,10 @@ export function StudentDrawer({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`whitespace-nowrap border-b-2 px-4 py-3 text-xs font-bold transition-colors ${
+                className={`whitespace-nowrap rounded-lg px-2.5 py-2 text-[11px] font-bold transition-colors text-center sm:rounded-none sm:border-b-2 sm:px-4 sm:py-3 sm:text-xs ${
                   activeTab === tab.id
-                    ? "border-[#2563EB] text-[#2563EB]"
-                    : "border-transparent text-[#64748B] hover:text-[#0F172A]"
+                    ? "bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#BFDBFE] sm:bg-transparent sm:ring-0 sm:border-[#2563EB]"
+                    : "bg-white/80 text-[#64748B] hover:text-[#0F172A] sm:bg-transparent sm:border-transparent"
                 }`}
               >
                 {tab.label}
@@ -754,11 +754,11 @@ export function StudentDrawer({
           </div>
 
           {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-7 space-y-6 bg-white">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-7 space-y-5 sm:space-y-6 bg-white">
             {activeTab === "overview" && (
               <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.75fr)]">
-                <section className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
+                <section className="min-w-0 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div>
                       <h3 className="text-sm font-bold text-[#0F172A]">بيانات الطالب الأساسية ورغبة الحجز</h3>
                       <p className="mt-1 text-[11px] text-[#64748B]">بيانات التسجيل وتأكيد السنتر والموعد والتواصل.</p>
@@ -998,8 +998,8 @@ export function StudentDrawer({
 
             {activeTab === "courses" && (
               <div className="space-y-4">
-                <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-5 space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
                     <div>
                       <h4 className="text-xs font-bold text-[#0F172A]">الكورسات المتاحة للطالب بالظبط</h4>
                       <p className="text-[11px] text-[#64748B]">حدد الكورسات المسموح بها بشكل خاص لهذا الطالب.</p>
@@ -1044,7 +1044,7 @@ export function StudentDrawer({
 
             {activeTab === "attendance" && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                   <div>
                     <h4 className="text-xs font-bold text-[#0F172A]">سجل مشاهدة الدروس والحضور</h4>
                     <p className="text-[11px] text-[#64748B]">إجمالي الدروس والدروس المكتملة ومشاهدات الطالب الأخيرة</p>
@@ -1104,7 +1104,7 @@ export function StudentDrawer({
 
             {activeTab === "quizzes" && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                   <div>
                     <h4 className="text-xs font-bold text-[#0F172A]">نتائج واختبارات الطالب التقييمية</h4>
                     <p className="text-[11px] text-[#64748B]">محاولات الاختبارات والدرجات التي أحرزها الطالب في المنصة</p>
@@ -1133,7 +1133,7 @@ export function StudentDrawer({
                 ) : (
                   <div className="space-y-2">
                     {studentAnalytics?.quizDetails.map((q, idx) => (
-                      <div key={idx} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 hover:border-[#BFDBFE] transition">
+                      <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5 hover:border-[#BFDBFE] transition">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${q.passed ? "bg-[#ECFDF5] text-[#10B981] border border-[#A7F3D0]" : "bg-red-50 text-red-600 border border-red-200"}`}>
@@ -1199,7 +1199,7 @@ export function StudentDrawer({
 
             {activeTab === "files" && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
                   <div>
                     <h4 className="text-xs font-bold text-[#0F172A]">المذكرات والملفات المتاحة للطالب</h4>
                     <p className="text-[11px] text-[#64748B]">الملفات التعليمية والشروحات المحملة في مرحلة الطالب</p>
@@ -1225,7 +1225,7 @@ export function StudentDrawer({
                     {availableFiles.map((file) => {
                       const fileMb = (file.sizeBytes / (1024 * 1024)).toFixed(1);
                       return (
-                        <div key={file.id} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white p-3.5 hover:border-[#BFDBFE] transition">
+                        <div key={file.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5 hover:border-[#BFDBFE] transition">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
                               <FileText className="h-4 w-4 text-[#2563EB]" />
@@ -1254,7 +1254,7 @@ export function StudentDrawer({
 
             {activeTab === "summaries" && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
                   <div>
                     <h3 className="text-sm font-bold text-[#0F172A]">تلخيصات ومذكرات الطالب الكشكولية 📝</h3>
                     <p className="text-xs text-[#64748B] mt-0.5">استعرض كافة المذكرات المرفوعة من هذا الطالب وحالة المراجعة.</p>
@@ -1360,7 +1360,7 @@ export function StudentDrawer({
 
                 {/* 3. Detailed Student Login History Log */}
                 <div className="space-y-3 pt-2">
-                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2.5">
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-[#2563EB]" />
                       <h4 className="text-xs font-bold text-[#0F172A]">سجل حركات تسجيل الدخول (Login Audit History)</h4>
@@ -1450,8 +1450,8 @@ export function StudentDrawer({
 
       {/* Edit Center Booking & School Details Modal */}
       {isEditingBooking && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-6 text-right shadow-2xl space-y-4 text-[#0F172A]">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:p-6 text-right shadow-2xl space-y-4 text-[#0F172A]">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <div className="flex items-center gap-2 text-[#0F172A]">
                 <Building2 className="h-5 w-5 text-[#2563EB]" />
