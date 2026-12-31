@@ -80,7 +80,7 @@ export function ClosedShadowText({
 
     // Preserve bidi isolation for inline English/code runs inside Arabic prompts
     const raw = String(text ?? "");
-    const segRegex = /([A-Za-z0-9][A-Za-z0-9_./:=+\-<>()[\]{}*,;\s]*[A-Za-z0-9_./:=+\-<>()[\]{}*]|[A-Za-z]{2,})/g;
+    const segRegex = /([A-Za-z0-9][A-Za-z0-9_./:=+\-<>()[\]{}*,;\s]*[A-Za-z0-9_./:=+\-<>()[\]{}*]|[A-Za-z0-9]+)/g;
     let lastIdx = 0;
     let m: RegExpExecArray | null;
     while ((m = segRegex.exec(raw)) !== null) {

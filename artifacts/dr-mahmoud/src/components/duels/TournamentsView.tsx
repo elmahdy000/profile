@@ -28,6 +28,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import {
+  ClosedShadowText,
+  isTrustedUserEvent,
+  useExamAntiCheat,
+} from "@/components/security/ExamAntiCheat";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { LiveSpectatorModal } from "./LiveSpectatorModal";
 import { LiveArenaWall } from "./LiveArenaWall";
@@ -459,6 +464,20 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
 
   // Active attempt state
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null);
+
+  useExamAntiCheat({
+    enabled: Boolean(attempt),
+    allowInputTyping: false,
+    onViolation: (kind) => {
+      if (kind === "copy_attempt" || kind === "devtools_shortcut" || kind === "extension_injected") {
+        toast({
+          variant: "destructive",
+          title: "تنبيه حماية البطولة",
+          description: "ممنوع النسخ أو استخدام إضافات المساعدة أثناء البطولة.",
+        });
+      }
+    },
+  });
   const [cursor, setCursor] = useState(0);
   const [secLeft, setSecLeft] = useState(20);
   const [submitting, setSubmitting] = useState(false);
@@ -1125,24 +1144,29 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
                 {q.lesson}
               </span>
             </div>
-            <p className="text-base sm:text-lg font-extrabold text-foreground leading-relaxed">
-              {q.prompt}
+            <p className="text-base sm:text-lg font-extrabold text-foreground leading-relaxed select-none">
+              <ClosedShadowText text={q.prompt} dir={isEn ? "ltr" : "rtl"} asBlock />
             </p>
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 select-none">
               {q.options.map((opt, idx) => (
                 <button
                   key={idx}
                   type="button"
                   disabled={submitting}
-                  onClick={() => void handleAnswer(idx)}
-                  className="w-full text-start rounded-xl border border-border bg-background hover:border-[#1746E8] hover:bg-[#1746E8]/5 active:scale-[0.995] p-3.5 text-sm font-bold text-foreground transition-all cursor-pointer disabled:opacity-60 flex items-center gap-3 shadow-2xs"
+                  onClick={(e) => {
+                    if (!isTrustedUserEvent(e)) return;
+                    void handleAnswer(idx);
+                  }}
+                  className="w-full text-start rounded-xl border border-border bg-background hover:border-[#1746E8] hover:bg-[#1746E8]/5 active:scale-[0.995] p-3.5 text-sm font-bold text-foreground transition-all cursor-pointer disabled:opacity-60 flex items-center gap-3 shadow-2xs select-none"
                 >
                   <span className="h-8 w-8 rounded-lg bg-[#1746E8]/10 text-[#1746E8] font-black text-xs grid place-items-center shrink-0">
                     {isEn
                       ? (["A", "B", "C", "D"][idx] ?? idx + 1)
                       : (["أ", "ب", "ج", "د"][idx] ?? idx + 1)}
                   </span>
-                  <span className="flex-1 leading-snug">{opt}</span>
+                  <span className="flex-1 leading-snug">
+                    <ClosedShadowText text={opt} dir={isEn ? "ltr" : "rtl"} />
+                  </span>
                 </button>
               ))}
             </div>

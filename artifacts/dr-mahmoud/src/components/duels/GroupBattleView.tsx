@@ -22,6 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import { studentApi } from "@/components/kholasa/kholasa-api";
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
+import { isTrustedUserEvent, useExamAntiCheat } from "@/components/security/ExamAntiCheat";
 import { isPrimarilyEnglish } from "@/components/kholasa/kholasa-speech";
 import {
   fireVictoryConfetti,
@@ -1074,7 +1075,10 @@ export function GroupBattleView({
                   key={oIdx}
                   type="button"
                   disabled={submitting || countdownSec > 0}
-                  onClick={() => void submitAnswer({ selectedOptionIndex: oIdx })}
+                  onClick={(e) => {
+                    if (!isTrustedUserEvent(e)) return;
+                    void submitAnswer({ selectedOptionIndex: oIdx });
+                  }}
                   className={`w-full rounded-2xl border-2 border-border/80 hover:border-[#2563EB] bg-card hover:bg-[#EFF6FF]/60 dark:hover:bg-[#2563EB]/15 p-3.5 flex items-center gap-3 transition-all active:scale-[0.99] ${
                     isEnQ ? "text-left" : "text-right"
                   }`}
