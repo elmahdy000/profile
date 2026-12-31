@@ -73,6 +73,7 @@ function computeLocalGraceDeadlineMs(
 }
 import { BidiStatement, BilingualTextBlock } from "@/components/kholasa/BidiStatement";
 import { FormattedDuelOption, FormattedDuelPrompt } from "./FormattedDuelQuestion";
+import { isTrustedUserEvent, useExamAntiCheat } from "@/components/security/ExamAntiCheat";
 import { useDuelsSocket, type IncomingDuelEvent } from "./useDuelsSocket";
 import { GroupBattleView } from "./GroupBattleView";
 import { StudentLevelReportView } from "./StudentLevelReportView";
@@ -2368,6 +2369,20 @@ export function DuelsTab({
     return duel.questions[duel.me.currentIndex] ?? null;
   }, [duel?.id, duel?.me.finished, duel?.me.currentIndex, duel?.questions]);
 
+  useExamAntiCheat({
+    enabled: Boolean(currentQuestion && countdownSec <= 0),
+    allowInputTyping: false,
+    onViolation: (kind) => {
+      if (kind === "copy_attempt" || kind === "devtools_shortcut") {
+        toast({
+          variant: "destructive",
+          title: "تنبيه حماية المنافسة",
+          description: "ممنوع النسخ أو فتح أدوات المطورين أثناء اللعب المباشر.",
+        });
+      }
+    },
+  });
+
   const submitAnswer = async (payload: { selectedOptionIndex?: number; matchingSelection?: number[] }) => {
     if (!duel || !currentQuestion || submittingAnswer || countdownSec > 0) return;
     setSubmittingAnswer(true);
@@ -3677,7 +3692,10 @@ export function DuelsTab({
                         key={`${currentQuestion.displayIndex}-${idx}`}
                         type="button"
                         disabled={submittingAnswer || isEliminated}
-                        onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                        onClick={(e) => {
+                          if (!isTrustedUserEvent(e)) return;
+                          void submitAnswer({ selectedOptionIndex: idx });
+                        }}
                         className={`w-full min-h-[56px] ${qAlign} rounded-2xl border transition-all duration-200 px-4 py-3.5 font-semibold text-sm sm:text-[15px] flex items-center gap-3.5 ${
                           isTapped
                             ? tappedCls
@@ -3728,7 +3746,10 @@ export function DuelsTab({
                         key={`${currentQuestion.displayIndex}-${idx}`}
                         type="button"
                         disabled={submittingAnswer}
-                        onClick={() => void submitAnswer({ selectedOptionIndex: idx })}
+                        onClick={(e) => {
+                          if (!isTrustedUserEvent(e)) return;
+                          void submitAnswer({ selectedOptionIndex: idx });
+                        }}
                         className={`min-h-[60px] rounded-2xl border-2 px-4 py-4 font-bold text-base transition-all active:scale-[0.98] disabled:opacity-50 ${
                           isTrueOpt
                             ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"

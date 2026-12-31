@@ -1,4 +1,5 @@
 import { BidiStatement } from "@/components/kholasa/BidiStatement";
+import { ClosedShadowText } from "@/components/security/ExamAntiCheat";
 
 interface ParsedMultiPartPrompt {
   intro: string;
@@ -125,10 +126,12 @@ export function FormattedDuelPrompt({
   text,
   isEn,
   className = "",
+  protectedMode = true,
 }: {
   text: string;
   isEn: boolean;
   className?: string;
+  protectedMode?: boolean;
 }) {
   const parsed = parseMultiPartPrompt(text);
   const dir = isEn ? "ltr" : "rtl";
@@ -136,19 +139,19 @@ export function FormattedDuelPrompt({
   if (!parsed) {
     return (
       <p
-        className={`text-base sm:text-lg font-extrabold text-foreground leading-relaxed ${className}`}
+        className={`text-base sm:text-lg font-extrabold text-foreground leading-relaxed select-none ${className}`}
         dir={dir}
       >
-        <BidiStatement text={text} />
+        {protectedMode ? <ClosedShadowText text={text} dir={dir} /> : <BidiStatement text={text} />}
       </p>
     );
   }
 
   return (
-    <div className={`space-y-3 ${className}`} dir={dir}>
+    <div className={`space-y-3 select-none ${className}`} dir={dir}>
       {parsed.intro && (
         <p className="text-xs sm:text-sm font-extrabold text-muted-foreground">
-          <BidiStatement text={parsed.intro} />
+          {protectedMode ? <ClosedShadowText text={parsed.intro} dir={dir} /> : <BidiStatement text={parsed.intro} />}
         </p>
       )}
 
@@ -166,7 +169,7 @@ export function FormattedDuelPrompt({
               {part.label}
             </span>
             <p className="text-sm sm:text-[15px] font-bold text-foreground leading-relaxed flex-1">
-              <BidiStatement text={part.body} />
+              {protectedMode ? <ClosedShadowText text={part.body} dir={dir} /> : <BidiStatement text={part.body} />}
             </p>
           </div>
         ))}
@@ -174,7 +177,7 @@ export function FormattedDuelPrompt({
 
       {parsed.question && (
         <p className="text-sm sm:text-base font-black text-[#1D4ED8] dark:text-blue-300 pt-1 leading-snug">
-          <BidiStatement text={parsed.question} />
+          {protectedMode ? <ClosedShadowText text={parsed.question} dir={dir} /> : <BidiStatement text={parsed.question} />}
         </p>
       )}
     </div>
@@ -184,23 +187,25 @@ export function FormattedDuelPrompt({
 export function FormattedDuelOption({
   text,
   isEn,
+  protectedMode = true,
 }: {
   text: string;
   isEn: boolean;
+  protectedMode?: boolean;
 }) {
   const parsed = parseMultiPartOption(text);
   const dir = isEn ? "ltr" : "rtl";
 
   if (!parsed) {
     return (
-      <span className="text-sm font-bold leading-snug flex-1" dir={dir}>
-        <BidiStatement text={text} />
+      <span className="text-sm font-bold leading-snug flex-1 select-none" dir={dir}>
+        {protectedMode ? <ClosedShadowText text={text} dir={dir} /> : <BidiStatement text={text} />}
       </span>
     );
   }
 
   return (
-    <div className="flex-1 space-y-1.5" dir={dir}>
+    <div className="flex-1 space-y-1.5 select-none" dir={dir}>
       {parsed.parts.map((part, idx) => (
         <div key={idx} className="flex items-start gap-2 text-xs sm:text-sm font-bold leading-snug">
           <span
@@ -211,7 +216,7 @@ export function FormattedDuelOption({
             {part.label ?? (isEn ? `${idx + 1}` : idx === 0 ? "1" : idx === 1 ? "2" : `${idx + 1}`)}
           </span>
           <span className="flex-1">
-            <BidiStatement text={part.body} />
+            {protectedMode ? <ClosedShadowText text={part.body} dir={dir} /> : <BidiStatement text={part.body} />}
           </span>
         </div>
       ))}

@@ -93,6 +93,11 @@ import { AssessmentQuestionBadge } from "./AssessmentQuestionBadge";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FilePreviewModal } from "./FilePreviewModal";
 import { LockedContentNotice } from "./tabs/LockedContentNotice";
+import {
+  ClosedShadowText,
+  isTrustedUserEvent,
+  useExamAntiCheat,
+} from "@/components/security/ExamAntiCheat";
 import { CommandPaletteModal } from "./CommandPaletteModal";
 import { OfflineModeBanner } from "./OfflineModeBanner";
 import { EduCompanion } from "./EduCompanion";
@@ -1010,6 +1015,29 @@ export function StudentPlatform() {
     details?: Array<{ questionIndex: number; prompt?: string; selectedOption: number; correctOption: number; isCorrect: boolean }>;
   } | null>(null);
   const [quizSubmitting, setQuizSubmitting] = useState(false);
+  const lastAntiCheatToastRef = useRef(0);
+  const isActiveProtectedQuiz = Boolean(
+    activeQuiz &&
+      !quizResult &&
+      !(activeQuiz.scope === "homework" || activeQuiz.category === "واجب" || activeQuiz.title.toLowerCase().includes("واجب")),
+  );
+
+  useExamAntiCheat({
+    enabled: isActiveProtectedQuiz,
+    allowInputTyping: true,
+    onViolation: (kind) => {
+      const now = Date.now();
+      if (now - lastAntiCheatToastRef.current < 8000) return;
+      if (kind === "copy_attempt" || kind === "devtools_shortcut" || kind === "extension_injected") {
+        lastAntiCheatToastRef.current = now;
+        toast({
+          variant: "destructive",
+          title: "تنبيه حماية الاختبار",
+          description: "ممنوع النسخ أو استخدام إضافات المساعدة أثناء الاختبار.",
+        });
+      }
+    },
+  });
   const [quizSubmitFailedError, setQuizSubmitFailedError] = useState("");
   const [quizElapsedSeconds, setQuizElapsedSeconds] = useState(0);
   const submitQuizRef = useRef<(isAuto?: boolean, skipConfirm?: boolean) => Promise<void>>(() => Promise.resolve());
@@ -3497,7 +3525,7 @@ export function StudentPlatform() {
           );
           return (
             <motion.div
-              className="fixed inset-0 z-[100] bg-slate-50/95 dark:bg-[#070D18]/95 backdrop-blur-md flex flex-col overflow-hidden select-none md:select-auto"
+              className={`fixed inset-0 z-[100] bg-slate-50/95 dark:bg-[#070D18]/95 backdrop-blur-md flex flex-col overflow-hidden ${isHomework ? "select-auto" : "select-none"}`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -4165,7 +4193,11 @@ export function StudentPlatform() {
                                       <AssessmentQuestionBadge question={q} />
                                     </div>
                                     <h3 dir="rtl" className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 text-right leading-relaxed whitespace-pre-line break-words pt-0.5">
-                                      <BidiStatement text={q.prompt} />
+                                      {!isHomework && !quizResult ? (
+                                        <ClosedShadowText text={q.prompt} dir="rtl" asBlock />
+                                      ) : (
+                                        <BidiStatement text={q.prompt} />
+                                      )}
                                     </h3>
                                   </div>
                                 );
@@ -4189,7 +4221,11 @@ export function StudentPlatform() {
                                       <AssessmentQuestionBadge question={q} />
                                     </div>
                                     <h3 dir="ltr" className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 text-left leading-relaxed break-words whitespace-pre-line pt-0.5">
-                                      {titleLine}
+                                      {!isHomework && !quizResult ? (
+                                        <ClosedShadowText text={titleLine} dir="ltr" asBlock />
+                                      ) : (
+                                        titleLine
+                                      )}
                                     </h3>
                                   </div>
 
@@ -4347,7 +4383,8 @@ export function StudentPlatform() {
                                   disabled={Boolean(quizResult)}
                                   name={`q-${qi}`}
                                   checked={optionSelected}
-                                  onChange={() => {
+                                  onChange={(e) => {
+                                    if (!isHomework && !isTrustedUserEvent(e)) return;
                                     const nextAnswers = quizAnswers.map((a, i) => (i === qi ? oi : a));
                                     setQuizAnswers(nextAnswers);
                                     persistQuizDraft(activeQuiz, nextAnswers, essayTextAnswers, flaggedQuestions, qi);
@@ -4364,7 +4401,11 @@ export function StudentPlatform() {
                                   {letter}
                                 </span>
                                 <span dir={isEng ? "ltr" : "rtl"} className={`text-sm sm:text-base font-semibold flex-1 leading-relaxed break-words whitespace-pre-line ${isEng ? "text-left" : "text-right"}`}>
-                                  {option}
+                                  {!isHomework && !quizResult ? (
+                                    <ClosedShadowText text={option} dir={isEng ? "ltr" : "rtl"} />
+                                  ) : (
+                                    option
+                                  )}
                                 </span>
                               </label>
                             );
