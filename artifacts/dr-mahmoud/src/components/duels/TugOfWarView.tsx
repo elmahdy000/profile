@@ -26,6 +26,7 @@ import {
   unlockVictoryAudio,
 } from "./duelEffects";
 import { FormattedDuelPrompt, FormattedDuelOption } from "./FormattedDuelQuestion";
+import { isTrustedUserEvent, useExamAntiCheat } from "@/components/security/ExamAntiCheat";
 import type {
   ActiveDuelResponse,
   DuelAnswerFeedback,
@@ -135,6 +136,20 @@ export function TugOfWarView({
 
   const activeDiff = DIFFICULTIES.find((d) => d.id === difficulty) || DIFFICULTIES[1];
   const currentQuestion = questions[qCursor] || null;
+
+  useExamAntiCheat({
+    enabled: Boolean(phase === "playing" && currentQuestion),
+    allowInputTyping: false,
+    onViolation: (kind) => {
+      if (kind === "copy_attempt" || kind === "devtools_shortcut" || kind === "extension_injected") {
+        toast({
+          variant: "destructive",
+          title: "تنبيه حماية المنافسة",
+          description: "ممنوع النسخ أو استخدام إضافات المساعدة أثناء التحدي.",
+        });
+      }
+    },
+  });
   const burstIdRef = useRef(0);
   const finishedOnceRef = useRef(false);
   const advanceTimerRef = useRef<number | null>(null);
@@ -928,7 +943,10 @@ export function TugOfWarView({
                 key={idx}
                 type="button"
                 disabled={submitting}
-                onClick={() => void handleAnswer(idx)}
+                onClick={(e) => {
+                  if (!isTrustedUserEvent(e)) return;
+                  void handleAnswer(idx);
+                }}
                 className="flex items-start gap-2.5 rounded-2xl border border-border bg-muted/35 hover:border-[#2563EB] hover:bg-[#EFF6FF] dark:hover:bg-[#2563EB]/15 px-3.5 py-3 text-xs sm:text-sm font-bold text-start transition cursor-pointer disabled:opacity-60"
               >
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-background border border-border text-[11px] font-black text-muted-foreground">

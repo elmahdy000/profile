@@ -299,6 +299,20 @@ export function GroupBattleView({
       ? state.questions[state.me.currentIndex] ?? null
       : null;
 
+  useExamAntiCheat({
+    enabled: Boolean(currentQuestion && countdownSec <= 0),
+    allowInputTyping: false,
+    onViolation: (kind) => {
+      if (kind === "copy_attempt" || kind === "devtools_shortcut" || kind === "extension_injected") {
+        toast({
+          variant: "destructive",
+          title: "تنبيه حماية المنافسة",
+          description: "ممنوع النسخ أو استخدام إضافات المساعدة أثناء المعركة الجماعية.",
+        });
+      }
+    },
+  });
+
   // Sync per-question countdown from server questionStartedAt so mid-question refresh NEVER resets the clock!
   useEffect(() => {
     if (!state || !currentQuestion || countdownSec > 0 || interstitial) return;
