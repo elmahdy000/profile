@@ -13,6 +13,7 @@ import {
   Flame,
   Layers,
   Loader2,
+  Maximize2,
   Medal,
   Pencil,
   Play,
@@ -30,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { LiveSpectatorModal } from "@/components/duels/LiveSpectatorModal";
+import { AdminTournamentBigScreenModal } from "./AdminTournamentBigScreenModal";
 import {
   ChampionshipCertificateModal,
   type CertificateData,
@@ -266,6 +268,7 @@ export function AdminTournamentDetailPage({
   >("all");
   const [search, setSearch] = useState("");
   const [watchMatchId, setWatchMatchId] = useState<number | null>(null);
+  const [showBigScreen, setShowBigScreen] = useState(false);
   const [certData, setCertData] = useState<CertificateData | null>(null);
 
   const [questionsData, setQuestionsData] = useState<TournamentQuestionsResponse | null>(null);
@@ -537,6 +540,13 @@ export function AdminTournamentDetailPage({
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => setShowBigScreen(true)}
+            className="h-9 rounded-xl bg-[#0B1533] hover:bg-[#172541] text-[#FFE09A] border border-[#FFB800]/35 text-xs font-black gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Maximize2 className="h-3.5 w-3.5 text-[#FFB800]" /> شاشة العرض الكبرى (لايف)
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -1525,6 +1535,15 @@ export function AdminTournamentDetailPage({
             </div>
           </div>
         </div>
+      )}
+
+      {showBigScreen && (
+        <AdminTournamentBigScreenModal
+          data={data}
+          onWatchMatch={(id) => setWatchMatchId(id)}
+          onRefresh={() => void load()}
+          onClose={() => setShowBigScreen(false)}
+        />
       )}
 
       <LiveSpectatorModal
