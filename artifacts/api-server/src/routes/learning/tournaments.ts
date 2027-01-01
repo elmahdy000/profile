@@ -574,14 +574,20 @@ function getTournamentRoundMinutes(t: {
   return Math.max(10, (t.roundWindowHours || 24) * 60);
 }
 
-// Anti-bot: tiny per-student answer throttle for tournaments (bounded map)
+// Anti-bot: per-student answer throttle (1.2s minimum between answers) + rapid auto-clicker detector
 const tournAnswerThrottle = new Map<number, number>();
 function checkAnswerThrottle(studentId: number, nowMs: number): boolean {
   const prevAt = tournAnswerThrottle.get(studentId) ?? 0;
-  if (nowMs - prevAt < 350) return false;
+  if (nowMs - prevAt < 1200) return false;
   if (tournAnswerThrottle.size > 2000) tournAnswerThrottle.clear();
   tournAnswerThrottle.set(studentId, nowMs);
   return true;
+}
+
+function hasRapidAutoClickPattern(prevAnswers: Array<{ timeMs?: number }>, currentTimeMs: number): boolean {
+  if (currentTimeMs >= 1500 || prevAnswers.length < 3) return false;
+  const recent3 = prevAnswers.slice(-3);
+  return recent3.every((a) => typeof a.timeMs === "number" && a.timeMs < 1500);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1865,17 +1871,31 @@ router.post("/learning/tournaments/:id/answer-qualifier", requireStudent, async 
         remainingMs,
         allowedMs,
       );
+      const autoClickSuspected = !expiredOnServer && hasRapidAutoClickPattern(answers, timeMs);
+      const finalSpeedBonus = autoClickSuspected ? 0 : outcome.speedBonus;
+      const finalPoints = autoClickSuspected ? Math.max(0, outcome.totalPoints - outcome.speedBonus) : outcome.totalPoints;
+
       answers.push({
         questionIndex: canonicalIdx,
         selectedOptionIndex: canonicalSelected,
         isCorrect,
-        pointsAwarded: outcome.totalPoints,
-        speedBonus: outcome.speedBonus,
+        pointsAwarded: finalPoints,
+        speedBonus: finalSpeedBonus,
         timeMs,
         answeredAt: new Date(nowMs).toISOString(),
+        ...(autoClickSuspected ? { autoClickSuspected: true } : {}),
       });
 
-      const newScore = reg.qualifierScore + outcome.totalPoints;
+      if (autoClickSuspected && !answers.slice(0, -1).some((a: any) => a?.autoClickSuspected)) {
+        await tx.insert(tournamentAuditLogsTable).values({
+          tournamentId: id,
+          actorType: "system",
+          action: "auto_click_suspected",
+          metadata: { context: "qualifier", studentId: student.id, studentName: student.name, timeMs },
+        });
+      }
+
+      const newScore = reg.qualifierScore + finalPoints;
       const newCorrect = reg.qualifierCorrectCount + (isCorrect ? 1 : 0);
       const newTimeMs = reg.qualifierTimeMs + timeMs;
       const finished = answers.length >= snapshot.length;
@@ -2205,17 +2225,31 @@ router.post("/learning/tournaments/matches/:matchId/answer", requireStudent, asy
         remainingMs,
         allowedMs,
       );
+      const autoClickSuspected = !expiredOnServer && hasRapidAutoClickPattern(answers, timeMs);
+      const finalSpeedBonus = autoClickSuspected ? 0 : outcome.speedBonus;
+      const finalPoints = autoClickSuspected ? Math.max(0, outcome.totalPoints - outcome.speedBonus) : outcome.totalPoints;
+
       answers.push({
         questionIndex: canonicalIdx,
         selectedOptionIndex: canonicalSelected,
         isCorrect,
-        pointsAwarded: outcome.totalPoints,
-        speedBonus: outcome.speedBonus,
+        pointsAwarded: finalPoints,
+        speedBonus: finalSpeedBonus,
         timeMs,
         answeredAt: new Date(nowMs).toISOString(),
+        ...(autoClickSuspected ? { autoClickSuspected: true } : {}),
       });
 
-      const newScore = (isP1 ? m.player1Score : m.player2Score) + outcome.totalPoints;
+      if (autoClickSuspected && !answers.slice(0, -1).some((a: any) => a?.autoClickSuspected)) {
+        await tx.insert(tournamentAuditLogsTable).values({
+          tournamentId: m.tournamentId,
+          actorType: "system",
+          action: "auto_click_suspected",
+          metadata: { context: "match", matchId, studentId: student.id, studentName: student.name, timeMs },
+        });
+      }
+
+      const newScore = (isP1 ? m.player1Score : m.player2Score) + finalPoints;
       const newCorrect = (isP1 ? m.player1CorrectCount : m.player2CorrectCount) + (isCorrect ? 1 : 0);
       const newTimeMs = (isP1 ? m.player1TimeMs : m.player2TimeMs) + timeMs;
       const finished = answers.length >= snapshot.length;

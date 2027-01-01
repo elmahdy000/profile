@@ -487,6 +487,22 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
   const timeoutFiredKeyRef = useRef<string>("");
   const submittingQuestionKeyRef = useRef<string>("");
   const lastSubmitAtRef = useRef<number>(0);
+  const questionShownAtRef = useRef<number>(Date.now());
+  const rapidClickStreakRef = useRef<number>(0);
+  const [readLockActive, setReadLockActive] = useState(false);
+
+  // Brief 1s reading lock per question to block mindless auto-clickers
+  useEffect(() => {
+    if (!attempt) {
+      setReadLockActive(false);
+      rapidClickStreakRef.current = 0;
+      return;
+    }
+    questionShownAtRef.current = Date.now();
+    setReadLockActive(true);
+    const id = window.setTimeout(() => setReadLockActive(false), 1000);
+    return () => window.clearTimeout(id);
+  }, [attempt?.tournamentId, attempt?.matchId, cursor]);
 
   // Suppress global notification toasts & background noise while student is actively answering
   const isInActiveAttempt = Boolean(attempt);
@@ -710,7 +726,21 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
       const qKey = `${attempt.contextType}-${attempt.matchId ?? attempt.tournamentId}-${q.displayIndex}`;
       if (submittingQuestionKeyRef.current === qKey) return;
       const now = Date.now();
-      if (optIdx !== -1 && now - lastSubmitAtRef.current < 260) return;
+      if (optIdx !== -1) {
+        if (readLockActive || now - lastSubmitAtRef.current < 1200) return;
+        const elapsedOnQuestion = now - questionShownAtRef.current;
+        if (elapsedOnQuestion < 1350) {
+          rapidClickStreakRef.current += 1;
+          if (rapidClickStreakRef.current >= 3) {
+            toast({
+              title: "اقرأ السؤال جيداً قبل الاختيار",
+              description: "النظام يراقب سرعة الضغط المتكرر لحماية نزاهة البطولة.",
+            });
+          }
+        } else {
+          rapidClickStreakRef.current = 0;
+        }
+      }
 
       submittingQuestionKeyRef.current = qKey;
       lastSubmitAtRef.current = now;
@@ -814,7 +844,7 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
         setSubmitting(false);
       }
     },
-    [attempt, cursor, submitting, loadDetail, loadList, toast],
+    [attempt, cursor, submitting, readLockActive, loadDetail, loadList, toast],
   );
 
   // Auto-advance immediately when per-question timer reaches 0 (single-fire per question!)
@@ -1148,11 +1178,16 @@ export function TournamentsView({ onBack, initialTournamentId = null }: Tourname
               <ClosedShadowText text={q.prompt} dir={isEn ? "ltr" : "rtl"} asBlock />
             </p>
             <div className="space-y-2.5 select-none">
+              {readLockActive && (
+                <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 text-center pb-0.5">
+                  {isEn ? "Read the question carefully..." : "اقرأ السؤال جيداً..."}
+                </div>
+              )}
               {q.options.map((opt, idx) => (
                 <button
                   key={idx}
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || readLockActive}
                   onClick={(e) => {
                     if (!isTrustedUserEvent(e)) return;
                     void handleAnswer(idx);
